@@ -267,6 +267,22 @@ globalThis.fetch = async (input, options = {}) => {
     return json(200, response);
   }
 
+  if (method === 'GET' && path === '/v1/balance/mutations') {
+    return json(200, {
+      message: 'OK',
+      data: [
+        {
+          id: 1,
+          type: 'topup',
+          direction: 'credit',
+          amount: 100000,
+          balance_after: 250000,
+          created_at: '2026-12-27T10:00:00+07:00'
+        }
+      ]
+    });
+  }
+
   if (method === 'GET' && path === '/v1/leaderboard') {
     return json(200, { message: 'OK', data: [{ name: 'Reseller 08123456789', total: 100 }] });
   }
@@ -918,6 +934,55 @@ await test('owner admin commands: stats, locks, leaderboard, settings', async ()
   await sendText(owner, '!settings');
   assert.match(lastBody(), /Pengaturan Aktif/);
   assert.ok(!lastBody().includes('test_key_smoke'), 'API key tidak ditampilkan');
+});
+
+await test('owner panel: only owner can open, balance/mutations/stats work', async () => {
+  const owner = makeCtx('6281234567890@s.whatsapp.net', ['6281234567890@s.whatsapp.net']);
+  const other = makeCtx('1818181@s.whatsapp.net');
+
+  // Non-owner ditolak di perintah dan tombol.
+  sent.length = 0;
+  await sendText(other, '!admin');
+  assert.match(lastBody(), /Hubungi admin/i);
+
+  sent.length = 0;
+  await sendText(other, '!mutasi');
+  assert.equal(sent.length, 0);
+
+  sent.length = 0;
+  await press(other, 'admin:open');
+  assert.match(lastBody(), /khusus owner\/admin/i);
+
+  sent.length = 0;
+  await press(other, 'admin:balance');
+  assert.match(lastBody(), /khusus owner\/admin/i);
+
+  // Owner melihat panel dan isinya.
+  sent.length = 0;
+  await sendText(owner, '!admin');
+  assert.match(lastBody(), /Menu khusus owner\/admin/);
+  assert.equal(last().payload.interactive.header.title, '🛠️ Panel Admin');
+  const ids = lastRows().map((row) => row.id);
+  assert.ok(ids.includes('admin:balance'));
+  assert.ok(ids.includes('admin:mutations'));
+  assert.ok(ids.includes('admin:stats'));
+
+  sent.length = 0;
+  await press(owner, 'admin:balance');
+  assert.match(allTextSince(0), /250\.000/);
+
+  sent.length = 0;
+  await press(owner, 'admin:mutations');
+  assert.match(allTextSince(0), /Mutasi Saldo Terakhir/);
+  assert.match(allTextSince(0), /100\.000/);
+
+  sent.length = 0;
+  await sendText(owner, '!mutasi');
+  assert.match(allTextSince(0), /Mutasi Saldo Terakhir/);
+
+  sent.length = 0;
+  await press(owner, 'admin:stats');
+  assert.match(lastBody(), /Laporan Hari Ini/);
 });
 
 console.log('\n▶ Odd interactions');

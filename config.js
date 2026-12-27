@@ -113,6 +113,8 @@ const config = {
       { id: 'menu:balance', text: '💰 Saldo' },
       { id: 'menu:help', text: '❓ Bantuan' }
     ],
+    // Tombol pengganti "Bantuan" di menu utama untuk nomor owner/admin.
+    ownerButton: { id: 'admin:open', text: '🛠️ Admin' },
     // Untuk menu list yang lebih panjang (maksimal 10 baris total).
     sections: [
       {

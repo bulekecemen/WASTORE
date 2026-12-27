@@ -1,5 +1,5 @@
 import config from '../../config.js';
-import { isOwner, truncate, formatDateTimeLoose } from '../helpers.js';
+import { isOwner, truncate, formatDateTimeLoose, formatRupiah, footerText } from '../helpers.js';
 import { toUserMessage } from '../errors.js';
 import db from '../db.js';
 
@@ -21,12 +21,28 @@ export default {
       return true;
     }
 
-    if ([`${prefix}owner`, '/owner', 'owner', 'admin'].includes(lower)) {
+    if ([`${prefix}owner`, '/owner', 'owner'].includes(lower)) {
       await ctx.sendText(
         isOwner(ctx)
           ? 'Kamu adalah owner bot.'
           : `Hubungi admin${config.owner.numbers.length ? ` di wa.me/${config.owner.numbers[0]}` : ' melalui nomor yang tercantum di config.js'}.`
       );
+      return true;
+    }
+
+    // Panel admin: khusus owner. Nomor lain yang mengetik "admin" mendapat kontak admin.
+    if ([`${prefix}admin`, '/admin', 'admin', `${prefix}panel`, '/panel'].includes(lower)) {
+      if (!isOwner(ctx)) {
+        await ctx.sendText(`Hubungi admin${config.owner.numbers.length ? ` di wa.me/${config.owner.numbers[0]}` : ' melalui nomor yang tercantum di config.js'}.`);
+        return true;
+      }
+      await this.showPanel(ctx);
+      return true;
+    }
+
+    if ([`${prefix}mutasi`, '/mutasi', `${prefix}mutations`].includes(lower)) {
+      if (!isOwner(ctx)) return false;
+      await this.showMutations(ctx);
       return true;
     }
 
@@ -62,6 +78,101 @@ export default {
     }
 
     return false;
+  },
+
+  async onButton(ctx, interaction) {
+    const id = interaction.id;
+    if (!id.startsWith('admin:')) return false;
+
+    if (!isOwner(ctx)) {
+      await ctx.sendText('🛠️ Panel ini khusus owner/admin.');
+      return true;
+    }
+
+    if (id === 'admin:open') {
+      await this.showPanel(ctx);
+      return true;
+    }
+    if (id === 'admin:balance') {
+      await ctx.plugins.balance?.showBalance?.(ctx);
+      return true;
+    }
+    if (id === 'admin:mutations') {
+      await this.showMutations(ctx);
+      return true;
+    }
+    if (id === 'admin:stats') {
+      await this.showStats(ctx);
+      return true;
+    }
+    if (id === 'admin:locks') {
+      await this.showLocks(ctx);
+      return true;
+    }
+    if (id === 'admin:leaderboard') {
+      await this.showLeaderboard(ctx);
+      return true;
+    }
+    if (id === 'admin:settings') {
+      await ctx.sendText(settingsText());
+      return true;
+    }
+    return false;
+  },
+
+  async showPanel(ctx) {
+    await ctx.sendList({
+      title: '🛠️ Panel Admin',
+      body: 'Menu khusus owner/admin. Pilih yang ingin dicek:',
+      footer: footerText(),
+      buttonText: 'Buka Menu Admin',
+      sections: [
+        {
+          title: 'Saldo & Transaksi',
+          rows: [
+            { id: 'admin:balance', title: '💰 Cek Saldo', description: 'Saldo reseller SekaliPay' },
+            { id: 'admin:mutations', title: '📜 Mutasi Saldo', description: 'Riwayat top up dan pembayaran' },
+            { id: 'admin:stats', title: '📊 Statistik', description: 'Order dan top up hari ini' },
+            { id: 'admin:locks', title: '🔒 Stok Lock', description: 'Lock stok yang masih aktif' }
+          ]
+        },
+        {
+          title: 'Lainnya',
+          rows: [
+            { id: 'admin:leaderboard', title: '🏆 Leaderboard', description: 'Top 10 reseller (disensor)' },
+            { id: 'admin:settings', title: '⚙️ Pengaturan', description: 'Konfigurasi aktif tanpa API key' }
+          ]
+        }
+      ]
+    });
+  },
+
+  async showMutations(ctx) {
+    try {
+      const response = await ctx.api.mutations({ per_page: 10 });
+      const payload = response?.data;
+      const rows = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : [];
+      if (!rows.length) {
+        await ctx.sendText('📜 Belum ada mutasi saldo.');
+        return;
+      }
+      const lines = rows.slice(0, 10).map((row) => {
+        const direction = String(row.direction || '').toLowerCase();
+        const sign = direction === 'debit' ? '-' : direction === 'credit' ? '+' : '';
+        const amount = row.amount ?? row.nominal ?? row.price ?? 0;
+        const type = row.type || row.kind || 'transaksi';
+        const balanceAfter = row.balance_after ?? row.balance;
+        const when = row.created_at || row.date || row.time;
+        const parts = [`${sign}${formatRupiah(amount)}`, `(${type})`];
+        if (balanceAfter !== undefined && balanceAfter !== null) parts.push(`sisa ${formatRupiah(balanceAfter)}`);
+        if (when) parts.push(`• ${formatDateTimeLoose(when)}`);
+        return `• ${parts.join(' ')}`;
+      });
+      await ctx.sendText(['📜 *Mutasi Saldo Terakhir*', '', ...lines].join('\n'));
+    } catch (error) {
+      ctx.logger?.warn?.({ code: error.code, status: error.status }, 'Gagal ambil mutasi');
+      await ctx.sendText(`Gagal mengambil mutasi: ${toUserMessage(error)}`);
+    }
   },
 
   async broadcast(ctx, trimmed) {

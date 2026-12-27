@@ -111,6 +111,7 @@ export function helpText() {
     `• ${p}riwayat — riwayat pesanan`,
     `• ${p}trx <ref_id> — cek status transaksi`,
     `• ${p}saldo — cek saldo reseller (admin)`,
+    `• ${p}admin — panel admin: saldo, mutasi, statistik (owner)`,
     `• ${p}stop — berhenti menerima broadcast`,
     '',
     'Cara order: pilih produk, isi target/ID jika diminta, konfirmasi, lalu bot membuat transaksi.',

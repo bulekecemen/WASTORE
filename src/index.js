@@ -356,8 +356,12 @@ function createContext(jid, message, senderIds) {
       const menu = config.menu;
       const body = fillTemplate(menu.body, { name: config.bot.name });
       const footer = footerText();
+      // Owner/admin mendapat tombol khusus untuk membuka panel admin.
+      const buttons = isOwner(senderIds)
+        ? [...menu.buttons.slice(0, 2), menu.ownerButton]
+        : menu.buttons;
 
-      if (menu.buttons.length <= 3) {
+      if (buttons.length <= 3) {
         return sendButtons(
           sock,
           jid,
@@ -365,7 +369,7 @@ function createContext(jid, message, senderIds) {
             title: menu.title,
             body,
             footer,
-            buttons: menu.buttons
+            buttons
           },
           message
         );
