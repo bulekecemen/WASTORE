@@ -260,7 +260,8 @@ export default {
         `Total user terdaftar: ${stats.users}`,
         `Order hari ini: ${stats.orders}`,
         ...(statusLines.length ? statusLines : ['• Belum ada order']),
-        `Top up hari ini: ${stats.topups}`
+        `Top up hari ini: ${stats.topups}`,
+        `Order manual hari ini: ${stats.manualOrders}`
       ].join('\n')
     );
   },
@@ -340,6 +341,22 @@ function settingsText() {
       lockDurationSec: config.store.lockDurationSec,
       maxQuantity: config.store.maxQuantity,
       usePurchaseCheck: config.store.usePurchaseCheck
+    },
+    payment: {
+      enabled: config.payment.enabled,
+      modes: config.payment.modes,
+      defaultMode: config.payment.defaultMode,
+      allowAuto: config.payment.allowAuto,
+      allowManual: config.payment.allowManual,
+      autoStrategy: config.payment.auto.strategy,
+      checkBalanceBeforeOrder: config.payment.auto.checkBalanceBeforeOrder,
+      customerTopupEnabled: config.payment.auto.customerTopup.enabled,
+      customerTopupChannel: config.payment.auto.customerTopup.defaultChannel,
+      customerTopupFeeBufferPercent: config.payment.auto.customerTopup.feeBufferPercent,
+      manualDeductAfterApproval: config.payment.manual.deductAfterApproval,
+      manualRequirePaymentProof: config.payment.manual.requirePaymentProof,
+      pollIntervalMs: config.payment.pollIntervalMs,
+      pollTimeoutMs: config.payment.pollTimeoutMs
     },
     notifications: config.notifications,
     rateLimit: config.rateLimit,

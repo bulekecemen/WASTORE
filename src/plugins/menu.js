@@ -112,9 +112,12 @@ export function helpText() {
     `• ${p}trx <ref_id> — cek status transaksi`,
     `• ${p}saldo — cek saldo reseller (admin)`,
     `• ${p}admin — panel admin: saldo, mutasi, statistik (owner)`,
+    `• ${p}checkpayment <ref_id> — cek tagihan dan lanjutkan order (owner)`,
     `• ${p}stop — berhenti menerima broadcast`,
     '',
-    'Cara order: pilih produk, isi target/ID jika diminta, konfirmasi, lalu bot membuat transaksi.',
+    'Cara order: pilih produk, isi data sesuai form, lalu pilih pembayaran *Otomatis* atau *Manual*.',
+    'Otomatis: saldo reseller dipotong langsung, atau bayar QRIS/e-wallet lalu order jalan otomatis.',
+    'Manual: transfer ke admin, kirim bukti, lalu owner menekan Approve atau Reject.',
     'Tekan tombol *Check ID* sebelum order untuk produk game/e-wallet yang mendukung cek ID.'
   ].join('\n');
 }

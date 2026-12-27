@@ -13,6 +13,7 @@ process.env.DATABASE_FILE = 'data/smoke-db.json';
 process.env.OWNER_NUMBERS = '6281234567890';
 process.env.LOG_LEVEL = 'silent';
 process.env.RATE_LIMIT_ENABLED = 'false';
+process.env.PAYMENT_POLL_INTERVAL_MS = '30000';
 
 const { default: config } = await import('../config.js');
 const { SekaliPayClient, normalizeCatalog } = await import('../src/sekalipay.js');
@@ -23,6 +24,7 @@ const { getSession } = await import('../src/state.js');
 const { createNotifier } = await import('../src/notifier.js');
 const dbModule = await import('../src/db.js');
 const db = dbModule.default;
+const { pollPendingPayments } = await import('../src/services/paymentService.js');
 
 // ---------- Mock SekaliPay server ----------
 const mock = {
@@ -35,6 +37,8 @@ const mock = {
   loseNextOrderResponse: false,
   failNextOrderNoRecord: false,
   loseNextTopupResponse: false,
+  insufficientNextTopup: false,
+  balance: 250000,
   orderRefsAttempted: []
 };
 
@@ -68,6 +72,20 @@ const variants = [
   {
     id: 900, sku: 'MAN-1', name: 'Manual Top Up', price: 10000, stock: 10, order_process: 'manual',
     required_fields: [], validation: { available: false }
+  },
+  {
+    id: 1500, sku: 'PLN-TOKEN', name: 'Token PLN', price: 20000, stock: null, order_process: 'postpaid',
+    required_fields: [{ key: 'note', label: 'Nomor Meter / ID Pelanggan', required: true }],
+    validation: { available: false }
+  },
+  {
+    id: 1800, sku: 'SMM-PRO', name: 'Premium SMM', price: 7000, stock: null, order_process: 'smm',
+    required_fields: [
+      { key: 'link', label: 'Link Post', required: true },
+      { key: 'opt_smm', label: 'Opsi Tambahan', required: false },
+      { key: 'comment_smm', label: 'Komentar', required: true }
+    ],
+    validation: { available: false }
   }
 ];
 
@@ -82,16 +100,18 @@ const catalogPayload = {
       name: 'Aplikasi Premium',
       products: [
         { id: 10, name: 'Gemini Advanced', variants: variants.filter((v) => [3342, 1001].includes(v.id)) },
-        { id: 11, name: 'Instagram SMM', variants: variants.filter((v) => v.id === 1725) }
+        { id: 11, name: 'Instagram SMM', variants: variants.filter((v) => [1725, 1800].includes(v.id)) }
       ]
     },
     {
       id: 2,
       name: 'Layanan Manual',
-      products: [{ id: 20, name: 'Manual Top Up', variants: variants.filter((v) => v.id === 900) }]
+      products: [
+        { id: 20, name: 'Manual Top Up', variants: variants.filter((v) => [900, 1500].includes(v.id)) }
+      ]
     }
   ],
-  meta: { total_items: 4 },
+  meta: { total_items: 6 },
   server_time: '2026-12-27T10:00:00+07:00'
 };
 
@@ -104,7 +124,7 @@ globalThis.fetch = async (input, options = {}) => {
   const body = options.body ? JSON.parse(options.body) : undefined;
   mock.requests.push({ method, path, query: Object.fromEntries(url.searchParams), body });
 
-  if (method === 'GET' && path === '/v1/balance') return json(200, { message: 'OK', data: { balance: 250000 } });
+  if (method === 'GET' && path === '/v1/balance') return json(200, { message: 'OK', data: { balance: mock.balance } });
 
   if (method === 'GET' && path === '/v1/balance/channels') {
     return json(200, {
@@ -155,6 +175,21 @@ globalThis.fetch = async (input, options = {}) => {
     if (!lock) return json(404, { message: 'LOCK_NOT_FOUND' });
     lock.released = true;
     return json(200, { success: true, message: 'OK' });
+  }
+
+  if (method === 'POST' && path === '/v1/trx/inquiry') {
+    if (!body.target) return json(422, { message: 'REQUIRED_FIELD_MISSING' });
+    return json(200, {
+      message: 'OK',
+      data: {
+        customer_name: 'Budi Santoso',
+        period: 'Desember 2026',
+        total: 135000,
+        admin_fee: 2500,
+        inquiry_token: 'INQ-TOKEN-1',
+        expired_at: new Date(Date.now() + 600000).toISOString()
+      }
+    });
   }
 
   if (method === 'POST' && path === '/v1/trx') {
@@ -244,13 +279,18 @@ globalThis.fetch = async (input, options = {}) => {
 
   if (method === 'POST' && path === '/v1/balance') {
     if (mock.topups.has(body.ref_id)) return json(400, { message: 'REF_ID_ALREADY_EXIST' });
+    let price = body.amount;
+    if (mock.insufficientNextTopup) {
+      mock.insufficientNextTopup = false;
+      price = Math.max(1, body.amount - 10000);
+    }
     const response = {
       message: 'OK',
       data: {
         invoice: `TOPUP${mock.topups.size + 1}`,
         ref_id: body.ref_id,
-        amount: body.amount + 1000,
-        price: body.amount,
+        amount: body.amount + (mock.insufficientNextTopup ? 0 : 1000),
+        price,
         fees: 1000,
         payment_code: body.code,
         status: 'pending',
@@ -327,6 +367,9 @@ function makeCtx(jid, senderIds = [jid]) {
     },
     sendButtons: async (payload) => sendButtons(sock, jid, payload),
     sendList: async (payload) => sendList(sock, jid, payload),
+    sendImage: async (image, caption) => {
+      sent.push({ to: jid, payload: { image, caption } });
+    },
     sendMenu: async () => {}
   };
 }
@@ -388,7 +431,7 @@ console.log('\n▶ Helpers & normalization');
 
 await test('catalog normalization handles categories/products/variants', () => {
   const rows = normalizeCatalog(catalogPayload);
-  assert.equal(rows.length, 4);
+  assert.equal(rows.length, 6);
   const open = rows.find((row) => row.id === 3342);
   assert.equal(open.category, 'Aplikasi Premium');
   assert.equal(open.productName, 'Gemini Advanced');
@@ -544,8 +587,8 @@ await test('auto order (unlimited stock): no lock, completes, saved to history',
   sent.length = 0;
   const start = mock.requests.length;
   await press(userA, 'buy:1001');
-  assert.equal(last().payload.interactive.nativeFlow.buttons[0].id, 'store:confirm');
-  await press(userA, 'store:confirm');
+  assert.deepEqual(lastButtonIds(), ['pay:auto', 'pay:manual', 'order:cancel']);
+  await press(userA, 'pay:auto');
   assert.ok(sent.some((entry) => String(entry.payload?.text || '').includes('user@mail.com|secret')));
   assert.ok(sent.some((entry) => String(entry.payload?.text || '').includes('Jangan ganti password.')));
 
@@ -599,7 +642,7 @@ await test('open denom order: validates nominal, refreshes price, locks stock, s
 
   sent.length = 0;
   await sendText(userA, '50.000');
-  assert.equal(last().payload.interactive.nativeFlow.buttons[0].id, 'store:confirm');
+  assert.equal(last().payload.interactive.nativeFlow.buttons[0].id, 'pay:auto');
   const summaryText = JSON.stringify(last().payload);
   assert.match(summaryText, /Nominal: \*Rp[\s\u00a0]50\.000\*/);
   assert.match(summaryText, /Total estimasi: \*Rp[\s\u00a0]25\.000\*/);
@@ -609,7 +652,7 @@ await test('open denom order: validates nominal, refreshes price, locks stock, s
   assert.ok(!summaryText.includes('Malaysia (MY)) (Malaysia'));
 
   sent.length = 0;
-  await press(userA, 'store:confirm');
+  await press(userA, 'pay:auto');
 
   const requests = mock.requests.slice(start);
   const detail = requests.find((request) => request.method === 'GET' && request.path === '/v1/item/3342');
@@ -637,10 +680,10 @@ await test('SMM order sends JSON note with target, opt_smm, comment_smm', async 
 
   sent.length = 0;
   await press(smmUser, 'buy:1725');
-  assert.match(lastBody(), /target SMM/i);
+  assert.match(lastBody(), /Link Target|target SMM/i);
   await sendText(smmUser, 'https://instagram.com/p/abc');
-  assert.equal(last().payload.interactive.nativeFlow.buttons[0].id, 'store:confirm');
-  await press(smmUser, 'store:confirm');
+  assert.equal(last().payload.interactive.nativeFlow.buttons[0].id, 'pay:auto');
+  await press(smmUser, 'pay:auto');
 
   const create = mock.requests.slice(start).find((request) => request.method === 'POST' && request.path === '/v1/trx');
   const note = JSON.parse(create.body.carts[0].note);
@@ -671,8 +714,7 @@ await test('purchase quantity can be changed and total updates', async () => {
   sent.length = 0;
   await press(qUser, 'buy:1001');
   assert.match(JSON.stringify(last().payload), /45\.000/);
-  await press(qUser, 'store:qty');
-  await sendText(qUser, '3');
+  await sendText(qUser, 'jumlah 3');
   assert.match(JSON.stringify(last().payload), /135\.000/);
   const order = getSession(`order:${qUser.jid}`);
   assert.equal(order.quantity, 3);
@@ -681,11 +723,10 @@ await test('purchase quantity can be changed and total updates', async () => {
 
 await test('qty change to invalid value is rejected', async () => {
   const qUser = makeCtx('4444444@s.whatsapp.net');
-  await press(qUser, 'store:qty');
   sent.length = 0;
-  await sendText(qUser, '0');
+  await sendText(qUser, 'jumlah 0');
   assert.match(lastBody(), /1 - 1000/);
-  assert.equal(getSession(`order:${qUser.jid}`)?.step, 'quantity');
+  assert.equal(getSession(`order:${qUser.jid}`)?.step, 'confirm');
   await sendText(qUser, 'batal');
   assert.equal(getSession(`order:${qUser.jid}`), null);
 });
@@ -755,9 +796,9 @@ await test('manual order is pending and notifier sends update with license', asy
   const mUser = makeCtx('8888888@s.whatsapp.net');
   sent.length = 0;
   await press(mUser, 'buy:900');
-  assert.equal(last().payload.interactive.nativeFlow.buttons[0].id, 'store:confirm');
+  assert.equal(last().payload.interactive.nativeFlow.buttons[0].id, 'pay:auto');
   const start = mock.requests.length;
-  await press(mUser, 'store:confirm');
+  await press(mUser, 'pay:auto');
 
   const create = mock.requests.slice(start).find((request) => request.method === 'POST' && request.path === '/v1/trx');
   const refId = create.body.ref_id;
@@ -1016,6 +1057,317 @@ await test('cancel clears lock and state; menu during input clears flow', async 
   assert.equal(getSession(`order:${u.jid}`)?.step, 'target');
   await sendText(u, '!menu');
   assert.equal(getSession(`order:${u.jid}`), null);
+});
+
+console.log('\n▶ Payment flow (auto & manual)');
+
+await test('dynamic form: field SMM tambahan, field opsional bisa skip, field wajib tidak', async () => {
+  const u = makeCtx('2121212@s.whatsapp.net');
+  sent.length = 0;
+  await press(u, 'buy:1800');
+  assert.match(lastBody(), /Link Post/);
+  assert.ok(!lastButtonIds().includes('store:skip'), 'field wajib tanpa tombol lewati');
+  sent.length = 0;
+  await sendText(u, 'skip');
+  assert.match(lastBody(), /wajib diisi/i);
+  await sendText(u, 'https://instagram.com/p/xyz');
+  assert.match(lastBody(), /Opsi Tambahan/);
+  assert.ok(lastButtonIds().includes('store:skip'), 'field opsional punya tombol lewati');
+  await press(u, 'store:skip');
+  assert.match(lastBody(), /Komentar/);
+  sent.length = 0;
+  await sendText(u, 'keren');
+  assert.deepEqual(lastButtonIds(), ['pay:auto', 'pay:manual', 'order:cancel']);
+  const start = mock.requests.length;
+  await press(u, 'pay:auto');
+  const create = mock.requests.slice(start).find((r) => r.method === 'POST' && r.path === '/v1/trx');
+  const note = JSON.parse(create.body.carts[0].note);
+  assert.equal(note.target, 'https://instagram.com/p/xyz');
+  assert.deepEqual(note.opt_smm, []);
+  assert.equal(note.comment_smm, 'keren');
+});
+
+await test('customer_topup: invoice QRIS, poll paid, order dibuat otomatis', async () => {
+  const originalStrategy = config.payment.auto.strategy;
+  config.payment.auto.strategy = 'customer_topup';
+  try {
+    const u = makeCtx('3131313@s.whatsapp.net');
+    sent.length = 0;
+    await press(u, 'buy:1001');
+    await press(u, 'pay:auto');
+    assert.ok(lastRows().some((row) => row.id === 'payment:channel:QRIS_CUSTOM'));
+    sent.length = 0;
+    await press(u, 'payment:channel:QRIS_CUSTOM');
+    const topupEntry = [...mock.topups.values()].pop();
+    const refTopup = topupEntry.data.ref_id;
+    assert.match(refTopup, /^TP-/);
+    assert.ok(sent.some((entry) => entry.payload?.image), 'QR dikirim sebagai gambar');
+    assert.ok(topupEntry.data.price >= 45000, 'nominal masuk cukup untuk harga order');
+    assert.ok(lastButtonIds().includes(`payment:check:${refTopup}`));
+
+    topupEntry.data.status = 'paid';
+    sent.length = 0;
+    await pollPendingPayments({ force: true, api, sock });
+
+    const create = mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').pop();
+    assert.equal(create.body.carts[0].item_id, 1001);
+    assert.notEqual(create.body.ref_id, refTopup, 'ref order beda dari ref top up');
+    assert.match(create.body.ref_id, /^WA-/);
+    assert.ok(sent.some((entry) => String(entry.payload?.text || '').includes('user@mail.com|secret')));
+    const orders = db.listUserOrders(u.jid);
+    assert.equal(orders.length, 1);
+    assert.equal(db.getPendingPurchase(refTopup), null);
+  } finally {
+    config.payment.auto.strategy = originalStrategy;
+  }
+});
+
+await test('reseller_balance kurang: tawarkan top up, polling paid, lanjutkan order', async () => {
+  mock.balance = 1000;
+  try {
+    const u = makeCtx('3232323@s.whatsapp.net');
+    sent.length = 0;
+    await press(u, 'buy:1001');
+    await press(u, 'pay:auto');
+    assert.ok(lastRows().some((row) => row.id === 'payment:channel:QRIS_CUSTOM'), 'opsi top up muncul');
+    await press(u, 'payment:channel:QRIS_CUSTOM');
+    const topupEntry = [...mock.topups.values()].pop();
+    assert.ok(topupEntry.data.price >= 44000);
+    topupEntry.data.status = 'paid';
+    mock.balance += topupEntry.data.price;
+    sent.length = 0;
+    await pollPendingPayments({ force: true, api, sock });
+    const create = mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').pop();
+    assert.equal(create.body.carts[0].item_id, 1001);
+    assert.ok(sent.some((entry) => String(entry.payload?.text || '').includes('user@mail.com|secret')));
+  } finally {
+    mock.balance = 250000;
+  }
+});
+
+await test('customer_topup: harga masuk kurang → paid_but_insufficient, tambah tagihan, lalu order', async () => {
+  const originalStrategy = config.payment.auto.strategy;
+  config.payment.auto.strategy = 'customer_topup';
+  try {
+    const u = makeCtx('3333333@s.whatsapp.net');
+    sent.length = 0;
+    await press(u, 'buy:1001');
+    await press(u, 'pay:auto');
+    mock.insufficientNextTopup = true;
+    await press(u, 'payment:channel:QRIS_CUSTOM');
+    const first = [...mock.topups.values()].pop();
+    const ref1 = first.data.ref_id;
+    assert.ok(first.data.price < 45000);
+    first.data.status = 'paid';
+
+    const trxBefore = mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').length;
+    sent.length = 0;
+    await pollPendingPayments({ force: true, api, sock });
+    assert.equal(
+      mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').length,
+      trxBefore,
+      'tidak buat order saat saldo masuk kurang'
+    );
+    assert.equal(db.getPendingPurchase(ref1).status, 'paid_but_insufficient');
+    assert.match(lastBody(), /kurang/i);
+    const userButtons = sent
+      .filter((entry) => entry.to === u.jid)
+      .flatMap((entry) => (entry.payload?.interactive?.nativeFlow?.buttons || []).map((button) => button.id));
+    assert.ok(userButtons.includes('payment:addinvoice'));
+
+    sent.length = 0;
+    await press(u, 'payment:addinvoice');
+    assert.ok(lastRows().some((row) => row.id === 'payment:channel:QRIS_CUSTOM'));
+    await press(u, 'payment:channel:QRIS_CUSTOM');
+    const second = [...mock.topups.values()].pop();
+    assert.notEqual(second.data.ref_id, ref1, 'tagihan tambahan memakai ref baru');
+    second.data.status = 'paid';
+    sent.length = 0;
+    await pollPendingPayments({ force: true, api, sock });
+    const create = mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').pop();
+    assert.equal(create.body.carts[0].item_id, 1001);
+    assert.equal(db.listUserOrders(u.jid).length, 1);
+  } finally {
+    config.payment.auto.strategy = originalStrategy;
+    mock.insufficientNextTopup = false;
+  }
+});
+
+await test('tagihan kedaluwarsa tidak membuat order', async () => {
+  const originalStrategy = config.payment.auto.strategy;
+  config.payment.auto.strategy = 'customer_topup';
+  try {
+    const u = makeCtx('3939393@s.whatsapp.net');
+    sent.length = 0;
+    await press(u, 'buy:1001');
+    await press(u, 'pay:auto');
+    await press(u, 'payment:channel:QRIS_CUSTOM');
+    const topupEntry = [...mock.topups.values()].pop();
+    const ref = topupEntry.data.ref_id;
+    db.updatePendingPurchase(ref, { expiresAt: Date.now() - 1000 });
+    const trxBefore = mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').length;
+    sent.length = 0;
+    await pollPendingPayments({ force: true, api, sock });
+    assert.equal(mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').length, trxBefore);
+    assert.match(lastBody(), /kedaluwarsa/i);
+    assert.equal(db.getPendingPurchase(ref), null);
+  } finally {
+    config.payment.auto.strategy = originalStrategy;
+  }
+});
+
+await test('owner !checkpayment mengecek tagihan dan melanjutkan order saat lunas', async () => {
+  const originalStrategy = config.payment.auto.strategy;
+  config.payment.auto.strategy = 'customer_topup';
+  try {
+    const u = makeCtx('3838383@s.whatsapp.net');
+    const owner = makeCtx('6281234567890@s.whatsapp.net', ['6281234567890@s.whatsapp.net']);
+    sent.length = 0;
+    await press(u, 'buy:1001');
+    await press(u, 'pay:auto');
+    await press(u, 'payment:channel:QRIS_CUSTOM');
+    const topupEntry = [...mock.topups.values()].pop();
+    const ref = topupEntry.data.ref_id;
+
+    sent.length = 0;
+    await sendText(owner, `!checkpayment ${ref}`);
+    assert.match(allTextSince(0), /Status Pembayaran/i);
+
+    topupEntry.data.status = 'paid';
+    sent.length = 0;
+    await sendText(owner, `!checkpayment ${ref}`);
+    const create = mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').pop();
+    assert.equal(create.body.carts[0].item_id, 1001);
+    assert.ok(sent.some((entry) => entry.to === u.jid && String(entry.payload?.text || '').includes('user@mail.com|secret')));
+    assert.match(allTextSince(0), /lunas/i);
+  } finally {
+    config.payment.auto.strategy = originalStrategy;
+  }
+});
+
+await test('manual payment: bukti dikirim, owner dapat Approve/Reject, approve membuat order', async () => {
+  const u = makeCtx('3434343@s.whatsapp.net');
+  const owner = makeCtx('6281234567890@s.whatsapp.net', ['6281234567890@s.whatsapp.net']);
+  sent.length = 0;
+  await press(u, 'buy:1001');
+  await press(u, 'pay:manual');
+  assert.match(lastBody(), /Pembayaran Manual/i);
+  assert.equal(getSession(`order:${u.jid}`).step, 'manual_waiting_payment');
+  const refId = getSession(`order:${u.jid}`).manualOrderId;
+  assert.match(refId, /^WA-/);
+
+  const proof = {
+    key: { id: 'proof-1', remoteJid: u.jid, fromMe: false },
+    message: { imageMessage: { caption: 'sudah transfer', mimetype: 'image/jpeg' } }
+  };
+  sent.length = 0;
+  await sendText({ ...u, message: proof }, 'sudah transfer');
+  assert.match(allTextSince(0), /Bukti pembayaran diterima/i);
+  const record = db.getManualOrder(refId);
+  assert.equal(record.status, 'waiting_approval');
+
+  const ownerNotifs = sent.filter((entry) => entry.to === '6281234567890@s.whatsapp.net');
+  assert.ok(ownerNotifs.length >= 1, 'owner mendapat notifikasi');
+  const ownerButtons = ownerNotifs.flatMap((entry) =>
+    (entry.payload?.interactive?.nativeFlow?.buttons || []).map((button) => button.id)
+  );
+  assert.ok(ownerButtons.includes(`admin:approve:${refId}`));
+  assert.ok(ownerButtons.includes(`admin:reject:${refId}`));
+
+  const start = mock.requests.length;
+  sent.length = 0;
+  await press(owner, `admin:approve:${refId}`);
+  const create = mock.requests.slice(start).find((r) => r.method === 'POST' && r.path === '/v1/trx');
+  assert.equal(create.body.ref_id, refId);
+  assert.equal(db.getManualOrder(refId).status, 'approved');
+  assert.ok(db.getOrder(refId), 'order tersimpan');
+  assert.ok(sent.some((entry) => entry.to === u.jid && String(entry.payload?.text || '').includes('user@mail.com|secret')));
+  assert.equal(getSession(`order:${u.jid}`), null);
+});
+
+await test('manual payment: reject tidak memotong saldo dan user diberi tahu', async () => {
+  const u = makeCtx('3535353@s.whatsapp.net');
+  const owner = makeCtx('6281234567890@s.whatsapp.net', ['6281234567890@s.whatsapp.net']);
+  sent.length = 0;
+  await press(u, 'buy:1001');
+  await press(u, 'pay:manual');
+  const refId = getSession(`order:${u.jid}`).manualOrderId;
+  const proof = {
+    key: { id: 'proof-2', remoteJid: u.jid, fromMe: false },
+    message: { imageMessage: { caption: 'bukti', mimetype: 'image/jpeg' } }
+  };
+  await sendText({ ...u, message: proof }, 'bukti');
+  const trxBefore = mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').length;
+  sent.length = 0;
+  await press(owner, `admin:reject:${refId}`);
+  assert.equal(mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').length, trxBefore);
+  assert.equal(db.getManualOrder(refId).status, 'rejected');
+  assert.equal(db.getOrder(refId), null);
+  assert.ok(sent.some((entry) => entry.to === u.jid && /ditolak/i.test(String(entry.payload?.text || ''))));
+  assert.equal(getSession(`order:${u.jid}`), null);
+});
+
+await test('manual payment: deductAfterApproval=false hanya mencatat approval', async () => {
+  const original = config.payment.manual.deductAfterApproval;
+  config.payment.manual.deductAfterApproval = false;
+  try {
+    const u = makeCtx('3636363@s.whatsapp.net');
+    const owner = makeCtx('6281234567890@s.whatsapp.net', ['6281234567890@s.whatsapp.net']);
+    sent.length = 0;
+    await press(u, 'buy:1001');
+    await press(u, 'pay:manual');
+    const refId = getSession(`order:${u.jid}`).manualOrderId;
+    const proof = {
+      key: { id: 'proof-3', remoteJid: u.jid, fromMe: false },
+      message: { imageMessage: { caption: 'bukti', mimetype: 'image/jpeg' } }
+    };
+    await sendText({ ...u, message: proof }, 'bukti');
+    const trxBefore = mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').length;
+    sent.length = 0;
+    await press(owner, `admin:approve:${refId}`);
+    assert.equal(mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').length, trxBefore);
+    assert.equal(db.getManualOrder(refId).status, 'approved');
+    assert.ok(sent.some((entry) => entry.to === u.jid && /dikonfirmasi/i.test(String(entry.payload?.text || ''))));
+  } finally {
+    config.payment.manual.deductAfterApproval = original;
+  }
+});
+
+await test('manual payment: non-owner tidak bisa approve/reject', async () => {
+  const u = makeCtx('3737374@s.whatsapp.net');
+  const other = makeCtx('3737375@s.whatsapp.net');
+  sent.length = 0;
+  await press(u, 'buy:1001');
+  await press(u, 'pay:manual');
+  const refId = getSession(`order:${u.jid}`).manualOrderId;
+  sent.length = 0;
+  await press(other, `admin:approve:${refId}`);
+  assert.match(lastBody(), /khusus owner\/admin/i);
+  assert.equal(db.getManualOrder(refId).status, 'waiting_payment');
+});
+
+await test('postpaid: inquiry lalu order memakai inquiry_token', async () => {
+  const u = makeCtx('3737373@s.whatsapp.net');
+  sent.length = 0;
+  await press(u, 'buy:1500');
+  assert.match(lastBody(), /Nomor Meter/i);
+  const inquiryStart = mock.requests.length;
+  sent.length = 0;
+  await sendText(u, '1234567890');
+  const inquiryReq = mock.requests.slice(inquiryStart).find((r) => r.path === '/v1/trx/inquiry');
+  assert.ok(inquiryReq, 'inquiry dipanggil');
+  assert.equal(inquiryReq.body.item_id, 1500);
+  assert.equal(inquiryReq.body.target, '1234567890');
+  assert.match(lastBody(), /Detail Tagihan/);
+  assert.match(lastBody(), /Budi Santoso/);
+  assert.match(lastBody(), /Desember 2026/);
+  assert.match(lastBody(), /135\.000/);
+
+  const start = mock.requests.length;
+  await press(u, 'pay:auto');
+  const create = mock.requests.slice(start).find((r) => r.method === 'POST' && r.path === '/v1/trx');
+  assert.equal(create.body.carts[0].item_id, 1500);
+  assert.equal(create.body.carts[0].inquiry_token, 'INQ-TOKEN-1');
 });
 
 // ---------- Summary ----------

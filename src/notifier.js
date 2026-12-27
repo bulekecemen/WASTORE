@@ -68,6 +68,8 @@ export function createNotifier({ api, logger, getSock }) {
 
   async function pollTopups(sock, now) {
     for (const record of db.listPendingTopups()) {
+      // Top up untuk pembayaran order ditangani paymentService (polling + lanjut order).
+      if (record.purpose === 'purchase') continue;
       if (now - record.createdAt > maxAgeMs) {
         db.updateTopup(record.refId, { terminal: true, trackingExpired: true });
         continue;

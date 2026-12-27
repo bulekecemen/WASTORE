@@ -7,7 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const filePath = path.resolve(ROOT, config.database.file);
 
-const emptyData = () => ({ users: {}, orders: {}, topups: {} });
+const emptyData = () => ({ users: {}, orders: {}, topups: {}, manualOrders: {}, pendingPurchases: {} });
 
 function load() {
   try {
@@ -16,7 +16,10 @@ function load() {
     return {
       users: parsed.users && typeof parsed.users === 'object' ? parsed.users : {},
       orders: parsed.orders && typeof parsed.orders === 'object' ? parsed.orders : {},
-      topups: parsed.topups && typeof parsed.topups === 'object' ? parsed.topups : {}
+      topups: parsed.topups && typeof parsed.topups === 'object' ? parsed.topups : {},
+      manualOrders: parsed.manualOrders && typeof parsed.manualOrders === 'object' ? parsed.manualOrders : {},
+      pendingPurchases:
+        parsed.pendingPurchases && typeof parsed.pendingPurchases === 'object' ? parsed.pendingPurchases : {}
     };
   } catch (error) {
     console.error(`Gagal membaca database (${filePath}): ${error.message}. Mulai dengan data kosong.`);
@@ -196,6 +199,97 @@ const db = {
     return Object.values(data.topups).filter((record) => !record.terminal);
   },
 
+  // ---------- Manual orders (pembayaran manual + approval owner) ----------
+  addManualOrder(record) {
+    const id = String(record.refId);
+    const existing = data.manualOrders[id];
+    if (existing) {
+      Object.assign(existing, record, { updatedAt: Date.now() });
+      scheduleSave();
+      return existing;
+    }
+    data.manualOrders[id] = {
+      kind: 'manual',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      status: 'waiting_payment',
+      approvalStatus: 'pending',
+      ...record
+    };
+    scheduleSave();
+    return data.manualOrders[id];
+  },
+
+  updateManualOrder(refId, patch) {
+    const record = data.manualOrders[String(refId)];
+    if (!record) return null;
+    Object.assign(record, patch, { updatedAt: Date.now() });
+    scheduleSave();
+    return record;
+  },
+
+  getManualOrder(refId) {
+    return data.manualOrders[String(refId)] || null;
+  },
+
+  listManualOrders() {
+    return Object.values(data.manualOrders).sort((a, b) => a.createdAt - b.createdAt);
+  },
+
+  // ---------- Pending purchases (order menunggu top up / customer_topup dibayar) ----------
+  addPendingPurchase(record) {
+    const id = String(record.topupRefId);
+    const existing = data.pendingPurchases[id];
+    if (existing) {
+      Object.assign(existing, record, { updatedAt: Date.now() });
+      scheduleSave();
+      return existing;
+    }
+    data.pendingPurchases[id] = {
+      status: 'pending',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      ...record
+    };
+    scheduleSave();
+    return data.pendingPurchases[id];
+  },
+
+  updatePendingPurchase(topupRefId, patch) {
+    const record = data.pendingPurchases[String(topupRefId)];
+    if (!record) return null;
+    Object.assign(record, patch, { updatedAt: Date.now() });
+    scheduleSave();
+    return record;
+  },
+
+  getPendingPurchase(topupRefId) {
+    return data.pendingPurchases[String(topupRefId)] || null;
+  },
+
+  listPendingPurchases() {
+    return Object.values(data.pendingPurchases);
+  },
+
+  deletePendingPurchase(topupRefId) {
+    const id = String(topupRefId);
+    if (!data.pendingPurchases[id]) return false;
+    delete data.pendingPurchases[id];
+    scheduleSave();
+    return true;
+  },
+
+  cancelPendingPurchasesForJid(jid) {
+    for (const record of Object.values(data.pendingPurchases)) {
+      if (record.jid === jid && record.status === 'pending') {
+        record.status = 'canceled';
+        record.updatedAt = Date.now();
+        delete data.pendingPurchases[record.topupRefId];
+      }
+    }
+    scheduleSave();
+  },
+
   // ---------- Stats ----------
   statsToday(now = new Date()) {
     const start = new Date(now);
@@ -212,6 +306,7 @@ const db = {
       orders: orders.length,
       ordersByStatus: byStatus,
       topups: topups.length,
+      manualOrders: Object.values(data.manualOrders).filter((record) => record.createdAt >= startMs).length,
       users: Object.keys(data.users).length
     };
   }

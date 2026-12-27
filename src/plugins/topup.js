@@ -5,6 +5,7 @@ import { formatTopup, isTopupTerminal } from '../order.js';
 import { unwrapData, isNotFoundError } from '../sekalipay.js';
 import { toUserMessage } from '../errors.js';
 import { ownershipAllowed } from '../transactions-service.js';
+import { sendPaymentQr } from '../services/paymentService.js';
 import db from '../db.js';
 
 const keyFor = (jid) => `topup:${jid}`;
@@ -101,8 +102,11 @@ export default {
       return true;
     }
 
-    if (id.startsWith('topup:create:')) {
-      const code = decodeURIComponent(id.slice('topup:create:'.length));
+    if (id.startsWith('topup:create:') || id.startsWith('topup:channel:')) {
+      const raw = id.startsWith('topup:create:')
+        ? id.slice('topup:create:'.length)
+        : id.slice('topup:channel:'.length);
+      const code = decodeURIComponent(raw);
       await selectChannel(ctx, code);
       return true;
     }
@@ -143,7 +147,10 @@ export default {
         sections: [{ title: 'Metode pembayaran', rows }]
       });
     } catch (error) {
-      ctx.logger?.warn?.({ code: error.code, status: error.status }, 'Gagal ambil channel top up');
+      ctx.logger?.warn?.(
+        { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
+        'Gagal ambil channel top up'
+      );
       await ctx.sendText(`Gagal memuat channel top up: ${toUserMessage(error)}`);
     }
   }
@@ -352,6 +359,7 @@ async function showTopupResult(ctx, response, fallbackRefId) {
   });
 
   await sendLongText(ctx, formatTopup(response));
+  await sendPaymentQr(ctx, data);
   await ctx.sendButtons({
     title: 'Top Up Diproses',
     body: `Ref: ${refId}`,

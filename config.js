@@ -77,6 +77,8 @@ const config = {
     store: true,
     validation: true,
     topup: true,
+    payment: true,
+    manualPayment: true,
     transactions: true,
     balance: true,
     admin: true,
@@ -157,6 +159,56 @@ const config = {
     successMessage:
       process.env.ORDER_SUCCESS_MESSAGE ||
       '✅ *Pesanan berhasil dibuat*\n\nRef: *{ref_id}*\nStatus: *{status}*\n\n{details}'
+  },
+
+  // Alur pembayaran otomatis (saldo reseller / top up pelanggan) dan manual (approval owner).
+  payment: {
+    enabled: process.env.PAYMENT_ENABLED !== 'false',
+    topupEnabled: process.env.TOPUP_ENABLED !== 'false',
+
+    // auto = potong saldo/order otomatis; manual = tunggu konfirmasi owner.
+    modes: ['auto', 'manual'],
+    defaultMode: process.env.DEFAULT_PAYMENT_MODE || 'auto',
+    allowAuto: process.env.ALLOW_AUTO_PAYMENT !== 'false',
+    allowManual: process.env.ALLOW_MANUAL_PAYMENT !== 'false',
+
+    auto: {
+      // reseller_balance = potong saldo reseller yang sudah ada.
+      // customer_topup = user bayar invoice QRIS/e-wallet, lalu saldo dipakai untuk order.
+      strategy: process.env.AUTO_PAYMENT_STRATEGY || 'reseller_balance',
+      requireOwnerApproval: process.env.AUTO_REQUIRE_OWNER_APPROVAL === 'true',
+      checkBalanceBeforeOrder: process.env.CHECK_BALANCE_BEFORE_ORDER !== 'false',
+      resumeOrderAfterTopup: process.env.RESUME_ORDER_AFTER_TOPUP !== 'false',
+      customerTopup: {
+        enabled: process.env.CUSTOMER_TOPUP_ENABLED !== 'false',
+        defaultChannel: process.env.CUSTOMER_TOPUP_CHANNEL || 'QRIS_CUSTOM',
+        allowChannelSelection: process.env.CUSTOMER_TOPUP_ALLOW_SELECTION !== 'false',
+        feeBufferPercent: toNumber(process.env.CUSTOMER_TOPUP_FEE_BUFFER_PERCENT, 1),
+        requirePriceCoverOrder: process.env.CUSTOMER_TOPUP_REQUIRE_PRICE_COVER !== 'false',
+        createOrderAfterPaid: process.env.CUSTOMER_TOPUP_CREATE_ORDER_AFTER_PAID !== 'false'
+      }
+    },
+
+    manual: {
+      requirePaymentProof: process.env.MANUAL_REQUIRE_PAYMENT_PROOF !== 'false',
+      notifyOwner: process.env.MANUAL_NOTIFY_OWNER !== 'false',
+      approvalRequired: process.env.MANUAL_APPROVAL_REQUIRED !== 'false',
+      // true: setelah owner setuju, bot membuat order dan memotong saldo.
+      // false: owner memproses di luar API; bot hanya mencatat persetujuan.
+      deductAfterApproval: process.env.MANUAL_DEDUCT_AFTER_APPROVAL !== 'false',
+      paymentInstructions:
+        process.env.MANUAL_PAYMENT_INSTRUCTIONS ||
+        'Silakan transfer ke rekening/QRIS yang diberikan admin, lalu kirim bukti pembayaran.',
+      paymentExpireMs: toNumber(process.env.MANUAL_PAYMENT_EXPIRE_MS, 24 * 60 * 60 * 1000),
+      ownerApprovalTimeoutMs: toNumber(process.env.OWNER_APPROVAL_TIMEOUT_MS, 24 * 60 * 60 * 1000)
+    },
+
+    defaultChannel: process.env.DEFAULT_PAYMENT_CHANNEL || 'QRIS_CUSTOM',
+    pollIntervalMs: toNumber(process.env.PAYMENT_POLL_INTERVAL_MS, 5000),
+    pollTimeoutMs: toNumber(process.env.PAYMENT_POLL_TIMEOUT_MS, 900000),
+    qrImageWidth: 512,
+    requireValidationBeforeOrder: process.env.REQUIRE_VALIDATION_BEFORE_ORDER === 'true',
+    allowManualNoteSkip: process.env.ALLOW_MANUAL_NOTE_SKIP !== 'false'
   },
 
   notifications: {

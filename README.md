@@ -13,8 +13,15 @@ Bot toko digital WhatsApp berbasis **Baileys 7.x** dengan menu tombol/list nativ
 - Favorit per user (`⭐ Favorit`), tersimpan di penyimpanan lokal.
 - Cek ID akun game/e-wallet (`POST /v1/item/validate`). Tombol **Check ID** hanya muncul jika `validation.available = true`. Hasil validasi dipakai otomatis saat order.
 
+**Pembayaran otomatis & manual**
+- Setelah data order lengkap, user memilih **⚡ Otomatis** atau **🧑‍💼 Manual**.
+- Otomatis `reseller_balance`: bot cek saldo, lalu `POST /v1/trx` dan saldo dipotong langsung. Jika saldo kurang, bot menawarkan top up QRIS/e-wallet dan melanjutkan order yang sama setelah dibayar.
+- Otomatis `customer_topup`: bot membuat invoice `POST /v1/balance` (nominal + estimasi biaya channel), menampilkan QR/link, polling status dengan `ref_id` yang sama, lalu membuat order otomatis setelah lunas. Jika `price` masuk kurang dari harga order, order tidak dibuat; status `paid_but_insufficient` dan user ditawari tagihan tambahan atau eskalasi ke owner.
+- Manual: bot mengirim instruksi pembayaran, user mengirim bukti transfer, owner menerima notifikasi dengan tombol **✅ Approve** / **❌ Reject**. Approve memproses order dan memotong saldo jika `MANUAL_DEDUCT_AFTER_APPROVAL=true`; Reject tidak memotong saldo dan melepas lock.
+- Order `postpaid` (PLN/BPJS/tagihan) memakai `POST /v1/trx/inquiry` lalu order dikirim dengan `inquiry_token`.
+
 **Alur order sesuai kontrak SekaliPay**
-- Input dinamis mengikuti `required_fields`, `provider_meta`, dan `validation`: target/User ID/link SMM, `zone_id`, `provider_qty` untuk open denom, dan nominal qty.
+- Input dinamis mengikuti `required_fields`, `provider_meta`, dan `validation`: target/User ID/link SMM, `zone_id`, `provider_qty` untuk open denom, opsi/komentar SMM, dan field tambahan dari katalog. Field wajib tidak bisa di-skip; field opsional bisa diketik `skip`.
 - Format `note` otomatis: SMM memakai JSON `{target, opt_smm, comment_smm}`, open denom memakai JSON `{target, provider_qty, zone_id?}`, produk biasa/H2H memakai string target.
 - `purchase_check` (`GET /v1/item/{id}?quantity=`) sebelum konfirmasi. Hasil `purchasable: null` atau error cek tidak memblokir order.
 - **Stock lock** otomatis (`POST /v1/item/lock`) untuk produk berstok terbatas. `lock_token` dikirim ke transaksi dan dilepas saat user membatalkan atau menutup flow.
@@ -113,6 +120,7 @@ Tekan `Ctrl+C` untuk berhenti.
 | `!saldo` | Cek saldo reseller (owner-only secara default) |
 | `!admin` | Panel admin: saldo, mutasi, statistik, locks, leaderboard, settings (owner) |
 | `!mutasi` | Mutasi saldo terakhir (owner) |
+| `!checkpayment <ref_id>` | Cek tagihan/pembayaran; jika lunas, lanjutkan order pending (owner) |
 | `!ip` | Tampilkan IP publik perangkat untuk whitelist SekaliPay (owner) |
 | `!stop` | Berhenti menerima broadcast |
 | `!owner` | Kontak admin |
@@ -132,22 +140,27 @@ admin:open, admin:balance, admin:mutations, admin:stats, admin:locks, admin:lead
 catalog:cat:<kategori>:<halaman>, catalog:cats:<halaman>, catalog:search:<kata>:<halaman>
 buy:<itemId>, view:<itemId>, fav:toggle:<itemId>
 validate:<itemId>, validate:cancel
-store:confirm, store:qty, store:cancel, store:back, store:skip, store:recheck
-topup:create:<service>, topup:status:<refId>, topup:retry, topup:cancel, topup:channels
+store:qty, store:back, store:skip, store:recheck, store:cancel
+topup:create:<service>, topup:channel:<service>, topup:status:<refId>, topup:retry, topup:cancel, topup:channels
+pay:auto, pay:manual, order:cancel
+payment:channel:<service>, payment:check:<topupRefId>, payment:retry, payment:addinvoice, payment:resume
+admin:approve:<orderRefId>, admin:reject:<orderRefId>
 trx:detail:<refId>, trx:refresh:<refId>
 ```
 
 ID tombol tidak bergantung pada teks tampilan dan stabil untuk routing.
 
-## Alur order
+## Alur order & pembayaran
 
 1. User memilih kategori → produk → detail produk.
 2. Opsional: tekan **Check ID** → kirim User ID → kirim Zone/Server ID (jika perlu) → nama akun dan region ditampilkan lalu disimpan.
-3. Tekan **Beli** → bot meminta input sesuai kontrak produk (target, zone, nominal open denom, atau catatan manual).
-4. Bot menampilkan ringkasan + `purchase_check`. User bisa ubah qty, konfirmasi, atau batal.
-5. Saat konfirmasi, bot membuat stok lock (jika stok terbatas), membuat `ref_id`, lalu memanggil `POST /v1/trx`.
-6. Hasil ditampilkan sesuai `order_process`. Untuk order pending/manual, notifier mengirim update otomatis saat selesai.
-7. Jika user membatalkan atau mengetik menu di tengah flow, stok lock dilepas dan session dihapus.
+3. Tekan **Beli** → bot meminta field satu per satu sesuai `required_fields`, `provider_meta`, dan `validation` (target, zone, nominal open denom, opsi/komentar SMM, atau field lain dari katalog). Untuk postpaid, bot memanggil inquiry dulu dan menampilkan detail tagihan.
+4. Bot menampilkan ringkasan + `purchase_check` dengan tombol **⚡ Otomatis**, **🧑‍💼 Manual**, **❌ Batal**. Qty bisa diubah dengan mengetik `jumlah <n>`.
+5. **Otomatis** (`AUTO_PAYMENT_STRATEGY=reseller_balance`): bot cek saldo. Cukup → stok lock (jika stok terbatas), `ref_id` idempoten, `POST /v1/trx`. Kurang → pilih channel top up, bayar, lalu order dilanjutkan otomatis.
+6. **Otomatis** (`AUTO_PAYMENT_STRATEGY=customer_topup`): pilih channel QRIS/e-wallet → invoice `POST /v1/balance` (nominal + estimasi biaya) → QR/link ditampilkan → polling `GET /v1/trx/{ref_id}` → setelah lunas dan `price` cukup, order dibuat dengan `ref_id` order baru.
+7. **Manual**: bot kirim instruksi + batas waktu → user kirim screenshot bukti → owner menerima ringkasan + bukti + tombol Approve/Reject. Approve memproses order (jika `MANUAL_DEDUCT_AFTER_APPROVAL=true`) dan mengirim hasil ke user; Reject memberi tahu user tanpa memotong saldo.
+8. Hasil ditampilkan sesuai `order_process`. Untuk order pending/manual, notifier mengirim update otomatis saat selesai.
+9. Jika user membatalkan atau mengetik menu di tengah flow, stok lock dilepas, tagihan pending dihentikan, dan session dihapus. Tagihan yang kedaluwarsa tidak membuat order.
 
 ## Struktur
 
@@ -160,6 +173,7 @@ ID tombol tidak bergantung pada teks tampilan dan stabil untuk routing.
 ├── docs/
 │   ├── PROMPT.md
 │   ├── FEATURE_DEVELOPMENT_PROMPT.md
+│   ├── PAYMENT_FLOW.md
 │   └── RESEARCH.md
 ├── scripts/
 │   ├── check.js
@@ -175,11 +189,18 @@ ID tombol tidak bergantung pada teks tampilan dan stabil untuk routing.
     ├── notifier.js
     ├── transactions-service.js
     ├── pluginLoader.js
+    ├── services/
+    │   ├── catalogForm.js
+    │   ├── orderService.js
+    │   ├── paymentService.js
+    │   └── manualOrderService.js
     └── plugins/
         ├── menu.js
         ├── store.js
         ├── validation.js
         ├── topup.js
+        ├── payment.js
+        ├── manualPayment.js
         ├── transactions.js
         ├── balance.js
         ├── admin.js
@@ -190,7 +211,11 @@ ID tombol tidak bergantung pada teks tampilan dan stabil untuk routing.
 
 - `src/index.js`: koneksi Baileys, pairing/QR, reconnect, rate limit, routing pesan dan interaksi ke plugin.
 - `src/sekalipay.js`: client SekaliPay (semua endpoint + timeout + error code) dan normalisasi katalog (categories → products → variants, direct variants, flat rows).
-- `src/order.js`: aturan input per produk (`getRequirements`), `buildNote`, validasi nominal/zone/target, `purchase_check`, formatter transaksi dan top up.
+- `src/services/catalogForm.js`: form dinamis dari `required_fields`/`provider_meta`/`validation`, validasi input per field, `buildNote`/`buildCart`, estimasi nominal invoice.
+- `src/services/orderService.js`: stock lock, `ref_id` idempoten, `POST /v1/trx`, snapshot order.
+- `src/services/paymentService.js`: channel QRIS/e-wallet, invoice `POST /v1/balance`, QR/link, polling status, verifikasi `price`/saldo, lanjut order setelah bayar, tagihan tambahan.
+- `src/services/manualOrderService.js`: bukti pembayaran manual, notifikasi owner, approve/reject, pemrosesan order setelah approve.
+- `src/order.js`: helper `purchase_check`, formatter transaksi dan top up.
 - `src/state.js`: session percakapan dengan TTL (order, validasi, top up, cache validasi).
 - `src/db.js`: penyimpanan user, favorit, order, top up, dan statistik.
 - `src/notifier.js`: polling status pending dan notifikasi otomatis.
@@ -246,6 +271,7 @@ Semua pengaturan ada di `config.js` dan bisa dioverride lewat `.env` (lihat `.en
 - `balance.ownerOnly`
 - `sekalipay.*` (baseUrl, apiKey, timeoutMs, orderPayloadStyle, cache, pageSize)
 - `menu.*`, `store.*` (lock, qty, purchase check, input manual/zone/open denom)
+- `payment.*` (mode auto/manual, strategi `reseller_balance`/`customer_topup`, channel top up, buffer biaya, polling, instruksi manual, `MANUAL_DEDUCT_AFTER_APPROVAL`)
 - `notifications.*`, `rateLimit.*`, `database.file`, `logging.level`
 
 Jangan menulis API key langsung di `config.js` jika repository dibagikan. Gunakan `.env`.
@@ -261,6 +287,8 @@ Acuan utama: dokumentasi resmi SekaliPay (lihat daftar referensi). Poin penting 
 - Stock lock maksimal 600 detik dan tidak diperlukan untuk produk stok tak terbatas (manual/H2H). Bot mengabaikan error `LOCK_NOT_REQUIRED`.
 - Top up: `amount` pada request adalah nominal top up (di luar biaya, batas mengikuti channel). Yang dibayar user adalah field `amount` pada **respons** (total tagihan), sedangkan `price` = nominal saldo dan `fees` = biaya. Bot menampilkan ketiganya. Jika `payment_link`/`qr_link` null, bot tidak membuat ref baru; user bisa cek status dengan ref yang sama.
 - Polling transaksi memakai `GET /v1/trx/{ref_id}`. Jika webhook `order.item.sent` tersedia, polling ini tetap kompatibel karena membaca status dan lisensi dari detail transaksi yang sama.
+- `POST /v1/balance` adalah top up saldo reseller, bukan checkout produk. Nominal invoice dihitung dengan estimasi biaya channel + buffer, tetapi nilai final mengikuti field `amount`/`price` dari respons API. Jika `price` masuk kurang dari harga order, bot tidak memanggil `/v1/trx`.
+- `order_process=manual` (produk diproses admin) berbeda dengan pembayaran manual (verifikasi owner). Keduanya bisa aktif bersamaan.
 
 Payload order memakai `carts[]` (default). Jika akun memakai payload lama, set `ORDER_PAYLOAD_STYLE=legacy`.
 
@@ -268,10 +296,10 @@ Payload order memakai `carts[]` (default). Jika akun memakai payload lama, set `
 
 ```bash
 npm run check   # cek sintaks semua file JS
-npm run smoke   # 34 test alur dengan server SekaliPay tiruan (tanpa WhatsApp/jaringan)
+npm run smoke   # 46 test alur dengan server SekaliPay tiruan (tanpa WhatsApp/jaringan)
 ```
 
-Smoke test mencakup: normalisasi katalog, batas tombol/list, menu → kategori → produk, pencarian, favorit, detail produk, order auto, validasi ID + prefill, open denom (lock + JSON note + price refresh), SMM JSON note, retry validasi, ubah qty, recovery timeout dengan `ref_id` sama, cancel melepas lock, order manual + notifier, channel top up on/off, validasi nominal, top up recovery, riwayat dan hak akses, saldo owner-only, broadcast opt-out, perintah admin, dan `!menu` di tengah flow.
+Smoke test mencakup: normalisasi katalog, batas tombol/list, menu → kategori → produk, pencarian, favorit, detail produk, order auto, validasi ID + prefill, open denom (lock + JSON note + price refresh), SMM JSON note, form dinamis (field opsional/wajib), retry validasi, ubah qty, recovery timeout dengan `ref_id` sama, cancel melepas lock, order manual + notifier, channel top up on/off, validasi nominal, top up recovery, riwayat dan hak akses, saldo owner-only, broadcast opt-out, perintah admin, `customer_topup` + polling + lanjut order, saldo reseller kurang + top up + lanjut order, `paid_but_insufficient` + tagihan tambahan, tagihan kedaluwarsa, `!checkpayment`, pembayaran manual approve/reject/`deductAfterApproval=false`, postpaid inquiry + `inquiry_token`, dan `!menu` di tengah flow.
 
 ## Keamanan dan Batasan Produksi
 

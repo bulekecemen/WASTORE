@@ -1,34 +1,29 @@
 import config from '../../config.js';
-import {
-  cleanDigits,
-  formatRupiah,
-  footerText,
-  makeRefId,
-  sendLongText,
-  truncate
-} from '../helpers.js';
+import { formatRupiah, footerText, sendLongText, truncate } from '../helpers.js';
 import { getSession, setSession, updateSession, clearSession } from '../state.js';
 import { toUserMessage } from '../errors.js';
 import {
-  buildNote,
   estimateTotal,
   formatTransaction,
-  getProviderQtyBounds,
-  getRequirements,
   isNeutralCheck,
   isOrderTerminal,
   purchaseCheckReason,
-  refreshDetail,
-  validateProviderQty,
-  validateTargetInput,
-  validateZoneInput
+  refreshDetail
 } from '../order.js';
+import {
+  applyFieldValue,
+  findNextFieldStep,
+  getFormRequirements,
+  parseFieldInput
+} from '../services/catalogForm.js';
+import { releaseLock, submitOrder } from '../services/orderService.js';
+import { offerResellerTopup, orderKey, sessionTtl } from '../services/paymentService.js';
+import { cancelManualOrder } from '../services/manualOrderService.js';
 import { unwrapData, isNotFoundError } from '../sekalipay.js';
 import db from '../db.js';
 
-const ORDER_KEY = (jid) => `order:${jid}`;
+const ORDER_KEY = (jid) => orderKey(jid);
 const VALIDATED_KEY = (jid) => `validated:${jid}`;
-const INPUT_STEPS = new Set(['target', 'zone', 'provider_qty', 'quantity']);
 const CANCEL_TEXT = /^(batal|cancel|batalkan)$/i;
 const MENU_TEXTS = new Set(['menu', 'start', 'mulai']);
 const RETRY_CODES = new Set(['TIMEOUT', 'NETWORK_ERROR', 'HTTP_5XX', 'INTERNAL_SERVER_ERROR']);
@@ -49,15 +44,34 @@ const CONFIG_ERROR_CODES = new Set([
   'ACCOUNT_MUST_BE_RESELLER',
   'THE_ACCOUNT_HAS_BEEN_SUSPENDED'
 ]);
+const INPUT_STEPS = new Set(['target', 'zone', 'provider_qty', 'quantity', 'opt_smm', 'comment_smm']);
+const WAITING_STEPS = new Set([
+  'confirm',
+  'select_topup_channel',
+  'customer_topup_channel',
+  'topup_waiting',
+  'manual_waiting_payment',
+  'manual_waiting_approval',
+  'paid_but_insufficient',
+  'order_uncertain',
+  'submitting'
+]);
+
+const isInputStep = (step) =>
+  INPUT_STEPS.has(step) || (typeof step === 'string' && step.startsWith('field:'));
 
 export default {
   name: 'store',
-  description: 'Katalog per kategori, pencarian, favorit, alur order lengkap, stock lock, dan hasil transaksi.',
+  description: 'Katalog per kategori, pencarian, favorit, form order dinamis, stock lock, dan hasil transaksi.',
 
-  async onMessage(ctx, { text }) {
+  async onMessage(ctx, { text, message }) {
     const trimmed = text.trim();
     const lower = trimmed.toLowerCase();
     const prefix = config.bot.prefix;
+    const hasMedia = Boolean(message?.message?.imageMessage || message?.message?.documentMessage);
+
+    // Pesan media (bukti pembayaran manual) ditangani plugin manualPayment.
+    if (!trimmed && hasMedia) return false;
 
     if ([`${prefix}katalog`, '/katalog', 'katalog'].includes(lower)) {
       await showCategories(ctx);
@@ -81,23 +95,48 @@ export default {
 
     const key = ORDER_KEY(ctx.jid);
     const order = getSession(key);
-    if (!order || !INPUT_STEPS.has(order.step)) return false;
+    if (!order) return false;
 
-    if (CANCEL_TEXT.test(lower)) {
-      await cancelOrder(ctx);
+    const step = order.step;
+
+    if (isInputStep(step)) {
+      if (CANCEL_TEXT.test(lower)) {
+        await cancelOrder(ctx);
+        return true;
+      }
+
+      if (
+        MENU_TEXTS.has(lower) ||
+        lower === `${prefix}menu` ||
+        lower === `${prefix}start` ||
+        lower === '/menu' ||
+        lower === '/start'
+      ) {
+        await releaseLock(ctx.api, order);
+        clearSession(key);
+        return false;
+      }
+
+      if (trimmed.startsWith(prefix) || trimmed.startsWith('/')) return false;
+
+      await handleInput(ctx, order, trimmed);
       return true;
     }
 
-    if (MENU_TEXTS.has(lower) || lower === `${prefix}menu` || lower === `${prefix}start` || lower === '/menu' || lower === '/start') {
-      await releaseLock(ctx, order);
-      clearSession(key);
-      return false;
+    if (WAITING_STEPS.has(step)) {
+      if (CANCEL_TEXT.test(lower)) {
+        await cancelOrder(ctx);
+        return true;
+      }
+
+      if (step === 'confirm' && /^(jumlah|qty)\s+\d+$/i.test(trimmed)) {
+        const quantity = Number(trimmed.split(/\s+/)[1]);
+        await changeQuantity(ctx, order, quantity);
+        return true;
+      }
     }
 
-    if (trimmed.startsWith(prefix) || trimmed.startsWith('/')) return false;
-
-    await handleInput(ctx, order, trimmed);
-    return true;
+    return false;
   },
 
   // Dipakai plugin lain (menu) untuk membuka katalog/favorit.
@@ -114,8 +153,22 @@ export default {
     const key = ORDER_KEY(ctx.jid);
     const order = getSession(key);
     if (!order) return;
-    await releaseLock(ctx, order);
+    await releaseLock(ctx.api, order);
+    db.cancelPendingPurchasesForJid(ctx.jid);
+    if (order.step === 'manual_waiting_payment') {
+      await cancelManualOrder(ctx.jid, order.manualOrderId || order.refId);
+    }
     clearSession(key);
+  },
+
+  // Dipakai plugin payment untuk membatalkan order.
+  async cancelOrder(ctx) {
+    return cancelOrder(ctx);
+  },
+
+  // Dipakai plugin payment untuk membuat order otomatis dengan saldo reseller.
+  async processAutoOrder(ctx, order) {
+    return processAutoOrder(ctx, order);
   },
 
   async onButton(ctx, interaction) {
@@ -159,11 +212,6 @@ export default {
       return true;
     }
 
-    if (id === 'store:confirm') {
-      await confirmOrder(ctx);
-      return true;
-    }
-
     if (id === 'store:cancel') {
       await cancelOrder(ctx);
       return true;
@@ -178,6 +226,7 @@ export default {
       const key = ORDER_KEY(ctx.jid);
       const order = getSession(key);
       if (!order || order.submitting) return true;
+      order.step = 'confirm';
       updateSession(key, { step: 'confirm' });
       await sendSummary(ctx, order);
       return true;
@@ -187,10 +236,12 @@ export default {
       const key = ORDER_KEY(ctx.jid);
       const order = getSession(key);
       if (!order || !order.step) return true;
-      order.targetSkipped = true;
-      order.target = '';
-      updateSession(key, { targetSkipped: true, target: '' });
-      await continueOrder(ctx, order);
+      const next = findNextFieldStep(order.row, order);
+      if (!next || !next.optional) {
+        await ctx.sendText('Field ini wajib diisi dan tidak bisa dilewati.');
+        return true;
+      }
+      await skipField(ctx, order, next);
       return true;
     }
 
@@ -205,7 +256,12 @@ export default {
         await ctx.sendText('Order sedang diproses, mohon tunggu...');
         return true;
       }
-      await sendSummary(ctx, order);
+      const req = getFormRequirements(order.row);
+      if (req.isPostpaid && !order.inquiryToken) {
+        await continueOrder(ctx, order);
+      } else {
+        await sendSummary(ctx, order);
+      }
       return true;
     }
 
@@ -493,22 +549,43 @@ async function startBuy(ctx, itemId) {
       row,
       step: null,
       quantity: Math.max(1, Number(config.sekalipay.defaultQuantity) || 1),
-      target: matched?.customerId || '',
+      fields: {},
+      skippedFields: {},
+      target: '',
       targetSkipped: false,
-      zoneId: matched?.zoneId || '',
+      zoneId: '',
       providerQty: null,
       price: row.price,
+      orderPrice: null,
       check: null,
       refId: null,
+      orderRefId: null,
       lockToken: null,
       lockExpiresAt: null,
       validation: matched?.result || null,
+      inquiry: null,
+      inquiryToken: null,
+      paymentMode: null,
+      autoStrategy: null,
+      topupRefId: null,
+      topupCredit: 0,
       submitting: false
     };
 
+    // Prefill dari hasil Check ID (hanya jika field yang relevan ada di form).
+    if (matched) {
+      const req = getFormRequirements(row);
+      if (req.steps.some((step) => step.key === 'target') && matched.customerId) {
+        applyFieldValue(order, 'target', String(matched.customerId));
+      }
+      if (req.steps.some((step) => step.key === 'zone_id') && matched.zoneId) {
+        applyFieldValue(order, 'zone_id', String(matched.zoneId));
+      }
+    }
+
     // Bersihkan sisa lock dari order sebelumnya (jika ada).
     const previous = getSession(ORDER_KEY(ctx.jid));
-    if (previous?.lockToken) await releaseLock(ctx, previous);
+    if (previous?.lockToken) await releaseLock(ctx.api, previous);
 
     setSession(ORDER_KEY(ctx.jid), order);
     await continueOrder(ctx, order);
@@ -521,149 +598,146 @@ async function startBuy(ctx, itemId) {
 async function continueOrder(ctx, order) {
   const key = ORDER_KEY(ctx.jid);
   const row = order.row;
-  const req = getRequirements(row);
+  const next = findNextFieldStep(row, order);
 
-  const targetMissing =
-    req.needsTarget && !order.target && !(req.targetOptional && order.targetSkipped);
-
-  if (targetMissing) {
-    updateSession(key, { step: 'target' });
-    await promptInput(ctx, {
-      title: `📦 ${truncate(row.displayName, 40)}`,
-      body: [
-        `Harga: *${formatRupiah(order.price)}*`,
-        '',
-        `Kirim *${req.targetLabel}*.`,
-        req.targetOptional ? 'Ketik *skip* jika tidak ada catatan.' : 'Ketik *batal* untuk membatalkan.'
-      ].join('\n'),
-      buttons: req.targetOptional
-        ? [
-            { id: 'store:skip', text: '⏭️ Lewati' },
-            { id: 'store:cancel', text: '❌ Batal' }
-          ]
-        : [{ id: 'store:cancel', text: '❌ Batal' }]
-    });
+  if (next) {
+    order.step = next.stepKey;
+    updateSession(key, { ...order, step: next.stepKey, submitting: false });
+    await promptField(ctx, row, next, order, next.req);
     return;
   }
 
-  if (req.requiresZone && !order.zoneId) {
-    updateSession(key, { step: 'zone' });
-    await promptInput(ctx, {
-      title: `📦 ${truncate(row.displayName, 40)}`,
-      body: `Kirim *${req.zoneLabel}*.\nKetik *batal* untuk membatalkan.`,
-      buttons: [{ id: 'store:cancel', text: '❌ Batal' }]
-    });
-    return;
+  const req = getFormRequirements(row);
+
+  // Produk postpaid: inquiry dulu untuk mendapatkan inquiry_token.
+  if (req.isPostpaid && !order.inquiryToken) {
+    const ok = await fetchInquiry(ctx, order, req);
+    if (!ok) return;
   }
 
-  if (req.openDenom && !order.providerQty) {
-    const bounds = getProviderQtyBounds(row);
-    const range = [];
-    if (bounds.min !== null && bounds.min !== undefined) range.push(`min ${formatRupiah(bounds.min)}`);
-    if (bounds.max !== null && bounds.max !== undefined) range.push(`maks ${formatRupiah(bounds.max)}`);
-    if (Number(bounds.step) > 1) range.push(`kelipatan ${bounds.step}`);
-    updateSession(key, { step: 'provider_qty' });
-    await promptInput(ctx, {
-      title: `📦 ${truncate(row.displayName, 40)}`,
-      body: [
-        `Kirim *${req.qtyLabel}*${range.length ? ` (${range.join(', ')})` : ''}.`,
-        'Contoh: 10000',
-        'Ketik *batal* untuk membatalkan.'
-      ].join('\n'),
-      buttons: [{ id: 'store:cancel', text: '❌ Batal' }]
-    });
-    return;
-  }
-
-  updateSession(key, { step: 'confirm' });
+  order.step = 'confirm';
+  updateSession(key, { ...order, step: 'confirm', submitting: false });
   await sendSummary(ctx, order);
 }
 
-async function promptInput(ctx, payload) {
+function fieldPromptBody(row, step, order, req) {
+  const lines = [`Harga: *${formatRupiah(order.price)}*`, ''];
+  const hints = [];
+
+  if (step.kind === 'zone') {
+    hints.push('Contoh: 9402');
+  } else if (step.kind === 'provider_qty') {
+    const range = [];
+    if (step.min !== null) range.push(`min ${formatRupiah(step.min)}`);
+    if (step.max !== null) range.push(`maks ${formatRupiah(step.max)}`);
+    if (Number(step.step) > 1) range.push(`kelipatan ${step.step}`);
+    if (range.length) hints.push(`(${range.join(', ')})`);
+    hints.push('Contoh: 10000');
+  } else if (step.kind === 'target') {
+    if (req.isSmm) hints.push('Contoh: https://instagram.com/username');
+    else if (req.openDenom) hints.push('Contoh: 08123456789');
+    else hints.push('Contoh: 256632355');
+  } else if (step.kind === 'opt_smm') {
+    hints.push('Pisahkan dengan koma. Contoh: @username, #hashtag');
+  } else if (step.kind === 'comment_smm') {
+    hints.push('Contoh: komen bagus');
+  }
+
+  lines.push(`Kirim *${step.label}*.`);
+  if (hints.length) lines.push(...hints);
+  lines.push('');
+  if (step.optional) lines.push('Ketik *skip* untuk melewati.');
+  else lines.push('Ketik *batal* untuk membatalkan.');
+  return lines.join('\n');
+}
+
+async function promptField(ctx, row, step, order, req) {
   await ctx.sendButtons({
-    ...payload,
-    footer: footerText()
+    title: `📦 ${truncate(row.displayName, 40)}`,
+    body: fieldPromptBody(row, step, order, req).slice(0, 1024),
+    footer: footerText(),
+    buttons: step.optional
+      ? [
+          { id: 'store:skip', text: '⏭️ Lewati' },
+          { id: 'store:cancel', text: '❌ Batal' }
+        ]
+      : [{ id: 'store:cancel', text: '❌ Batal' }]
   });
+}
+
+async function skipField(ctx, order, step) {
+  const key = ORDER_KEY(ctx.jid);
+  order.skippedFields = { ...(order.skippedFields || {}), [step.key]: true };
+  updateSession(key, { skippedFields: order.skippedFields });
+  await continueOrder(ctx, order);
 }
 
 async function handleInput(ctx, order, input) {
   const key = ORDER_KEY(ctx.jid);
-  const row = order.row;
-  const req = getRequirements(row);
-  const value = String(input).trim();
-
-  if (order.step === 'target') {
-    if (req.targetOptional && value.toLowerCase() === 'skip') {
-      order.target = '';
-      order.targetSkipped = true;
-      updateSession(key, { target: '', targetSkipped: true });
-      await continueOrder(ctx, order);
-      return;
-    }
-
-    const check = validateTargetInput(row, value);
-    if (!check.ok) {
-      await ctx.sendText(`${check.message}\nKirim ${req.targetLabel} lagi.`);
-      return;
-    }
-
-    order.target = value;
-    updateSession(key, { target: value });
-    await continueOrder(ctx, order);
-    return;
-  }
-
-  if (order.step === 'zone') {
-    const check = validateZoneInput(value);
-    if (!check.ok) {
-      await ctx.sendText(`${check.message}\nKirim ${req.zoneLabel} lagi.`);
-      return;
-    }
-
-    order.zoneId = value;
-    updateSession(key, { zoneId: value });
-    await continueOrder(ctx, order);
-    return;
-  }
-
-  if (order.step === 'provider_qty') {
-    if (!/^[\d.,\s]+$/.test(value)) {
-      await ctx.sendText('Nominal tidak valid. Kirim angka saja, contoh: 10000');
-      return;
-    }
-
-    const qty = Number(cleanDigits(value));
-    const check = validateProviderQty(row, qty);
-    if (!check.ok) {
-      await ctx.sendText(`${check.message}\nKirim ${req.qtyLabel} lagi.`);
-      return;
-    }
-
-    order.providerQty = qty;
-    updateSession(key, { providerQty: qty });
-    if (config.store.usePurchaseCheck) await refreshDetail(ctx.api, order);
-    await continueOrder(ctx, order);
-    return;
-  }
 
   if (order.step === 'quantity') {
+    const value = String(input).trim();
     if (!/^\d+$/.test(value)) {
       await ctx.sendText(`Jumlah tidak valid. Kirim angka bulat 1 - ${config.store.maxQuantity}.`);
       return;
     }
-
     const quantity = Number(value);
     if (quantity < 1 || quantity > config.store.maxQuantity) {
       await ctx.sendText(`Jumlah harus 1 - ${config.store.maxQuantity}.`);
       return;
     }
-
-    order.quantity = quantity;
-    updateSession(key, { quantity });
-    if (config.store.usePurchaseCheck) await refreshDetail(ctx.api, order);
-    updateSession(key, { step: 'confirm' });
-    await sendSummary(ctx, order);
+    await changeQuantity(ctx, order, quantity);
+    return;
   }
+
+  const row = order.row;
+  const next = findNextFieldStep(row, order);
+  if (!next || next.stepKey !== order.step) {
+    await continueOrder(ctx, order);
+    return;
+  }
+
+  const value = String(input).trim();
+  if (value.toLowerCase() === 'skip') {
+    if (!next.optional) {
+      await ctx.sendText(`${next.label} wajib diisi dan tidak bisa dilewati.`);
+      return;
+    }
+    await skipField(ctx, order, next);
+    return;
+  }
+
+  const check = parseFieldInput(row, next, value);
+  if (!check.ok) {
+    await ctx.sendText(
+      `${check.message}\nKirim ${next.label} lagi${next.optional ? ', atau ketik *skip*' : ''}.`
+    );
+    return;
+  }
+
+  applyFieldValue(order, next.key, check.value);
+  const patch = { fields: order.fields };
+  if (next.key === 'target') patch.target = order.target;
+  if (next.key === 'zone_id') patch.zoneId = order.zoneId;
+  if (next.key === 'provider_qty') patch.providerQty = order.providerQty;
+  updateSession(key, { ...order, ...patch });
+
+  if (next.key === 'provider_qty' && config.store.usePurchaseCheck) await refreshDetail(ctx.api, order);
+  await continueOrder(ctx, order);
+}
+
+async function changeQuantity(ctx, order, quantity) {
+  const key = ORDER_KEY(ctx.jid);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > config.store.maxQuantity) {
+    await ctx.sendText(`Jumlah harus 1 - ${config.store.maxQuantity}.`);
+    return;
+  }
+  order.quantity = quantity;
+  updateSession(key, { quantity });
+  if (config.store.usePurchaseCheck) await refreshDetail(ctx.api, order);
+  order.step = 'confirm';
+  updateSession(key, { step: 'confirm' });
+  await sendSummary(ctx, order);
 }
 
 async function askQuantity(ctx) {
@@ -678,8 +752,9 @@ async function askQuantity(ctx) {
     return;
   }
 
+  order.step = 'quantity';
   updateSession(key, { step: 'quantity' });
-  await promptInput(ctx, {
+  await ctx.sendButtons({
     title: '✏️ Ubah Jumlah',
     body: [
       `Jumlah sekarang: *${order.quantity}*`,
@@ -687,6 +762,7 @@ async function askQuantity(ctx) {
       `Kirim jumlah baru (1 - ${config.store.maxQuantity}).`,
       'Ketik *batal* untuk membatalkan.'
     ].join('\n'),
+    footer: footerText(),
     buttons: [
       { id: 'store:back', text: '⬅️ Kembali' },
       { id: 'store:cancel', text: '❌ Batal' }
@@ -694,16 +770,92 @@ async function askQuantity(ctx) {
   });
 }
 
+async function fetchInquiry(ctx, order, req) {
+  const key = ORDER_KEY(ctx.jid);
+  const target = order.fields?.target ?? order.target;
+  try {
+    const response = await ctx.api.inquiry({ itemId: order.row.id, target });
+    const data = unwrapData(response);
+    const token = data.inquiry_token || data.token || data.inquiry?.token || null;
+    const info = {
+      name: data.customer_name || data.display_name || data.account_name || data.name || '-',
+      period: data.period || data.periode || '-',
+      total: data.total ?? data.amount ?? data.price ?? null,
+      adminFee: data.admin_fee ?? data.fee ?? null,
+      validUntil: data.expired_at || data.valid_until || data.expires_at || null
+    };
+
+    order.inquiry = info;
+    order.inquiryToken = token;
+    updateSession(key, { inquiry: info, inquiryToken: token }, config.store.orderExpireMs);
+
+    if (!token) {
+      order.step = 'confirm';
+      updateSession(key, { step: 'confirm' });
+      await ctx.sendButtons({
+        title: 'Cek Tagihan Gagal',
+        body: 'Token tagihan tidak ditemukan dari server. Tekan Cek Ulang untuk mencoba lagi.',
+        footer: footerText(),
+        buttons: [
+          { id: 'store:recheck', text: '🔄 Cek Ulang' },
+          { id: 'store:cancel', text: '❌ Batal' }
+        ]
+      });
+      return false;
+    }
+    return true;
+  } catch (error) {
+    ctx.logger?.warn?.(
+      { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
+      'Cek tagihan (inquiry) gagal'
+    );
+    const code = String(error?.code || '');
+    if (code === 'POSTPAID_INQUIRY_EXPIRED' || code === 'REQUIRED_FIELD_MISSING' || code === 'NOT_FOUND') {
+      order.fields = { ...(order.fields || {}) };
+      delete order.fields.target;
+      order.target = '';
+      order.inquiry = null;
+      order.inquiryToken = null;
+      order.step = null;
+      updateSession(key, {
+        ...order,
+        fields: order.fields,
+        target: '',
+        inquiry: null,
+        inquiryToken: null,
+        step: null
+      });
+      await ctx.sendText(`${toUserMessage(error)} Silakan kirim ulang data pelanggan.`);
+      await continueOrder(ctx, order);
+      return false;
+    }
+    order.inquiry = null;
+    order.inquiryToken = null;
+    order.step = 'confirm';
+    updateSession(key, { step: 'confirm', inquiry: null, inquiryToken: null });
+    await ctx.sendButtons({
+      title: 'Cek Tagihan Gagal',
+      body: toUserMessage(error),
+      footer: footerText(),
+      buttons: [
+        { id: 'store:recheck', text: '🔄 Cek Ulang' },
+        { id: 'store:cancel', text: '❌ Batal' }
+      ]
+    });
+    return false;
+  }
+}
+
 async function sendSummary(ctx, order) {
   const key = ORDER_KEY(ctx.jid);
   const row = order.row;
-  const req = getRequirements(row);
+  const req = getFormRequirements(row);
   order.submitting = false;
 
   if (config.store.usePurchaseCheck) {
     await refreshDetail(ctx.api, order);
   }
-  updateSession(key, { submitting: false, step: 'confirm' });
+  updateSession(key, { ...order, submitting: false, step: 'confirm' });
 
   const check = order.check;
   if (config.store.usePurchaseCheck && check && check.purchasable === false && !isNeutralCheck(check)) {
@@ -720,107 +872,109 @@ async function sendSummary(ctx, order) {
   }
 
   const total = estimateTotal(row, order);
+  order.orderPrice = total;
+  updateSession(key, { orderPrice: total });
+
+  const fields = order.fields || {};
+  const targetStep = req.steps.find((step) => step.key === 'target');
+  const zoneStep = req.steps.find((step) => step.key === 'zone_id');
+  const qtyStep = req.steps.find((step) => step.key === 'provider_qty');
+
   const lines = ['📦 *Konfirmasi Order*', '', `Produk: *${row.displayName}*`];
 
   if (row.sku) lines.push(`SKU: ${row.sku}`);
   lines.push(`Qty: *${order.quantity}*`);
   lines.push(`Harga: ${formatRupiah(order.price)}${req.openDenom ? '' : ' / item'}`);
-  if (req.openDenom) lines.push(`${req.qtyLabel}: *${formatRupiah(order.providerQty)}*`);
+  if (req.openDenom && fields.provider_qty) {
+    lines.push(`${qtyStep?.label || 'Nominal'}: *${formatRupiah(fields.provider_qty)}*`);
+  }
   lines.push(`Total estimasi: *${formatRupiah(total)}*`);
 
-  if (order.target) {
-    const label = req.targetOptional ? 'Catatan' : req.targetLabel;
-    lines.push(`${label}: *${order.target}*`);
+  if (targetStep && fields.target !== undefined) {
+    const value = Array.isArray(fields.target) ? fields.target.join(', ') : fields.target;
+    lines.push(`${targetStep.label}: *${value}*`);
   }
-  if (order.zoneId) lines.push(`${req.zoneLabel}: *${order.zoneId}*`);
+  if (zoneStep && fields.zone_id) lines.push(`${zoneStep.label}: *${fields.zone_id}*`);
+  if (Array.isArray(fields.opt_smm) && fields.opt_smm.length) {
+    lines.push(`Opsi SMM: *${fields.opt_smm.join(', ')}*`);
+  }
+  if (fields.comment_smm) lines.push(`Komentar SMM: *${fields.comment_smm}*`);
+  for (const [fieldKey, value] of Object.entries(fields)) {
+    if (!fieldKey.startsWith('extra:')) continue;
+    lines.push(`${fieldKey.slice(6)}: *${Array.isArray(value) ? value.join(', ') : value}*`);
+  }
+
   if (order.validation?.name) {
     const region = order.validation.region;
-    const regionSuffix = region && region !== '-' && !String(order.validation.name).includes(region) ? ` — ${region}` : '';
+    const regionSuffix =
+      region && region !== '-' && !String(order.validation.name).includes(region) ? ` — ${region}` : '';
     lines.push(`Validasi ID: ${order.validation.name}${regionSuffix}`);
   }
   if (row.stock !== null && row.stock !== undefined) lines.push(`Stok: ${row.stock}`);
   if (req.isManual) lines.push('Proses: manual (admin memproses setelah order)');
+
+  if (req.isPostpaid && order.inquiry) {
+    lines.push('', '🧾 *Detail Tagihan*');
+    lines.push(`Nama: ${order.inquiry.name}`);
+    lines.push(`Periode: ${order.inquiry.period}`);
+    if (order.inquiry.total !== null && order.inquiry.total !== undefined) {
+      lines.push(`Total tagihan: ${formatRupiah(order.inquiry.total)}`);
+    }
+    if (order.inquiry.adminFee !== null && order.inquiry.adminFee !== undefined) {
+      lines.push(`Biaya admin: ${formatRupiah(order.inquiry.adminFee)}`);
+    }
+    if (order.inquiry.validUntil) {
+      const date = new Date(order.inquiry.validUntil);
+      lines.push(`Berlaku: ${Number.isNaN(date.getTime()) ? order.inquiry.validUntil : date.toLocaleString('id-ID')}`);
+    }
+  }
+
   if (check?.purchasable === true) lines.push('✅ Produk bisa dibeli saat ini');
   else if (check?.purchasable === false && isNeutralCheck(check)) {
     lines.push('ℹ️ Cek ketersediaan belum bisa dilakukan saat ini.');
   }
 
-  lines.push('', 'Lanjut buat transaksi?');
+  lines.push('', 'Pilih metode pembayaran: *Otomatis* atau *Manual*.');
+  lines.push(`Ketik *jumlah <n>* untuk ubah qty (sekarang ${order.quantity}).`);
+
+  const autoAllowed =
+    config.payment.enabled && config.payment.allowAuto && config.payment.modes.includes('auto');
+  const manualAllowed =
+    config.payment.enabled && config.payment.allowManual && config.payment.modes.includes('manual');
+  const buttons = [];
+  if (autoAllowed) buttons.push({ id: 'pay:auto', text: '⚡ Otomatis' });
+  if (manualAllowed) buttons.push({ id: 'pay:manual', text: '🧑‍💼 Manual' });
+  buttons.push({ id: 'order:cancel', text: '❌ Batal' });
 
   await ctx.sendButtons({
-    title: 'Konfirmasi Order',
+    title: '💳 Pilih Pembayaran',
     body: lines.join('\n').slice(0, 1024),
     footer: footerText(),
-    buttons: [
-      { id: 'store:confirm', text: '✅ Konfirmasi' },
-      { id: 'store:qty', text: '✏️ Ubah Qty' },
-      { id: 'store:cancel', text: '❌ Batal' }
-    ]
+    buttons: buttons.slice(0, 3)
   });
 }
 
-async function confirmOrder(ctx) {
+// Dipanggil plugin payment setelah user memilih metode Otomatis (saldo reseller).
+async function processAutoOrder(ctx, order) {
   const key = ORDER_KEY(ctx.jid);
-  const order = getSession(key);
-
-  if (!order) {
-    await ctx.sendText('Tidak ada order aktif. Ketik *menu* untuk mulai.');
-    return;
-  }
-  if (order.submitting) {
+  const fresh = getSession(key) || order;
+  if (fresh.submitting) {
     await ctx.sendText('Order sedang diproses, mohon tunggu...');
     return;
   }
 
-  order.submitting = true;
-  updateSession(key, { submitting: true });
-
-  const row = order.row;
-  const req = getRequirements(row);
+  fresh.submitting = true;
+  fresh.step = 'submitting';
+  updateSession(key, { ...fresh, submitting: true, step: 'submitting' }, sessionTtl());
 
   try {
-    // 1. Stok lock untuk produk dengan stok terbatas.
-    const needsLock = config.store.useStockLock && Number(row.stock) > 0;
-    if (needsLock && !order.lockToken) {
-      try {
-        const lockResponse = await ctx.api.lockStock({
-          itemId: row.id,
-          quantity: order.quantity,
-          durationSec: config.store.lockDurationSec
-        });
-        const lock = unwrapData(lockResponse);
-        if (!lock?.lock_token) {
-          throw Object.assign(new Error('lock_token kosong'), { code: 'LOCK_NOT_FOUND' });
-        }
-        order.lockToken = lock.lock_token;
-        order.lockExpiresAt = lock.expires_at || null;
-        updateSession(key, { lockToken: order.lockToken, lockExpiresAt: order.lockExpiresAt });
-      } catch (error) {
-        if (error.code !== 'LOCK_NOT_REQUIRED') throw error;
-      }
-    }
-
-    // 2. ref_id idempoten: pakai ulang jika sudah ada dari percobaan sebelumnya.
-    if (!order.refId) {
-      order.refId = makeRefId('WA');
-      updateSession(key, { refId: order.refId });
-    }
-
-    // 3. Buat transaksi.
-    const note = buildNote(row, order);
-    const result = await ctx.api.createOrder({
-      refId: order.refId,
-      itemId: row.id,
-      quantity: order.quantity,
-      note,
-      zoneId: req.requiresZone ? order.zoneId : undefined,
-      providerQty: req.openDenom ? order.providerQty : undefined,
-      lockToken: order.lockToken || undefined
+    const { result, refId } = await submitOrder(ctx.api, fresh, {
+      save: (patch) => updateSession(key, patch, sessionTtl())
     });
-
-    await finalizeSuccess(ctx, key, order, result);
+    fresh.refId = refId;
+    await finalizeSuccess(ctx, key, fresh, result);
   } catch (error) {
-    await handleOrderFailure(ctx, key, order, error);
+    await handleOrderFailure(ctx, key, fresh, error);
   }
 }
 
@@ -859,7 +1013,10 @@ async function finalizeSuccess(ctx, key, order, result) {
 async function handleOrderFailure(ctx, key, order, error) {
   order.submitting = false;
   const code = String(error?.code || '');
-  ctx.logger?.warn?.({ code, status: error?.status }, 'Order gagal');
+  ctx.logger?.warn?.(
+    { code, status: error?.status, apiMessage: error?.message, apiResponse: error?.data },
+    'Order gagal'
+  );
 
   const setState = (patch = {}) => updateSession(key, { ...patch, submitting: false });
 
@@ -876,7 +1033,7 @@ async function handleOrderFailure(ctx, key, order, error) {
       body: `Koneksi ke server terputus. Order dengan ref *${order.refId}* mungkin sudah dibuat.\n\nTekan *Cek Ulang* untuk memeriksa order yang sama, atau batalkan.`,
       footer: footerText(),
       buttons: [
-        { id: 'store:confirm', text: '🔄 Cek Ulang' },
+        { id: 'store:recheck', text: '🔄 Cek Ulang' },
         { id: 'store:cancel', text: '❌ Batal' }
       ]
     });
@@ -890,10 +1047,10 @@ async function handleOrderFailure(ctx, key, order, error) {
       await finalizeSuccess(ctx, key, order, existing);
       return;
     }
-    await releaseLock(ctx, order);
+    await releaseLock(ctx.api, order);
     order.refId = null;
     setState({ step: 'confirm', refId: null, lockToken: null });
-    await ctx.sendText('Ref order sudah dipakai dan transaksi lama tidak ditemukan. Sistem akan membuat ref baru — tekan *Konfirmasi* lagi.');
+    await ctx.sendText('Ref order sudah dipakai dan transaksi lama tidak ditemukan. Sistem akan membuat ref baru — pilih metode pembayaran lagi.');
     await sendSummary(ctx, order);
     return;
   }
@@ -907,23 +1064,39 @@ async function handleOrderFailure(ctx, key, order, error) {
     return;
   }
 
-  // 4. Field wajib kurang: kembali ke input yang relevan.
+  // 4. Saldo kurang: tawarkan top up lalu lanjutkan order yang sama.
+  if (code === 'BALANCE_IS_INSUFFICIENT') {
+    await releaseLock(ctx.api, order);
+    order.submitting = false;
+    order.step = 'confirm';
+    setState({ step: 'confirm', lockToken: null });
+    await ctx.sendText('Saldo reseller tidak cukup untuk order ini. Pilih channel top up untuk melanjutkan order yang sama.');
+    const offered = await offerResellerTopup(ctx, order);
+    if (!offered) {
+      await sendSummary(ctx, order);
+    }
+    return;
+  }
+
+  // 5. Field wajib kurang: kembali ke input yang relevan.
   if (code === 'REQUIRED_FIELD_MISSING') {
-    await releaseLock(ctx, order);
+    await releaseLock(ctx.api, order);
     const field = String(error.field || error.data?.field || '').toLowerCase();
-    const patch = { lockToken: null, step: null };
+    const fields = { ...(order.fields || {}) };
+    const patch = { fields, lockToken: null, step: null };
 
     if (field.includes('zone')) {
+      delete fields.zone_id;
       order.zoneId = '';
       patch.zoneId = '';
-    } else if (field.includes('provider')) {
+    } else if (field.includes('provider') || field.includes('nominal') || field.includes('qty')) {
+      delete fields.provider_qty;
       order.providerQty = null;
       patch.providerQty = null;
     } else {
+      delete fields.target;
       order.target = '';
-      order.targetSkipped = false;
       patch.target = '';
-      patch.targetSkipped = false;
     }
 
     setState(patch);
@@ -932,22 +1105,21 @@ async function handleOrderFailure(ctx, key, order, error) {
     return;
   }
 
-  // 5. Error konfigurasi: hentikan flow.
+  // 6. Error konfigurasi: hentikan flow.
   if (CONFIG_ERROR_CODES.has(code)) {
-    await releaseLock(ctx, order);
+    await releaseLock(ctx.api, order);
     clearSession(key);
     await ctx.sendText(toUserMessage(error));
     return;
   }
 
-  // 6. Penolakan pasti dari server (4xx): transaksi tidak dibuat.
+  // 7. Penolakan pasti dari server (4xx): transaksi tidak dibuat.
   if (error?.status && error.status >= 400 && error.status < 500) {
-    await releaseLock(ctx, order);
+    await releaseLock(ctx.api, order);
     clearSession(key);
-    const topupHint = code === 'BALANCE_IS_INSUFFICIENT';
     const buttons = [
-      ...(topupHint ? [{ id: 'menu:topup', text: '💳 Top Up' }] : []),
       { id: `buy:${order.row.id}`, text: '🔁 Coba Lagi' },
+      { id: 'menu:catalog', text: '🛒 Katalog' },
       { id: 'menu:home', text: '🏠 Menu' }
     ].slice(0, 3);
     await ctx.sendButtons({
@@ -959,8 +1131,8 @@ async function handleOrderFailure(ctx, key, order, error) {
     return;
   }
 
-  // 7. Error lain yang belum pasti: lepas lock, biarkan coba lagi dengan ref sama.
-  await releaseLock(ctx, order);
+  // 8. Error lain yang belum pasti: lepas lock, biarkan coba lagi dengan ref sama.
+  await releaseLock(ctx.api, order);
   setState({ lockToken: null, step: 'confirm' });
   await ctx.sendText(toUserMessage(error));
   await sendSummary(ctx, order);
@@ -978,28 +1150,31 @@ async function cancelOrder(ctx) {
     await ctx.sendText('Order sedang diproses dan tidak bisa dibatalkan sekarang.');
     return;
   }
+  if (order.step === 'manual_waiting_approval') {
+    await ctx.sendText('Order sedang menunggu konfirmasi owner/admin dan belum bisa dibatalkan.');
+    return;
+  }
 
-  await releaseLock(ctx, order);
+  const wasTopupWaiting = order.step === 'topup_waiting';
+
+  await releaseLock(ctx.api, order);
+  db.cancelPendingPurchasesForJid(ctx.jid);
+  if (order.step === 'manual_waiting_payment' || order.step === 'manual_waiting_approval') {
+    await cancelManualOrder(ctx.jid, order.manualOrderId || order.refId);
+  }
   clearSession(key);
+
   await ctx.sendButtons({
     title: 'Order Dibatalkan',
-    body: 'Order dibatalkan. Stok lock (jika ada) sudah dilepas.',
+    body: wasTopupWaiting
+      ? 'Order dibatalkan. Tagihan yang sudah terlanjur dibayar tidak diproses otomatis — hubungi admin jika kamu sudah membayar.'
+      : 'Order dibatalkan. Stok lock (jika ada) sudah dilepas.',
+    footer: footerText(),
     buttons: [
       { id: 'menu:catalog', text: '🛒 Katalog' },
       { id: 'menu:home', text: '🏠 Menu' }
     ]
   });
-}
-
-async function releaseLock(ctx, order) {
-  const token = order?.lockToken;
-  if (!token) return;
-  order.lockToken = null;
-  try {
-    await ctx.api.releaseLock(token);
-  } catch (error) {
-    ctx.logger?.debug?.({ code: error.code }, 'Release lock gagal');
-  }
 }
 
 async function tryFetchTransaction(ctx, refId) {
@@ -1016,3 +1191,5 @@ async function tryFetchTransaction(ctx, refId) {
     return null;
   }
 }
+
+export { ORDER_KEY };

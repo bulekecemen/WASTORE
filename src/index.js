@@ -265,7 +265,8 @@ async function handleMessage(message, socket) {
 
   const text = getText(message);
   const interaction = extractInteraction(message);
-  if (!text && !interaction) return;
+  const hasMedia = Boolean(message.message?.imageMessage || message.message?.documentMessage);
+  if (!text && !interaction && !hasMedia) return;
 
   if (!allowRate(jid)) {
     logger.debug({ jid }, 'Pesan diabaikan karena rate limit');
@@ -312,7 +313,7 @@ async function handleMessage(message, socket) {
     }
   }
 
-  if (isGreeting(text)) {
+  if (text && isGreeting(text)) {
     await ctx.sendText(welcomeText());
     await ctx.sendMenu();
   }
@@ -370,6 +371,10 @@ function createContext(jid, message, senderIds) {
       return sendList(sock, jid, payload, message);
     },
 
+    async sendImage(image, caption = '') {
+      return sock.sendMessage(jid, { image, caption }, { quoted: message });
+    },
+
     async sendMenu() {
       const menu = config.menu;
       const owner = isOwner(senderIds);
@@ -419,7 +424,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   });
 }
 
-loadPlugins({ api, config, logger })
+loadPlugins({ api, config, logger, getSock: () => (connected ? sock : null) })
   .then(async (loadedPlugins) => {
     plugins = loadedPlugins;
     pluginMap = Object.fromEntries(plugins.map((plugin) => [plugin.name, plugin]));
