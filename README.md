@@ -34,6 +34,9 @@ Bot toko digital WhatsApp berbasis **Baileys 7.x** dengan menu tombol/list nativ
 - Riwayat order per user (`!riwayat`) dan cek status (`!trx <ref_id>`). User hanya bisa melihat transaksinya sendiri; owner bisa melihat semua.
 - Notifier background: polling transaksi pending (order manual/H2H/SMM dan top up), lalu mengirim update otomatis ke user saat status atau lisensi berubah.
 
+**Fitur tambahan**
+- RVO (Read View Once): reply pesan view once (foto, video, atau audio) lalu ketik `!rvo` (atau `rvo`). Bot mengunduh media itu dan mengirim ulang sebagai media biasa tanpa flag view once. Bisa dinonaktifkan lewat `features.rvo = false`.
+
 **Admin (owner)**
 - `!settings`, `!stats`, `!locks`, `!leaderboard`, dan `!saldo`.
 - `!broadcast confirm <pesan>`: kirim ke user yang tidak opt-out, dengan jeda antar pesan.
@@ -122,6 +125,7 @@ Tekan `Ctrl+C` untuk berhenti.
 | `!mutasi` | Mutasi saldo terakhir (owner) |
 | `!checkpayment <ref_id>` | Cek tagihan/pembayaran; jika lunas, lanjutkan order pending (owner) |
 | `!ip` | Tampilkan IP publik perangkat untuk whitelist SekaliPay (owner) |
+| `!rvo` / `rvo` | Buka media view once (reply pesan view once-nya) |
 | `!stop` | Berhenti menerima broadcast |
 | `!owner` | Kontak admin |
 | `!settings` | Konfigurasi aman (owner) |
@@ -208,6 +212,7 @@ ID tombol tidak bergantung pada teks tampilan dan stabil untuk routing.
         ├── transactions.js
         ├── balance.js
         ├── admin.js
+        ├── rvo.js
         └── example.js
 ```
 

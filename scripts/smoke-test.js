@@ -34,6 +34,7 @@ const {
 } = await import('../src/services/catalogGroups.js');
 const { SekaliPayBalanceGateway, handleWebhook } = await import('../src/services/paymentGateway.js');
 const { buildMenuSections, maskOwnerNumber } = await import('../src/plugins/menu.js');
+const { getQuotedMedia } = await import('../src/plugins/rvo.js');
 
 // ---------- Mock SekaliPay server ----------
 const mock = {
@@ -1900,6 +1901,88 @@ await test('cancel pending invoice keeps record and reconciles if paid later', a
     .find((request) => request.method === 'POST' && request.path === '/v1/trx');
   assert.ok(orderReq, 'order harus dibuat setelah invoice cancel_requested ternyata lunas');
   assert.equal(db.getPendingPurchase(refId), null);
+});
+
+await test('rvo reads quoted view once media and ignores non-media quotes', () => {
+  const makeQuoted = (quotedMessage) => ({
+    key: { remoteJid: '12121212@s.whatsapp.net' },
+    message: {
+      extendedTextMessage: {
+        text: '!rvo',
+        contextInfo: { stanzaId: 'QUOTED-1', participant: '12121212@s.whatsapp.net', quotedMessage }
+      }
+    }
+  });
+
+  const direct = getQuotedMedia(
+    makeQuoted({ imageMessage: { viewOnce: true, caption: 'foto', mimetype: 'image/jpeg' } })
+  );
+  assert.equal(direct.type, 'imageMessage');
+  assert.equal(direct.stanzaId, 'QUOTED-1');
+  assert.equal(direct.media.caption, 'foto');
+
+  const wrapped = getQuotedMedia(
+    makeQuoted({
+      viewOnceMessageV2: {
+        message: { videoMessage: { viewOnce: true, caption: 'video', mimetype: 'video/mp4' } }
+      }
+    })
+  );
+  assert.equal(wrapped.type, 'videoMessage');
+  assert.equal(wrapped.wrappedViewOnce, true);
+
+  assert.equal(getQuotedMedia(makeQuoted({ conversation: 'halo' })), null);
+  assert.equal(getQuotedMedia({ message: { conversation: '!rvo' } }), null);
+});
+
+await test('rvo command asks user to reply and resends view once media', async () => {
+  const u = makeCtx('14242424@s.whatsapp.net');
+  sent.length = 0;
+  assert.equal(await sendText(u, '!rvo'), 'rvo');
+  assert.match(lastBody(), /Reply pesan \*view once\*/i);
+
+  // Reply ke pesan view once: media dikirim ulang tanpa flag viewOnce.
+  const buffer = Buffer.from('media-view-once');
+  u.message = {
+    key: { remoteJid: u.jid, id: 'RVO-CMD-1' },
+    message: {
+      extendedTextMessage: {
+        text: '!rvo',
+        contextInfo: {
+          stanzaId: 'VIEW-ONCE-1',
+          quotedMessage: { imageMessage: { viewOnce: true, caption: 'ini fotonya', mimetype: 'image/png' } }
+        }
+      }
+    }
+  };
+  u.downloadMediaMessage = async () => buffer;
+  sent.length = 0;
+  assert.equal(await sendText(u, '!rvo'), 'rvo');
+  assert.equal(last().payload.image, buffer);
+  assert.equal(last().payload.caption, 'ini fotonya');
+  assert.equal(last().payload.viewOnce, undefined);
+});
+
+await test('rvo command sends helpful error when media download fails', async () => {
+  const u = makeCtx('14252525@s.whatsapp.net');
+  u.message = {
+    key: { remoteJid: u.jid, id: 'RVO-CMD-2' },
+    message: {
+      extendedTextMessage: {
+        text: '!rvo',
+        contextInfo: {
+          stanzaId: 'VIEW-ONCE-2',
+          quotedMessage: { audioMessage: { viewOnce: true, mimetype: 'audio/ogg; codecs=opus', ptt: true } }
+        }
+      }
+    }
+  };
+  u.downloadMediaMessage = async () => {
+    throw new Error('media expired');
+  };
+  sent.length = 0;
+  assert.equal(await sendText(u, '!rvo'), 'rvo');
+  assert.match(lastBody(), /Gagal membuka pesan view once/i);
 });
 
 // ---------- Summary ----------

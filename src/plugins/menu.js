@@ -155,6 +155,7 @@ export function helpText() {
     `• ${p}topup — isi saldo reseller`,
     `• ${p}riwayat — riwayat pesanan`,
     `• ${p}trx <ref_id> — cek status transaksi`,
+    `• ${p}rvo — buka media view once (reply pesannya)`,
     `• ${p}saldo — cek saldo reseller (admin)`,
     `• ${p}admin — panel admin: saldo, mutasi, statistik (owner)`,
     `• ${p}checkpayment <ref_id> — cek tagihan dan lanjutkan order (owner)`,

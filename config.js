@@ -83,6 +83,7 @@ const config = {
     balance: true,
     admin: true,
     autoReply: true,
+    rvo: true,
     example: true
   },
 
