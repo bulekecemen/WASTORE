@@ -1,0 +1,305 @@
+import config from '../config.js';
+
+export const formatRupiah = (value) => {
+  const number = Number(value || 0);
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: config.store.currency,
+    maximumFractionDigits: 0
+  }).format(Number.isFinite(number) ? number : 0);
+};
+
+export const cleanNumber = (value = '') => String(value).replace(/[^\d]/g, '');
+
+// Format tanggal ISO ke WIB yang mudah dibaca. Mengembalikan string asli jika tidak valid.
+export function formatDateTimeLoose(value) {
+  if (!value) return '-';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  const parts = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).formatToParts(date);
+  const get = (type) => parts.find((part) => part.type === type)?.value || '';
+  return `${get('day')}/${get('month')}/${get('year')} ${String(get('hour')).padStart(2, '0')}:${get('minute')} WIB`;
+}
+
+export const truncate = (value, max) => {
+  const text = String(value ?? '');
+  if (text.length <= max) return text;
+  return `${text.slice(0, Math.max(0, max - 1))}…`;
+};
+
+export const getSenderNumber = (jid = '') => cleanNumber(String(jid).split('@')[0]);
+
+/**
+ * Cek owner. Menerima ctx, array ID, atau satu jid.
+ * Mendukung jid LID: ID alternatif (senderPn / remoteJidAlt) ikut diperiksa.
+ */
+export const isOwner = (input) => {
+  const ids = Array.isArray(input)
+    ? input
+    : typeof input === 'string'
+      ? [input]
+      : input?.senderIds || [input?.jid];
+  return ids
+    .filter(Boolean)
+    .some((id) => config.owner.numbers.includes(getSenderNumber(id)));
+};
+
+export const makeRefId = (prefix = 'WA') => {
+  const now = new Date();
+  const date = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0')
+  ].join('');
+  const time = [
+    String(now.getHours()).padStart(2, '0'),
+    String(now.getMinutes()).padStart(2, '0'),
+    String(now.getSeconds()).padStart(2, '0')
+  ].join('');
+  const random = Math.random().toString(36).slice(2, 5).toUpperCase();
+  const cleanPrefix = String(prefix || 'WA').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'WA';
+  return `${cleanPrefix}-${date}-${time}-${random}`.slice(0, 50);
+};
+
+export function fillTemplate(template, values = {}) {
+  return String(template ?? '').replace(/\{(\w+)\}/g, (_, key) => values[key] ?? `{${key}}`);
+}
+
+/**
+ * Ambil ID interaksi dari respons tombol, list, atau native flow (Baileys 7.x).
+ */
+export function extractInteraction(message) {
+  const content = message?.message;
+  if (!content) return null;
+
+  const template = content.templateButtonReplyMessage;
+  if (template?.selectedId) {
+    return normalizeInteraction('button', template.selectedId, template.selectedDisplayText, template);
+  }
+
+  const buttonsResponse = content.buttonsResponseMessage;
+  if (buttonsResponse?.selectedButtonId) {
+    return normalizeInteraction('button', buttonsResponse.selectedButtonId, buttonsResponse.selectedDisplayText, buttonsResponse);
+  }
+
+  const list = content.listResponseMessage;
+  const listId = list?.singleSelectReply?.selectedRowId || list?.selectedRowId;
+  if (listId) {
+    return normalizeInteraction(
+      'list',
+      listId,
+      list?.singleSelectReply?.selectedRowTitle || list?.title || '',
+      list
+    );
+  }
+
+  const interactive = content.interactiveResponseMessage;
+  if (interactive) {
+    const flow = interactive.nativeFlowResponseMessage;
+    let id = flow?.id;
+    let text = flow?.displayText || interactive.body?.text || '';
+
+    if (!id && flow?.paramsJson) {
+      try {
+        const params = JSON.parse(flow.paramsJson);
+        id = params.id || params.flow_token;
+        text = params.display_text || text;
+      } catch {
+        // Abaikan JSON rusak; handler lain bisa membaca raw.
+      }
+    }
+
+    if (id) return normalizeInteraction('interactive', id, text, interactive);
+  }
+
+  return null;
+}
+
+function normalizeInteraction(type, id, text, raw) {
+  const cleanId = String(id || '').slice(0, 200);
+  if (!cleanId) return null;
+  return { type, id: cleanId, text: String(text || ''), raw };
+}
+
+export function getText(message) {
+  const content = message?.message;
+  if (!content) return '';
+  return String(
+    content.conversation ||
+      content.extendedTextMessage?.text ||
+      content.imageMessage?.caption ||
+      content.videoMessage?.caption ||
+      ''
+  ).trim();
+}
+
+/**
+ * Kirim pesan tombol (native flow quick reply, maks. 3 tombol).
+ * Bisa juga mengirim tombol URL (cta_url) lewat `urlButtons`, tetapi tidak boleh
+ * dicampur dengan quick reply dalam satu pesan.
+ */
+export async function sendButtons(sock, jid, { title, body, footer, buttons = [], urlButtons = [] } = {}, quoted) {
+  const quickButtons = buttons
+    .filter((button) => button && button.id && button.text)
+    .slice(0, 3)
+    .map((button) => ({
+      type: 'quick_reply',
+      id: String(button.id).slice(0, 200),
+      text: truncate(button.text, 20)
+    }));
+
+  const linkButtons = urlButtons
+    .filter((button) => button && button.url && button.text)
+    .slice(0, 3)
+    .map((button) => ({
+      type: 'cta_url',
+      text: truncate(button.text, 20),
+      url: String(button.url)
+    }));
+
+  const nativeButtons = quickButtons.length ? quickButtons : linkButtons;
+
+  if (!nativeButtons.length) {
+    return sock.sendMessage(
+      jid,
+      { text: [title, body].filter(Boolean).join('\n\n') },
+      quoted ? { quoted } : undefined
+    );
+  }
+
+  const payload = {
+    interactive: {
+      header: title ? { title: truncate(title, 60) } : undefined,
+      body: truncate(body || '', 1024),
+      footer: footer ? truncate(footer, 60) : undefined,
+      nativeFlow: { buttons: nativeButtons }
+    }
+  };
+
+  return sock.sendMessage(jid, payload, quoted ? { quoted } : undefined);
+}
+
+/**
+ * Kirim list single select (maks. 10 baris total).
+ * Jika baris <= 3, otomatis dikirim sebagai tombol quick reply.
+ */
+export async function sendList(
+  sock,
+  jid,
+  { title, body, footer, buttonText = 'Pilih', sections = [], maxRows = 10 } = {},
+  quoted
+) {
+  const limitedSections = [];
+  let total = 0;
+
+  for (const section of sections) {
+    if (total >= maxRows) break;
+    const rows = [];
+    for (const row of section.rows || []) {
+      if (total >= maxRows) break;
+      if (!row || !row.id || !row.title) continue;
+      rows.push({
+        id: truncate(row.id, 200),
+        title: truncate(row.title, 24),
+        description: row.description ? truncate(row.description, 72) : ''
+      });
+      total += 1;
+    }
+    if (rows.length) {
+      limitedSections.push({ title: truncate(section.title || 'Menu', 24), rows });
+    }
+  }
+
+  const flatRows = limitedSections.flatMap((section) => section.rows);
+
+  if (!flatRows.length) {
+    return sock.sendMessage(
+      jid,
+      { text: [title, body].filter(Boolean).join('\n\n') },
+      quoted ? { quoted } : undefined
+    );
+  }
+
+  if (flatRows.length <= 3) {
+    return sendButtons(
+      sock,
+      jid,
+      {
+        title,
+        body,
+        footer,
+        buttons: flatRows.map((row) => ({ id: row.id, text: row.title }))
+      },
+      quoted
+    );
+  }
+
+  return sock.sendMessage(
+    jid,
+    {
+      interactive: {
+        header: title ? { title: truncate(title, 60) } : undefined,
+        body: truncate(body || '', 1024),
+        footer: footer ? truncate(footer, 60) : undefined,
+        nativeFlow: {
+          buttons: [
+            {
+              type: 'single_select',
+              title: truncate(buttonText, 20),
+              sections: limitedSections
+            }
+          ]
+        }
+      }
+    },
+    quoted ? { quoted } : undefined
+  );
+}
+
+// Pecah pesan panjang agar tidak melebihi batas WhatsApp.
+export function splitText(text, maxLength = config.bot.maxMessageLength) {
+  const content = String(text ?? '');
+  if (content.length <= maxLength) return [content];
+
+  const chunks = [];
+  let current = '';
+  for (const line of content.split('\n')) {
+    const candidate = current ? `${current}\n${line}` : line;
+    if (candidate.length > maxLength) {
+      if (current) chunks.push(current);
+      if (line.length > maxLength) {
+        for (let i = 0; i < line.length; i += maxLength) {
+          chunks.push(line.slice(i, i + maxLength));
+        }
+        current = '';
+      } else {
+        current = line;
+      }
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.filter(Boolean);
+}
+
+export async function sendLongText(ctx, text) {
+  const chunks = splitText(text);
+  for (const chunk of chunks) {
+    await ctx.sendText(chunk);
+  }
+}
+
+export function footerText() {
+  return fillTemplate(config.bot.footer, { name: config.bot.name });
+}
+
+export const cleanDigits = (value = '') => String(value).replace(/[^\d]/g, '');

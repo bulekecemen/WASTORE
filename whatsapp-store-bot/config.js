@@ -1,0 +1,173 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+function loadDotEnv() {
+  const envPath = path.join(__dirname, '.env');
+  if (!fs.existsSync(envPath)) return;
+
+  const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) continue;
+    const index = trimmed.indexOf('=');
+    const key = trimmed.slice(0, index).trim();
+    let value = trimmed.slice(index + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    if (!(key in process.env)) process.env[key] = value;
+  }
+}
+
+loadDotEnv();
+
+const splitNumbers = (value = '') =>
+  value
+    .split(',')
+    .map((item) => item.trim().replace(/[^\d]/g, ''))
+    .filter(Boolean);
+
+const toNumber = (value, fallback) => {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+};
+
+const config = {
+  bot: {
+    name: process.env.BOT_NAME || 'Toko Bot MD',
+    prefix: process.env.BOT_PREFIX || '!',
+    sessionDir: process.env.SESSION_DIR || 'auth_info_baileys',
+    // pairing = login dengan kode 8 digit; qr = scan QR.
+    loginMethod: process.env.LOGIN_METHOD || 'pairing',
+    onlyDirectChat: process.env.ONLY_DIRECT_CHAT !== 'false',
+    welcome:
+      process.env.BOT_WELCOME ||
+      'Halo! Selamat datang di *{name}*. Tekan tombol di bawah untuk mulai.',
+    footer: process.env.BOT_FOOTER || '© {name} • WhatsApp Store Bot',
+    maxMessageLength: toNumber(process.env.MAX_MESSAGE_LENGTH, 3500),
+
+    pairing: {
+      enabled: process.env.PAIRING_ENABLED !== 'false',
+      // Nomor bot tanpa +, spasi, atau tanda hubung. Contoh: 6281234567890
+      phoneNumber: (process.env.PAIRING_PHONE_NUMBER || process.env.BOT_PHONE_NUMBER || '')
+        .replace(/[^\d]/g, ''),
+      // Opsional: kode custom tepat 8 karakter. Kosongkan untuk kode acak.
+      customCode: (process.env.PAIRING_CODE || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+    }
+  },
+
+  owner: {
+    numbers: splitNumbers(process.env.OWNER_NUMBERS || '6281234567890')
+  },
+
+  // Flag fitur. Set false untuk menonaktifkan plugin tanpa menghapus file.
+  features: {
+    menu: true,
+    store: true,
+    validation: true,
+    topup: true,
+    transactions: true,
+    balance: true,
+    admin: true,
+    autoReply: true,
+    example: true
+  },
+
+  balance: {
+    // Saldo reseller adalah saldo bot. Default: hanya owner yang bisa melihat.
+    ownerOnly: process.env.BALANCE_OWNER_ONLY !== 'false'
+  },
+
+  sekalipay: {
+    baseUrl: process.env.SEKALIPAY_BASE_URL || 'https://sekalipay.com/api',
+    apiKey: process.env.SEKALIPAY_API_KEY || '',
+    timeoutMs: toNumber(process.env.SEKALIPAY_TIMEOUT_MS, 20000),
+    // Dokumentasi resmi menggunakan carts[] untuk POST /v1/trx.
+    // Jika provider/akun kamu memakai payload lama, ubah ke "legacy".
+    orderPayloadStyle: process.env.ORDER_PAYLOAD_STYLE || 'carts',
+    defaultQuantity: toNumber(process.env.DEFAULT_QUANTITY, 1),
+    catalogCacheTtlMs: toNumber(process.env.CATALOG_CACHE_TTL_MS, 60000),
+    maxCatalogRows: 10,
+    // Jumlah produk per halaman katalog di WhatsApp (sisakan ruang untuk tombol navigasi).
+    pageSize: toNumber(process.env.CATALOG_PAGE_SIZE, 8)
+  },
+
+  menu: {
+    title: process.env.MENU_TITLE || '🛍️ MENU UTAMA',
+    body: process.env.MENU_BODY || 'Pilih layanan yang kamu butuhkan:',
+    buttonText: process.env.MENU_BUTTON_TEXT || 'Buka Menu',
+    footer: process.env.MENU_FOOTER || '',
+    // Tombol quick reply maksimal 3 agar kompatibel dengan WhatsApp Cloud API.
+    buttons: [
+      { id: 'menu:catalog', text: '🛒 Katalog' },
+      { id: 'menu:balance', text: '💰 Saldo' },
+      { id: 'menu:help', text: '❓ Bantuan' }
+    ],
+    // Untuk menu list yang lebih panjang (maksimal 10 baris total).
+    sections: [
+      {
+        title: 'Belanja',
+        rows: [
+          { id: 'menu:catalog', title: 'Katalog Produk', description: 'Lihat produk per kategori' },
+          { id: 'menu:favorites', title: 'Favorit Saya', description: 'Produk yang kamu simpan' },
+          { id: 'menu:topup', title: 'Top Up Saldo', description: 'Isi saldo lewat QRIS/VA' },
+          { id: 'menu:history', title: 'Riwayat Order', description: 'Pesanan dan status terakhir' }
+        ]
+      },
+      {
+        title: 'Bantuan',
+        rows: [
+          { id: 'menu:help', title: 'Bantuan', description: 'Cara order dan kontak admin' },
+          { id: 'menu:balance', title: 'Cek Saldo', description: 'Saldo reseller SekaliPay' }
+        ]
+      }
+    ]
+  },
+
+  store: {
+    currency: process.env.CURRENCY || 'IDR',
+    orderExpireMs: toNumber(process.env.ORDER_EXPIRE_MS, 10 * 60 * 1000),
+    noteRequiredFor: ['h2h', 'smm'],
+    // Jika true, produk manual juga diminta catatan/instruksi (opsional, bisa skip).
+    askNoteForManual: process.env.ASK_NOTE_FOR_MANUAL === 'true',
+    askZoneForGame: process.env.ASK_ZONE_FOR_GAME !== 'false',
+    askProviderQtyForOpenDenom: process.env.ASK_PROVIDER_QTY_FOR_OPEN_DENOM !== 'false',
+    // Lock stok otomatis untuk produk dengan stok terbatas.
+    useStockLock: process.env.USE_STOCK_LOCK !== 'false',
+    // Maksimal 600 detik sesuai dokumentasi SekaliPay.
+    lockDurationSec: Math.min(600, Math.max(60, toNumber(process.env.LOCK_DURATION_SEC, 600))),
+    maxQuantity: toNumber(process.env.MAX_ORDER_QUANTITY, 1000),
+    // Cek bisa-dibeli (purchase_check) sebelum ringkasan konfirmasi.
+    usePurchaseCheck: process.env.USE_PURCHASE_CHECK !== 'false',
+    successMessage:
+      process.env.ORDER_SUCCESS_MESSAGE ||
+      '✅ *Pesanan berhasil dibuat*\n\nRef: *{ref_id}*\nStatus: *{status}*\n\n{details}'
+  },
+
+  notifications: {
+    // Polling status transaksi pending (order manual / top up) lalu kirim update ke user.
+    enabled: process.env.NOTIFICATIONS_ENABLED !== 'false',
+    pollIntervalMs: toNumber(process.env.NOTIFICATIONS_POLL_MS, 45000),
+    maxAgeHours: toNumber(process.env.NOTIFICATIONS_MAX_AGE_HOURS, 24)
+  },
+
+  rateLimit: {
+    enabled: process.env.RATE_LIMIT_ENABLED !== 'false',
+    windowMs: toNumber(process.env.RATE_LIMIT_WINDOW_MS, 10000),
+    max: toNumber(process.env.RATE_LIMIT_MAX, 15)
+  },
+
+  database: {
+    // Relatif terhadap folder project. Jangan commit file ini (berisi data pelanggan).
+    file: process.env.DATABASE_FILE || 'data/db.json'
+  },
+
+  logging: {
+    level: process.env.LOG_LEVEL || 'info'
+  }
+};
+
+export default config;

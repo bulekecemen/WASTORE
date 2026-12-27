@@ -1,0 +1,385 @@
+import pino from 'pino';
+import qrcode from 'qrcode-terminal';
+import readline from 'node:readline/promises';
+import { Boom } from '@hapi/boom';
+import {
+  DisconnectReason,
+  isLidUser,
+  isPnUser,
+  makeWASocket,
+  useMultiFileAuthState
+} from 'baileys';
+
+import config from '../config.js';
+import {
+  extractInteraction,
+  fillTemplate,
+  footerText,
+  getSenderNumber,
+  getText,
+  isOwner,
+  sendButtons,
+  sendList
+} from './helpers.js';
+import { SekaliPayClient } from './sekalipay.js';
+import { loadPlugins } from './pluginLoader.js';
+import { cleanupSessions } from './state.js';
+import db, { flushDatabase } from './db.js';
+import { createNotifier } from './notifier.js';
+import { welcomeText } from './plugins/menu.js';
+
+const logger = pino({ level: config.logging.level });
+const api = new SekaliPayClient();
+let plugins = [];
+let pluginMap = {};
+let sock = null;
+let connected = false;
+let starting = false;
+let reconnectTimer = null;
+let reconnectAttempt = 0;
+
+const notifier = createNotifier({
+  api,
+  logger,
+  getSock: () => (connected ? sock : null)
+});
+
+// ---------- Rate limit sederhana per user ----------
+const rateBuckets = new Map();
+
+function allowRate(jid) {
+  if (!config.rateLimit.enabled) return true;
+  const now = Date.now();
+  const windowMs = config.rateLimit.windowMs;
+  const recent = (rateBuckets.get(jid) || []).filter((time) => now - time < windowMs);
+
+  if (recent.length >= config.rateLimit.max) {
+    rateBuckets.set(jid, recent);
+    return false;
+  }
+
+  recent.push(now);
+  rateBuckets.set(jid, recent);
+  if (rateBuckets.size > 5000) {
+    for (const [key, times] of rateBuckets.entries()) {
+      if (!times.length || now - times[times.length - 1] > windowMs) rateBuckets.delete(key);
+    }
+  }
+  return true;
+}
+
+// ---------- Connection ----------
+async function startBot() {
+  if (starting) return;
+  starting = true;
+
+  try {
+    const { state, saveCreds } = await useMultiFileAuthState(config.bot.sessionDir);
+    const isRegistered = Boolean(state.creds.registered);
+    const shouldUsePairing =
+      config.bot.loginMethod !== 'qr' && config.bot.pairing.enabled && !isRegistered;
+
+    const socket = makeWASocket({
+      auth: state,
+      logger,
+      browser: ['Ubuntu', 'Chrome', '120.0.0'],
+      markOnlineOnConnect: true,
+      generateHighQualityLinkPreview: true
+    });
+
+    sock = socket;
+    connected = false;
+    let pairingFailed = false;
+
+    socket.ev.on('creds.update', saveCreds);
+
+    socket.ev.on('connection.update', (update) => {
+      if (socket !== sock) return;
+      const { connection, lastDisconnect, qr } = update;
+
+      if (qr && (!shouldUsePairing || pairingFailed)) {
+        console.log('\nScan QR berikut dengan WhatsApp > Perangkat Tertaut:\n');
+        qrcode.generate(qr, { small: true });
+      }
+
+      if (connection === 'open') {
+        connected = true;
+        reconnectAttempt = 0;
+        logger.info('Bot WhatsApp terhubung.');
+        notifier.start();
+      }
+
+      if (connection === 'close') {
+        connected = false;
+        const error = lastDisconnect?.error;
+        const statusCode = error instanceof Boom ? error.output.statusCode : error?.output?.statusCode;
+
+        if (statusCode === DisconnectReason.loggedOut && isRegistered) {
+          logger.error('Session logout. Hapus folder auth lalu login ulang (pairing/QR).');
+          sock = null;
+          return;
+        }
+
+        scheduleReconnect(statusCode);
+      }
+    });
+
+    socket.ev.on('messages.upsert', async ({ messages, type }) => {
+      if (type !== 'notify' || socket !== sock) return;
+
+      for (const message of messages) {
+        try {
+          await handleMessage(message, socket);
+        } catch (error) {
+          logger.error({ error: error.message, code: error.code }, 'Gagal memproses pesan');
+        }
+      }
+    });
+
+    if (shouldUsePairing) {
+      let phoneNumber = config.bot.pairing.phoneNumber;
+
+      if (!phoneNumber && process.stdin.isTTY) {
+        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+        phoneNumber = (await rl.question('Masukkan nomor bot tanpa + (contoh 6281234567890): '))
+          .replace(/[^\d]/g, '');
+        rl.close();
+      }
+
+      if (!phoneNumber) {
+        throw new Error(
+          'Nomor pairing belum diisi. Isi PAIRING_PHONE_NUMBER di .env atau jalankan di terminal interaktif.'
+        );
+      }
+
+      if (config.bot.pairing.customCode && config.bot.pairing.customCode.length !== 8) {
+        throw new Error('PAIRING_CODE harus tepat 8 karakter.');
+      }
+
+      try {
+        const code = await socket.requestPairingCode(
+          phoneNumber,
+          config.bot.pairing.customCode || undefined
+        );
+        const formattedCode = String(code).match(/.{1,4}/g)?.join('-') || code;
+
+        console.log('\n========================================');
+        console.log(`KODE PAIRING: ${formattedCode}`);
+        console.log('========================================');
+        console.log('Buka WhatsApp > Pengaturan > Perangkat Tertaut > Tautkan Perangkat > Tautkan dengan nomor telepon.');
+        console.log('Kode berlaku sementara. Jangan tutup proses sebelum login selesai.\n');
+      } catch (error) {
+        pairingFailed = true;
+        logger.error({ error: error.message }, 'Gagal membuat pairing code; mencoba QR sebagai fallback.');
+      }
+    }
+  } finally {
+    starting = false;
+  }
+}
+
+function scheduleReconnect(statusCode) {
+  if (reconnectTimer) return;
+
+  reconnectAttempt += 1;
+  const delay = Math.min(30000, 2000 * 2 ** Math.min(reconnectAttempt - 1, 4));
+  logger.warn({ statusCode, attempt: reconnectAttempt, delay }, 'Koneksi terputus, mencoba reconnect...');
+
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    startBot().catch((error) => {
+      logger.error({ error: error.message }, 'Reconnect gagal');
+      scheduleReconnect(undefined);
+    });
+  }, delay);
+}
+
+// ---------- Message routing ----------
+async function handleMessage(message, socket) {
+  const jid = message.key.remoteJid;
+  if (!jid || message.key.fromMe) return;
+  if (jid === 'status@broadcast' || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return;
+
+  if (config.bot.onlyDirectChat && !(isPnUser(jid) || isLidUser(jid))) {
+    return;
+  }
+
+  const text = getText(message);
+  const interaction = extractInteraction(message);
+  if (!text && !interaction) return;
+
+  if (!allowRate(jid)) {
+    logger.debug({ jid }, 'Pesan diabaikan karena rate limit');
+    return;
+  }
+
+  const senderIds = [
+    jid,
+    message.key.senderPn,
+    message.key.remoteJidAlt,
+    message.key.participant,
+    message.key.participantAlt
+  ].filter(Boolean);
+
+  const ctx = createContext(jid, message, senderIds);
+  db.touchUser(jid);
+
+  await socket.readMessages([message.key]).catch(() => {});
+
+  if (interaction) {
+    const handled = await routeInteraction(ctx, interaction);
+    if (handled) return;
+
+    await sendButtons(
+      socket,
+      jid,
+      {
+        title: 'Menu sudah tidak aktif',
+        body: 'Pilihan ini sudah kedaluwarsa atau tidak dikenali. Kirim *menu* untuk memulai lagi.',
+        buttons: [{ id: 'menu:home', text: '🏠 Menu' }]
+      },
+      message
+    );
+    return;
+  }
+
+  for (const plugin of plugins) {
+    if (typeof plugin.onMessage !== 'function') continue;
+    try {
+      const handled = await plugin.onMessage(ctx, { text, message });
+      if (handled) return;
+    } catch (error) {
+      logger.error({ plugin: plugin.name, error: error.message, code: error.code }, 'Plugin error');
+    }
+  }
+
+  if (isGreeting(text)) {
+    await ctx.sendText(welcomeText());
+    await ctx.sendMenu();
+  }
+}
+
+async function routeInteraction(ctx, interaction) {
+  for (const plugin of plugins) {
+    try {
+      if (interaction.type === 'list' && typeof plugin.onList === 'function') {
+        const handled = await plugin.onList(ctx, interaction);
+        if (handled) return true;
+      }
+    } catch (error) {
+      logger.error({ plugin: plugin.name, error: error.message, code: error.code }, 'Plugin error (onList)');
+      return true;
+    }
+
+    try {
+      if (typeof plugin.onButton === 'function') {
+        const handled = await plugin.onButton(ctx, interaction);
+        if (handled) return true;
+      }
+    } catch (error) {
+      logger.error({ plugin: plugin.name, error: error.message, code: error.code }, 'Plugin error (onButton)');
+      return true;
+    }
+  }
+  return false;
+}
+
+function createContext(jid, message, senderIds) {
+  const pnId = senderIds.find((id) => isPnUser(id)) || jid;
+
+  return {
+    sock,
+    jid,
+    message,
+    api,
+    config,
+    logger,
+    plugins: pluginMap,
+    senderIds,
+    senderNumber: getSenderNumber(pnId),
+    isOwner: isOwner(senderIds),
+
+    async sendText(text, options = {}) {
+      return sock.sendMessage(jid, { text }, { quoted: message, ...options });
+    },
+
+    async sendButtons(payload) {
+      return sendButtons(sock, jid, payload, message);
+    },
+
+    async sendList(payload) {
+      return sendList(sock, jid, payload, message);
+    },
+
+    async sendMenu() {
+      const menu = config.menu;
+      const body = fillTemplate(menu.body, { name: config.bot.name });
+      const footer = footerText();
+
+      if (menu.buttons.length <= 3) {
+        return sendButtons(
+          sock,
+          jid,
+          {
+            title: menu.title,
+            body,
+            footer,
+            buttons: menu.buttons
+          },
+          message
+        );
+      }
+
+      return sendList(
+        sock,
+        jid,
+        {
+          title: menu.title,
+          body,
+          footer,
+          buttonText: menu.buttonText,
+          sections: menu.sections
+        },
+        message
+      );
+    }
+  };
+}
+
+function isGreeting(text) {
+  return /^(halo|hi|hello|hallo|assalamualaikum|salam|p|tes)$/i.test(text.trim());
+}
+
+// ---------- Housekeeping ----------
+setInterval(() => {
+  cleanupSessions();
+  const now = Date.now();
+  for (const [key, times] of rateBuckets.entries()) {
+    if (!times.length || now - times[times.length - 1] > config.rateLimit.windowMs) rateBuckets.delete(key);
+  }
+}, 60_000).unref?.();
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    flushDatabase();
+    logger.info('Bot dihentikan.');
+    process.exit(0);
+  });
+}
+
+loadPlugins({ api, config, logger })
+  .then(async (loadedPlugins) => {
+    plugins = loadedPlugins;
+    pluginMap = Object.fromEntries(plugins.map((plugin) => [plugin.name, plugin]));
+    console.log(`✅ ${plugins.length} plugin dimuat.`);
+
+    if (!config.sekalipay.apiKey) {
+      logger.warn('SEKALIPAY_API_KEY belum diisi. Fitur SekaliPay tidak akan berfungsi.');
+    }
+
+    await startBot();
+  })
+  .catch((error) => {
+    console.error('❌ Gagal start bot:', error.message);
+    process.exit(1);
+  });
