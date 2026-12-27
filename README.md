@@ -8,7 +8,7 @@ Bot toko digital WhatsApp berbasis **Baileys 7.x** dengan menu tombol/list nativ
 
 **Katalog dan belanja**
 - Menu utama dengan tombol native flow (maks. 3 quick reply) dan list (maks. 10 baris).
-- Katalog per kategori dengan halaman dan pencarian `!cari <kata>`.
+- Katalog dua tingkat: pilih nama game/produk dulu (mis. Mobile Legends, Free Fire, PUBG Mobile). Jika game punya beberapa region, muncul pilihan region dulu, baru daftar produk. Ada halaman dan pencarian `!cari <kata>`.
 - Halaman detail produk: harga, stok, SKU, proses, dan catatan penjual.
 - Favorit per user (`⭐ Favorit`), tersimpan di penyimpanan lokal.
 - Cek ID akun game/e-wallet (`POST /v1/item/validate`). Tombol **Check ID** hanya muncul jika `validation.available = true`. Hasil validasi dipakai otomatis saat order.
@@ -136,7 +136,7 @@ Format ID: `<fitur>:<aksi>[:id]`. Contoh:
 ```text
 menu:catalog, menu:topup, menu:favorites, menu:history, menu:home
 admin:open, admin:balance, admin:mutations, admin:stats, admin:locks, admin:leaderboard, admin:ip, admin:settings
-catalog:cat:<kategori>:<halaman>, catalog:cats:<halaman>, catalog:search:<kata>:<halaman>
+catalog:game:<game>:<halaman>, catalog:region:<game>:<region>:<halaman>, catalog:cats:<halaman>, catalog:search:<kata>:<halaman>
 buy:<itemId>, view:<itemId>, fav:toggle:<itemId>
 validate:<itemId>, validate:cancel
 store:qty, store:back, store:skip, store:recheck, store:cancel
@@ -151,7 +151,7 @@ ID tombol tidak bergantung pada teks tampilan dan stabil untuk routing.
 
 ## Alur order & pembayaran
 
-1. User memilih kategori → produk → detail produk.
+1. User memilih game/produk → region (jika ada) → produk → detail produk.
 2. Opsional: tekan **Check ID** → kirim User ID → kirim Zone/Server ID (jika perlu) → nama akun dan region ditampilkan lalu disimpan.
 3. Tekan **Beli** → bot meminta field satu per satu sesuai `required_fields`, `provider_meta`, dan `validation` (target, zone, nominal open denom, opsi/komentar SMM, atau field lain dari katalog). Untuk postpaid, bot memanggil inquiry dulu dan menampilkan detail tagihan.
 4. Bot menampilkan ringkasan + `purchase_check` dengan tombol **⚡ Otomatis**, **🧑‍💼 Manual**, **❌ Batal**. Qty bisa diubah dengan mengetik `jumlah <n>`.

@@ -19,6 +19,7 @@ import {
 import { releaseLock, submitOrder } from '../services/orderService.js';
 import { offerResellerTopup, orderKey, sessionTtl } from '../services/paymentService.js';
 import { cancelManualOrder } from '../services/manualOrderService.js';
+import { findGame, groupCatalog } from '../services/catalogGroups.js';
 import { unwrapData, isNotFoundError } from '../sekalipay.js';
 import db from '../db.js';
 
@@ -189,6 +190,22 @@ export default {
       return true;
     }
 
+    if (id.startsWith('catalog:game:')) {
+      const parts = id.split(':');
+      await showGame(ctx, decodeURIComponent(parts[2] || ''), Number(parts[3]) || 0);
+      return true;
+    }
+
+    if (id.startsWith('catalog:region:')) {
+      const parts = id.split(':');
+      await showProducts(ctx, {
+        game: decodeURIComponent(parts[2] || ''),
+        region: decodeURIComponent(parts[3] || ''),
+        page: Number(parts[4]) || 0
+      });
+      return true;
+    }
+
     if (id.startsWith('catalog:cat:')) {
       const parts = id.split(':');
       await showProducts(ctx, {
@@ -276,26 +293,17 @@ export default {
 
 // ---------- Catalog ----------
 
-function groupCategories(items) {
-  const map = new Map();
-  for (const item of items) {
-    const category = item.category || 'Umum';
-    if (!map.has(category)) map.set(category, []);
-    map.get(category).push(item);
-  }
-  return map;
-}
-
 function stockLabel(row) {
   if (row.stock === null || row.stock === undefined) return 'Stok tersedia';
   if (Number(row.stock) <= 0) return 'Stok habis';
   return `Stok ${row.stock}`;
 }
 
-function productRow(row) {
+function productRow(row, label) {
+  const title = label && String(label).trim() ? label : row.displayName;
   return {
     id: `buy:${row.id}`,
-    title: truncate(row.displayName, 24),
+    title: truncate(title, 24),
     description: truncate(`${formatRupiah(row.price)} • ${stockLabel(row)} • ${row.orderProcess}`, 72)
   };
 }
@@ -308,31 +316,37 @@ async function showCategories(ctx, page = 0) {
       return;
     }
 
-    const categories = [...groupCategories(items).entries()].sort((a, b) => a[0].localeCompare(b[0]));
-    const perPage = 9;
-    const totalPages = Math.max(1, Math.ceil(categories.length / perPage));
+    const games = groupCatalog(items);
+    const perPage = 8;
+    const totalPages = Math.max(1, Math.ceil(games.length / perPage));
     const safePage = Math.min(Math.max(page, 0), totalPages - 1);
-    const slice = categories.slice(safePage * perPage, safePage * perPage + perPage);
+    const slice = games.slice(safePage * perPage, safePage * perPage + perPage);
 
-    const rows = slice.map(([name, list]) => ({
-      id: `catalog:cat:${encodeURIComponent(name)}:0`,
-      title: truncate(name, 24),
-      description: truncate(`${list.length} produk`, 72)
-    }));
+    const rows = slice.map((game) => {
+      const regionCount = game.regions.size;
+      const description = regionCount > 1
+        ? `${game.items.length} produk • ${regionCount} region`
+        : `${game.items.length} produk`;
+      return {
+        id: `catalog:game:${encodeURIComponent(game.name)}:0`,
+        title: truncate(game.name, 24),
+        description: truncate(description, 72)
+      };
+    });
 
     if (safePage > 0) {
-      rows.push({ id: `catalog:cats:${safePage - 1}`, title: '⬅️ Sebelumnya', description: 'Kategori sebelumnya' });
+      rows.push({ id: `catalog:cats:${safePage - 1}`, title: '⬅️ Sebelumnya', description: 'Halaman sebelumnya' });
     }
     if (safePage < totalPages - 1) {
-      rows.push({ id: `catalog:cats:${safePage + 1}`, title: '➡️ Berikutnya', description: `Kategori halaman ${safePage + 2}` });
+      rows.push({ id: `catalog:cats:${safePage + 1}`, title: '➡️ Berikutnya', description: `Halaman ${safePage + 2} dari ${totalPages}` });
     }
 
     await ctx.sendList({
       title: '🛒 Katalog Produk',
-      body: `Pilih kategori. Total ${items.length} produk dalam ${categories.length} kategori.`,
+      body: `Pilih game / produk. Total ${items.length} produk dalam ${games.length} pilihan.`,
       footer: footerText(),
-      buttonText: 'Pilih Kategori',
-      sections: [{ title: 'Kategori', rows: rows.slice(0, 10) }]
+      buttonText: 'Pilih Game',
+      sections: [{ title: 'Game / Produk', rows: rows.slice(0, 10) }]
     });
   } catch (error) {
     ctx.logger?.warn?.(
@@ -343,35 +357,122 @@ async function showCategories(ctx, page = 0) {
   }
 }
 
-async function showProducts(ctx, { category = '', keyword = '', page = 0 } = {}) {
+// Buka satu game: tampilkan pilihan region dulu jika ada lebih dari satu region.
+async function showGame(ctx, gameName, page = 0) {
   try {
     const items = await ctx.api.items();
-    let list;
+    const game = findGame(items, gameName);
+
+    if (!game) {
+      await ctx.sendButtons({
+        title: 'Game Tidak Ditemukan',
+        body: 'Game atau produk tidak ditemukan. Pilih lagi dari katalog.',
+        buttons: [
+          { id: 'menu:catalog', text: '🛒 Katalog' },
+          { id: 'menu:home', text: '🏠 Menu' }
+        ]
+      });
+      return;
+    }
+
+    if (game.regions.size > 1) {
+      await showRegions(ctx, game);
+      return;
+    }
+
+    await showProducts(ctx, { game: game.name, page });
+  } catch (error) {
+    ctx.logger?.warn?.({ code: error.code, status: error.status }, 'Gagal membuka game');
+    await ctx.sendText(`Gagal membuka katalog: ${toUserMessage(error)}`);
+  }
+}
+
+async function showRegions(ctx, game) {
+  const rows = [...game.regions.values()]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((region) => ({
+      id: `catalog:region:${encodeURIComponent(game.name)}:${encodeURIComponent(region.name)}:0`,
+      title: truncate(region.name, 24),
+      description: truncate(`${region.items.length} produk`, 72)
+    }));
+
+  const regionless = game.items.filter((entry) => !entry.info.region).length;
+  if (regionless) {
+    rows.push({
+      id: `catalog:region:${encodeURIComponent(game.name)}:${encodeURIComponent('__none__')}:0`,
+      title: '🌐 Lainnya',
+      description: `${regionless} produk`
+    });
+  }
+
+  if (rows.length < 10) {
+    rows.push({ id: 'catalog:cats:0', title: '⬅️ Kembali', description: 'Pilih game lain' });
+  }
+
+  await ctx.sendList({
+    title: `🌍 Region ${truncate(game.name, 28)}`,
+    body: `*${game.name}* punya beberapa pilihan region. Pilih region dulu.`,
+    footer: footerText(),
+    buttonText: 'Pilih Region',
+    sections: [{ title: 'Region', rows: rows.slice(0, 10) }]
+  });
+}
+
+async function showProducts(ctx, { category = '', keyword = '', game = '', region = '', page = 0 } = {}) {
+  try {
+    const items = await ctx.api.items();
+    let entries;
     let heading;
     let pageId;
     let emptyText;
 
     if (keyword) {
       const query = keyword.toLowerCase();
-      list = items.filter((row) =>
-        `${row.displayName} ${row.productName} ${row.variantName} ${row.category} ${row.sku || ''}`.toLowerCase().includes(query)
-      );
+      entries = items
+        .filter((row) =>
+          `${row.displayName} ${row.productName} ${row.variantName} ${row.category} ${row.sku || ''}`.toLowerCase().includes(query)
+        )
+        .map((row) => ({ row, label: row.displayName }));
       heading = `🔍 Hasil: ${keyword}`;
       pageId = (number) => `catalog:search:${encodeURIComponent(keyword)}:${number}`;
       emptyText = `Produk tidak ditemukan untuk *${keyword}*. Coba kata lain.`;
+    } else if (game) {
+      const found = findGame(items, game);
+      const gameName = found?.name || game;
+      const regionKey = String(region || '').toLowerCase();
+      const gameEntries = found ? found.items : [];
+      const filtered = regionKey
+        ? gameEntries.filter((entry) => {
+            const itemRegion = String(entry.info.region || '').toLowerCase();
+            return regionKey === '__none__' ? !itemRegion : itemRegion === regionKey;
+          })
+        : gameEntries;
+      entries = filtered.map((entry) => ({
+        row: entry.item,
+        label: entry.info.variantLabel || entry.item.displayName
+      }));
+      const regionLabel = regionKey && regionKey !== '__none__' ? (filtered[0]?.info.region || region) : '';
+      heading = regionLabel ? `🛒 ${gameName} — ${regionLabel}` : `🛒 ${gameName}`;
+      pageId = (number) =>
+        regionKey
+          ? `catalog:region:${encodeURIComponent(gameName)}:${encodeURIComponent(region)}:${number}`
+          : `catalog:game:${encodeURIComponent(gameName)}:${number}`;
+      emptyText = 'Produk untuk pilihan ini belum tersedia.';
     } else {
-      list = items.filter((row) => String(row.category) === String(category));
+      entries = items
+        .filter((row) => String(row.category) === String(category))
+        .map((row) => ({ row, label: row.displayName }));
       heading = `🛒 ${category}`;
       pageId = (number) => `catalog:cat:${encodeURIComponent(category)}:${number}`;
       emptyText = 'Kategori ini belum punya produk.';
     }
 
-    if (!list.length) {
+    if (!entries.length) {
       await ctx.sendButtons({
         title: 'Produk Tidak Ditemukan',
         body: emptyText,
         buttons: [
-          { id: 'menu:catalog', text: '🛒 Kategori' },
+          { id: 'menu:catalog', text: '🛒 Katalog' },
           { id: 'menu:home', text: '🏠 Menu' }
         ]
       });
@@ -379,9 +480,11 @@ async function showProducts(ctx, { category = '', keyword = '', page = 0 } = {})
     }
 
     const pageSize = Math.min(8, Math.max(1, config.sekalipay.pageSize || 8));
-    const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+    const totalPages = Math.max(1, Math.ceil(entries.length / pageSize));
     const safePage = Math.min(Math.max(page, 0), totalPages - 1);
-    const rows = list.slice(safePage * pageSize, safePage * pageSize + pageSize).map(productRow);
+    const rows = entries
+      .slice(safePage * pageSize, safePage * pageSize + pageSize)
+      .map((entry) => productRow(entry.row, entry.label));
 
     if (safePage < totalPages - 1) {
       rows.push({
@@ -400,7 +503,7 @@ async function showProducts(ctx, { category = '', keyword = '', page = 0 } = {})
 
     await ctx.sendList({
       title: heading,
-      body: `Halaman ${safePage + 1}/${totalPages} • ${list.length} produk`,
+      body: `Halaman ${safePage + 1}/${totalPages} • ${entries.length} produk`,
       footer: footerText(),
       buttonText: 'Pilih Produk',
       sections: [{ title: truncate(heading, 24), rows: rows.slice(0, 10) }]

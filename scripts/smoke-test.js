@@ -87,6 +87,18 @@ const variants = [
       { key: 'comment_smm', label: 'Komentar', required: true }
     ],
     validation: { available: false }
+  },
+  {
+    id: 2001, sku: 'ML-ID', name: '86 Diamonds', price: 20000, stock: 10, order_process: 'auto',
+    required_fields: [{ key: 'note', label: 'User ID', required: true }], validation: { available: false }
+  },
+  {
+    id: 2002, sku: 'ML-MY', name: '86 Diamonds', price: 21000, stock: 10, order_process: 'auto',
+    required_fields: [{ key: 'note', label: 'User ID', required: true }], validation: { available: false }
+  },
+  {
+    id: 2003, sku: 'FF-70', name: '70 Diamonds', price: 10000, stock: 10, order_process: 'auto',
+    required_fields: [{ key: 'note', label: 'User ID', required: true }], validation: { available: false }
   }
 ];
 
@@ -110,9 +122,18 @@ const catalogPayload = {
       products: [
         { id: 20, name: 'Manual Top Up', variants: variants.filter((v) => [900, 1500].includes(v.id)) }
       ]
+    },
+    {
+      id: 3,
+      name: 'Game',
+      products: [
+        { id: 30, name: 'Mobile Legends (Indonesia)', variants: variants.filter((v) => [2001].includes(v.id)) },
+        { id: 31, name: 'Mobile Legends (Malaysia)', variants: variants.filter((v) => [2002].includes(v.id)) },
+        { id: 32, name: 'Free Fire', variants: variants.filter((v) => [2003].includes(v.id)) }
+      ]
     }
   ],
-  meta: { total_items: 6 },
+  meta: { total_items: 9 },
   server_time: '2026-12-27T10:00:00+07:00'
 };
 
@@ -443,7 +464,7 @@ console.log('\n▶ Helpers & normalization');
 
 await test('catalog normalization handles categories/products/variants', () => {
   const rows = normalizeCatalog(catalogPayload);
-  assert.equal(rows.length, 6);
+  assert.equal(rows.length, 9);
   const open = rows.find((row) => row.id === 3342);
   assert.equal(open.category, 'Aplikasi Premium');
   assert.equal(open.productName, 'Gemini Advanced');
@@ -548,16 +569,42 @@ console.log('\n▶ Store flow');
 
 const userA = makeCtx('1111111@s.whatsapp.net');
 
-await test('menu button opens category list with stable IDs', async () => {
+await test('menu button opens game list with stable IDs', async () => {
   sent.length = 0;
   assert.equal(await press(userA, 'menu:catalog'), 'menu');
   const rows = lastRows();
   const ids = rows.map((row) => row.id);
-  assert.ok(ids.includes('catalog:cat:Aplikasi%20Premium:0'));
-  assert.ok(ids.includes('catalog:cat:Layanan%20Manual:0'));
+  assert.ok(ids.includes('catalog:game:Mobile%20Legends:0'));
+  assert.ok(ids.includes('catalog:game:Free%20Fire:0'));
+  assert.ok(ids.includes('catalog:game:Gemini%20Advanced:0'));
+  assert.ok(!ids.includes('catalog:cat:Aplikasi%20Premium:0'));
 });
 
-await test('category page lists products with buy:<id> rows', async () => {
+await test('game with multiple regions asks region first, then lists products', async () => {
+  sent.length = 0;
+  assert.equal(await press(userA, 'catalog:game:Mobile%20Legends:0'), 'store');
+  const regionRows = lastRows();
+  const regionIds = regionRows.map((row) => row.id);
+  assert.ok(regionIds.includes('catalog:region:Mobile%20Legends:Indonesia:0'));
+  assert.ok(regionIds.includes('catalog:region:Mobile%20Legends:Malaysia:0'));
+
+  sent.length = 0;
+  assert.equal(await press(userA, 'catalog:region:Mobile%20Legends:Indonesia:0'), 'store');
+  const rows = lastRows();
+  assert.ok(rows.some((row) => row.id === 'buy:2001'));
+  assert.ok(rows.some((row) => row.title === '86 Diamonds'));
+  assert.ok(!rows.some((row) => row.id === 'buy:2002'));
+});
+
+await test('game without region goes straight to product list', async () => {
+  sent.length = 0;
+  assert.equal(await press(userA, 'catalog:game:Free%20Fire:0'), 'store');
+  const rows = lastRows();
+  assert.ok(rows.some((row) => row.id === 'buy:2003'));
+  assert.ok(rows.some((row) => row.title === '70 Diamonds'));
+});
+
+await test('legacy category button still lists products', async () => {
   sent.length = 0;
   assert.equal(await press(userA, 'catalog:cat:Aplikasi%20Premium:0'), 'store');
   const rows = lastRows();
