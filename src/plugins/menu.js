@@ -1,5 +1,5 @@
 import config from '../../config.js';
-import { fillTemplate } from '../helpers.js';
+import { fillTemplate, formatUptime, truncate } from '../helpers.js';
 import db from '../db.js';
 import { clearSession } from '../state.js';
 
@@ -121,4 +121,43 @@ export function helpText() {
 
 export function welcomeText() {
   return fillTemplate(config.bot.welcome, { name: config.bot.name });
+}
+
+// Teks menu utama bergaya kartu info seperti bot premium.
+export function buildMenuText({ owner = false, pushName = '', senderNumber = '' } = {}) {
+  const prefix = config.bot.prefix;
+  const ownerNumber = config.owner.numbers[0];
+  const featureCount = Object.values(config.features).filter(Boolean).length;
+  const name = truncate(pushName || 'Pengguna', 30);
+  const number = senderNumber || '-';
+
+  const lines = [
+    `*╭─〔 🛍️ ${config.bot.name.toUpperCase()} 〕*`,
+    '┃',
+    '┃ *╭─ 乂 B O T  I N F O*',
+    `┃ └ ◦ Nama : ${config.bot.name}`,
+    `┃ └ ◦ Mode : 🔓 ${config.bot.mode}`,
+    `┃ └ ◦ Uptime : ${formatUptime(process.uptime())}`,
+    `┃ └ ◦ Fitur : ${featureCount}`,
+    `┃ └ ◦ Prefix : ${prefix}`,
+    `┃ └ ◦ Owner : ${ownerNumber ? `wa.me/${ownerNumber}` : '-'}`,
+    '┃',
+    '┃ *╭─ 乂 U S E R  I N F O*',
+    `┃ └ ◦ Nama : ${name}`,
+    `┃ └ ◦ Owner : ${owner ? '✅' : '❌'}`,
+    `┃ └ ◦ Nomor : ${number}`,
+    '┃ └ ◦ Chat : 👤 Privat',
+    '┃',
+    '┃ *╭─ 乂 K A T E G O R I*',
+    `┃ └ ◦ 🛒 Katalog — ketik ${prefix}katalog`,
+    `┃ └ ◦ ⭐ Favorit — ketik ${prefix}favorit`,
+    `┃ └ ◦ 💳 Top Up — ketik ${prefix}topup`,
+    `┃ └ ◦ 📜 Riwayat — ketik ${prefix}riwayat`,
+    `┃ └ ◦ 💰 Cek Saldo — ketik ${prefix}saldo`,
+    ...(owner ? [`┃ └ ◦ 🛠️ Panel Admin — ketik ${prefix}admin`] : []),
+    '┃',
+    `*╰─〔 ${prefix}menu • ${config.bot.name} 〕*`
+  ];
+
+  return lines.join('\n');
 }

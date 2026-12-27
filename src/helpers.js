@@ -29,6 +29,23 @@ export function formatDateTimeLoose(value) {
   return `${get('day')}/${get('month')}/${get('year')} ${String(get('hour')).padStart(2, '0')}:${get('minute')} WIB`;
 }
 
+// Format durasi uptime ke bahasa Indonesia, contoh: "3 jam, 10 menit, 38 detik".
+export function formatUptime(totalSeconds = 0) {
+  let seconds = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const days = Math.floor(seconds / 86400);
+  seconds %= 86400;
+  const hours = Math.floor(seconds / 3600);
+  seconds %= 3600;
+  const minutes = Math.floor(seconds / 60);
+  seconds %= 60;
+  const parts = [];
+  if (days) parts.push(`${days} hari`);
+  if (hours) parts.push(`${hours} jam`);
+  if (minutes) parts.push(`${minutes} menit`);
+  if (seconds || !parts.length) parts.push(`${seconds} detik`);
+  return parts.join(', ');
+}
+
 export const truncate = (value, max) => {
   const text = String(value ?? '');
   if (text.length <= max) return text;
@@ -146,7 +163,7 @@ export function getText(message) {
  * Bisa juga mengirim tombol URL (cta_url) lewat `urlButtons`, tetapi tidak boleh
  * dicampur dengan quick reply dalam satu pesan.
  */
-export async function sendButtons(sock, jid, { title, body, footer, buttons = [], urlButtons = [] } = {}, quoted) {
+export async function sendButtons(sock, jid, { title, body, footer, image, buttons = [], urlButtons = [] } = {}, quoted) {
   const quickButtons = buttons
     .filter((button) => button && button.id && button.text)
     .slice(0, 3)
@@ -177,7 +194,7 @@ export async function sendButtons(sock, jid, { title, body, footer, buttons = []
 
   const payload = {
     interactive: {
-      header: title ? { title: truncate(title, 60) } : undefined,
+      header: image ? { image } : title ? { title: truncate(title, 60) } : undefined,
       body: truncate(body || '', 1024),
       footer: footer ? truncate(footer, 60) : undefined,
       nativeFlow: { buttons: nativeButtons }

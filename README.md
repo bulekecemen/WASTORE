@@ -34,6 +34,7 @@ Bot toko digital WhatsApp berbasis **Baileys 7.x** dengan menu tombol/list nativ
 
 **Keandalan**
 - Login pairing code 8 digit atau QR, reconnect otomatis dengan backoff, dan deteksi sesi logout.
+- Menu utama bergaya kartu info (bot info, user info, kategori) dengan gambar header `assets/menu.jpg`. Ubah lewat `MENU_IMAGE` di `.env`; kosongkan untuk menu teks saja.
 - Rate limit per user untuk mencegah spam.
 - Penyimpanan JSON lokal (`data/db.json`) dengan atomic write.
 - Batas aman Baileys 7: quick reply maks. 3, list maks. 10 baris, teks panjang dipecah otomatis.

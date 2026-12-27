@@ -48,6 +48,7 @@ const config = {
     sessionDir: process.env.SESSION_DIR || 'auth_info_baileys',
     // pairing = login dengan kode 8 digit; qr = scan QR.
     loginMethod: process.env.LOGIN_METHOD || 'pairing',
+    mode: process.env.BOT_MODE || 'Publik',
     onlyDirectChat: process.env.ONLY_DIRECT_CHAT !== 'false',
     welcome:
       process.env.BOT_WELCOME ||
@@ -104,6 +105,8 @@ const config = {
 
   menu: {
     title: process.env.MENU_TITLE || '🛍️ MENU UTAMA',
+    // Gambar header menu (relatif terhadap folder project). Kosongkan untuk teks saja.
+    image: process.env.MENU_IMAGE ?? 'assets/menu.jpg',
     body: process.env.MENU_BODY || 'Pilih layanan yang kamu butuhkan:',
     buttonText: process.env.MENU_BUTTON_TEXT || 'Buka Menu',
     footer: process.env.MENU_FOOTER || '',

@@ -1,6 +1,9 @@
 import pino from 'pino';
 import qrcode from 'qrcode-terminal';
+import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline/promises';
+import { fileURLToPath } from 'node:url';
 import { Boom } from '@hapi/boom';
 import {
   DisconnectReason,
@@ -13,7 +16,6 @@ import {
 import config from '../config.js';
 import {
   extractInteraction,
-  fillTemplate,
   footerText,
   getSenderNumber,
   getText,
@@ -22,12 +24,27 @@ import {
   sendButtons,
   sendList
 } from './helpers.js';
+import { buildMenuText } from './plugins/menu.js';
 import { SekaliPayClient } from './sekalipay.js';
 import { loadPlugins } from './pluginLoader.js';
 import { cleanupSessions } from './state.js';
 import db, { flushDatabase } from './db.js';
 import { createNotifier } from './notifier.js';
 import { welcomeText } from './plugins/menu.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Baca gambar header menu dari folder project. Null jika tidak ada.
+function loadMenuImage() {
+  if (!config.menu.image) return null;
+  try {
+    const filePath = path.resolve(__dirname, '..', config.menu.image);
+    if (!fs.existsSync(filePath)) return null;
+    return fs.readFileSync(filePath);
+  } catch {
+    return null;
+  }
+}
 
 const logger = pino({ level: config.logging.level });
 const api = new SekaliPayClient();
@@ -355,36 +372,25 @@ function createContext(jid, message, senderIds) {
 
     async sendMenu() {
       const menu = config.menu;
-      const body = fillTemplate(menu.body, { name: config.bot.name });
-      const footer = footerText();
+      const owner = isOwner(senderIds);
       // Owner/admin mendapat tombol khusus untuk membuka panel admin.
-      const buttons = isOwner(senderIds)
-        ? [...menu.buttons.slice(0, 2), menu.ownerButton]
-        : menu.buttons;
+      const buttons = owner ? [...menu.buttons.slice(0, 2), menu.ownerButton] : menu.buttons;
+      const body = buildMenuText({
+        owner,
+        pushName: message.pushName || '',
+        senderNumber: getSenderNumber(pnId)
+      });
+      const image = loadMenuImage();
 
-      if (buttons.length <= 3) {
-        return sendButtons(
-          sock,
-          jid,
-          {
-            title: menu.title,
-            body,
-            footer,
-            buttons
-          },
-          message
-        );
-      }
-
-      return sendList(
+      return sendButtons(
         sock,
         jid,
         {
+          image,
           title: menu.title,
           body,
-          footer,
-          buttonText: menu.buttonText,
-          sections: menu.sections
+          footer: footerText(),
+          buttons
         },
         message
       );
