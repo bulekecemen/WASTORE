@@ -24,7 +24,7 @@ const { getSession } = await import('../src/state.js');
 const { createNotifier } = await import('../src/notifier.js');
 const dbModule = await import('../src/db.js');
 const db = dbModule.default;
-const { pollPendingPayments } = await import('../src/services/paymentService.js');
+const { pollPendingPayments, sendPaymentQr } = await import('../src/services/paymentService.js');
 
 // ---------- Mock SekaliPay server ----------
 const mock = {
@@ -38,6 +38,7 @@ const mock = {
   failNextOrderNoRecord: false,
   loseNextTopupResponse: false,
   insufficientNextTopup: false,
+  noQrLink: false,
   balance: 250000,
   orderRefsAttempted: []
 };
@@ -295,7 +296,7 @@ globalThis.fetch = async (input, options = {}) => {
         payment_code: body.code,
         status: 'pending',
         payment_link: 'https://pay.test/invoice/1',
-        qr_link: 'https://pay.test/qr/1.png',
+        qr_link: mock.noQrLink ? null : 'https://pay.test/qr/1.png',
         expired_at: new Date(Date.now() + 3600000).toISOString()
       }
     };
@@ -1120,6 +1121,24 @@ await test('customer_topup: invoice QRIS, poll paid, order dibuat otomatis', asy
   } finally {
     config.payment.auto.strategy = originalStrategy;
   }
+});
+
+await test('QR dari payment_link dibuat sebagai PNG murni JS saat qr_link null', async () => {
+  const u = makeCtx('3838383@s.whatsapp.net');
+  sent.length = 0;
+  await sendPaymentQr(u, {
+    payment_link: 'https://pay.test/invoice/1',
+    qr_link: null,
+    amount: 46000
+  });
+  const image = sent.find((entry) => entry.to === u.jid && entry.payload?.image)?.payload?.image;
+  assert.ok(Buffer.isBuffer(image), 'QR dikirim sebagai buffer gambar');
+  assert.deepEqual([...image.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'file PNG valid');
+  const width = image.readUInt32BE(16);
+  const height = image.readUInt32BE(20);
+  assert.equal(width, height, 'QR persegi');
+  assert.ok(width > 100 && width <= config.payment.qrImageWidth, 'ukuran QR masuk akal');
+  assert.ok(image.length > 500, 'isi PNG tidak kosong');
 });
 
 await test('reseller_balance kurang: tawarkan top up, polling paid, lanjutkan order', async () => {

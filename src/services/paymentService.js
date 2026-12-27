@@ -1,4 +1,3 @@
-import QRCode from 'qrcode';
 import config from '../../config.js';
 import db from '../db.js';
 import {
@@ -15,6 +14,7 @@ import { unwrapData, isNotFoundError } from '../sekalipay.js';
 import { toUserMessage } from '../errors.js';
 import { estimateTotal, formatTopup, formatTransaction, isOrderTerminal, isTopupTerminal } from '../order.js';
 import { estimateInvoiceAmount } from './catalogForm.js';
+import { renderQrPng } from './qrImage.js';
 import { orderFromSnapshot, orderSnapshot, submitOrder } from './orderService.js';
 import { getSession, updateSession, clearSession } from '../state.js';
 
@@ -122,12 +122,8 @@ export async function sendPaymentQr(ctx, data = {}) {
     if (qrLink) {
       await sendImageMsg(ctx, { url: qrLink }, ['Scan QR berikut untuk membayar.', amountText].filter(Boolean).join('\n'));
     } else if (link) {
-      const dataUrl = await QRCode.toDataURL(String(link), {
-        width: config.payment.qrImageWidth,
-        margin: 1
-      });
-      const base64 = dataUrl.split(',')[1] || '';
-      const buffer = Buffer.from(base64, 'base64');
+      // Renderer PNG murni JS (tanpa canvas/modul native) agar jalan di Termux.
+      const buffer = renderQrPng(String(link), { width: config.payment.qrImageWidth, margin: 4 });
       await sendImageMsg(
         ctx,
         buffer,

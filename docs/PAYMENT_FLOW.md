@@ -57,4 +57,4 @@ Lihat `.env.example`: `AUTO_PAYMENT_STRATEGY`, `CUSTOMER_TOPUP_*`,
 
 - `POST /v1/balance` adalah top up saldo reseller, bukan checkout produk. Untuk pembayaran pelanggan langsung tanpa top up, perlu payment gateway terpisah.
 - Nilai final `amount`/`price`/`fees` mengikuti respons `POST /v1/balance`; estimasi biaya hanya perkiraan.
-- `qr_link` dikirim sebagai gambar bila berupa URL gambar; bila null dan ada `payment_link`/`payment_url`, bot membuat QR dari link tersebut.
+- `qr_link` dikirim sebagai gambar bila berupa URL gambar; bila null dan ada `payment_link`/`payment_url`, bot membuat QR PNG dari link tersebut memakai `qrcode-generator` (JS murni, tanpa canvas/modul native) lewat `src/services/qrImage.js`.
