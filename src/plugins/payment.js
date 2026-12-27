@@ -1,15 +1,14 @@
 import config from '../../config.js';
 import { getSession, updateSession } from '../state.js';
-import { isOwner, sendLongText, footerText, formatRupiah } from '../helpers.js';
+import { isOwner, sendLongText, footerText } from '../helpers.js';
 import { toUserMessage } from '../errors.js';
-import { estimateTotal, formatTopup as formatTopupText } from '../order.js';
+import { formatTopup as formatTopupText } from '../order.js';
 import { getFormRequirements } from '../services/catalogForm.js';
 import {
   addInvoiceForOrder,
   checkPaymentByRef,
   configurePayment,
   ensurePoller,
-  offerResellerTopup,
   orderKey,
   retryUncertainOrder,
   selectChannelForOrder,
@@ -18,7 +17,6 @@ import {
   startCustomerTopup
 } from '../services/paymentService.js';
 import { startManualPayment } from '../services/manualOrderService.js';
-import { unwrapData } from '../sekalipay.js';
 import db from '../db.js';
 
 const lower = (value) => String(value ?? '').toLowerCase();
@@ -147,63 +145,37 @@ async function handleAuto(ctx) {
     return;
   }
 
-  const orderPrice = estimateTotal(row, order);
-  const strategy = config.payment.auto.strategy === 'customer_topup' ? 'customer_topup' : 'reseller_balance';
-
-  order.orderPrice = orderPrice;
-  order.paymentMode = 'auto';
-  order.autoStrategy = strategy;
-  delete order.paymentFlow;
-  order.step = 'confirm';
-  updateSession(
-    key,
-    { ...order, step: 'confirm', orderPrice, paymentMode: 'auto', autoStrategy: strategy },
-    sessionTtl()
-  );
-
-  if (strategy === 'customer_topup' && config.payment.auto.customerTopup.enabled) {
-    await startCustomerTopup(ctx, order);
+  if (!config.payment.auto.customerTopup.enabled) {
+    await ctx.sendText('Pembayaran otomatis butuh tagihan QRIS/e-wallet, tetapi fitur itu sedang dinonaktifkan. Pilih metode lain atau hubungi admin.');
     return;
   }
 
-  // Strategi reseller_balance: cek saldo lalu buat order, atau tawarkan top up.
-  order.autoStrategy = 'reseller_balance';
+  // Pembayaran otomatis selalu membuat tagihan dulu, menampilkan QR,
+  // dan menunggu lunas. Order TIDAK dibuat sebelum pembayaran diterima.
+  order.paymentMode = 'auto';
+  order.autoStrategy = 'customer_topup';
   order.topupCredit = 0;
   order.pendingNeed = null;
+  order.topupRefId = null;
+  delete order.paymentFlow;
+  order.orderPrice = order.orderPrice ?? null;
+  order.step = 'confirm';
   updateSession(
     key,
-    { ...order, autoStrategy: 'reseller_balance', topupCredit: 0, pendingNeed: null },
+    {
+      ...order,
+      step: 'confirm',
+      paymentMode: 'auto',
+      autoStrategy: 'customer_topup',
+      topupCredit: 0,
+      pendingNeed: null,
+      topupRefId: null,
+      submitting: false
+    },
     sessionTtl()
   );
 
-  if (config.payment.auto.checkBalanceBeforeOrder) {
-    let balance = null;
-    try {
-      const response = await ctx.api.balance();
-      const data = unwrapData(response);
-      const parsed = Number(data.balance ?? data.amount ?? response?.balance);
-      if (Number.isFinite(parsed)) balance = parsed;
-    } catch (error) {
-      ctx.logger?.warn?.(
-        { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
-        'Gagal cek saldo sebelum order'
-      );
-      if (['INVALID_API_KEY', 'MISSING_API_KEY', 'INVALID_IP', 'ACCOUNT_MUST_BE_RESELLER', 'THE_ACCOUNT_HAS_BEEN_SUSPENDED'].includes(String(error.code || ''))) {
-        await ctx.sendText(toUserMessage(error));
-        return;
-      }
-    }
-
-    if (balance !== null && balance < orderPrice) {
-      await ctx.sendText(
-        `Saldo reseller *${formatRupiah(balance)}* belum cukup untuk order *${formatRupiah(orderPrice)}*. Pilih channel top up untuk melanjutkan order yang sama.`
-      );
-      await offerResellerTopup(ctx, order, { balance });
-      return;
-    }
-  }
-
-  await ctx.plugins.store?.processAutoOrder?.(ctx, order);
+  await startCustomerTopup(ctx, order);
 }
 
 async function handleManual(ctx) {

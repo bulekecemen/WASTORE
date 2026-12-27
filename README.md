@@ -15,8 +15,7 @@ Bot toko digital WhatsApp berbasis **Baileys 7.x** dengan menu tombol/list nativ
 
 **Pembayaran otomatis & manual**
 - Setelah data order lengkap, user memilih **⚡ Otomatis** atau **🧑‍💼 Manual**.
-- Otomatis `reseller_balance`: bot cek saldo, lalu `POST /v1/trx` dan saldo dipotong langsung. Jika saldo kurang, bot menawarkan top up QRIS/e-wallet dan melanjutkan order yang sama setelah dibayar.
-- Otomatis `customer_topup`: bot membuat invoice `POST /v1/balance` (nominal + estimasi biaya channel), menampilkan QR/link, polling status dengan `ref_id` yang sama, lalu membuat order otomatis setelah lunas. Jika `price` masuk kurang dari harga order, order tidak dibuat; status `paid_but_insufficient` dan user ditawari tagihan tambahan atau eskalasi ke owner.
+- Otomatis: bot selalu membuat invoice `POST /v1/balance` (nominal + estimasi biaya channel), menampilkan gambar QR/link, lalu polling status dengan `ref_id` yang sama. Order **tidak dibuat sebelum pembayaran lunas**. Setelah lunas dan `price` cukup, order dibuat otomatis. Jika `price` masuk kurang dari harga order, order tidak dibuat; status `paid_but_insufficient` dan user ditawari tagihan tambahan atau eskalasi ke owner.
 - Manual: bot mengirim instruksi pembayaran, user mengirim bukti transfer, owner menerima notifikasi dengan tombol **✅ Approve** / **❌ Reject**. Approve memproses order dan memotong saldo jika `MANUAL_DEDUCT_AFTER_APPROVAL=true`; Reject tidak memotong saldo dan melepas lock.
 - Order `postpaid` (PLN/BPJS/tagihan) memakai `POST /v1/trx/inquiry` lalu order dikirim dengan `inquiry_token`.
 
@@ -156,8 +155,8 @@ ID tombol tidak bergantung pada teks tampilan dan stabil untuk routing.
 2. Opsional: tekan **Check ID** → kirim User ID → kirim Zone/Server ID (jika perlu) → nama akun dan region ditampilkan lalu disimpan.
 3. Tekan **Beli** → bot meminta field satu per satu sesuai `required_fields`, `provider_meta`, dan `validation` (target, zone, nominal open denom, opsi/komentar SMM, atau field lain dari katalog). Untuk postpaid, bot memanggil inquiry dulu dan menampilkan detail tagihan.
 4. Bot menampilkan ringkasan + `purchase_check` dengan tombol **⚡ Otomatis**, **🧑‍💼 Manual**, **❌ Batal**. Qty bisa diubah dengan mengetik `jumlah <n>`.
-5. **Otomatis** (`AUTO_PAYMENT_STRATEGY=reseller_balance`): bot cek saldo. Cukup → stok lock (jika stok terbatas), `ref_id` idempoten, `POST /v1/trx`. Kurang → pilih channel top up, bayar, lalu order dilanjutkan otomatis.
-6. **Otomatis** (`AUTO_PAYMENT_STRATEGY=customer_topup`): pilih channel QRIS/e-wallet → invoice `POST /v1/balance` (nominal + estimasi biaya) → QR/link ditampilkan → polling `GET /v1/trx/{ref_id}` → setelah lunas dan `price` cukup, order dibuat dengan `ref_id` order baru.
+5. **Otomatis**: pilih channel QRIS/e-wallet → invoice `POST /v1/balance` (nominal + estimasi biaya) → gambar QR/link ditampilkan → polling `GET /v1/trx/{ref_id}`. Saldo tidak dipotong dan `POST /v1/trx` tidak dipanggil sebelum pembayaran lunas.
+6. Setelah pembayaran lunas dan `price` cukup: stok lock (jika stok terbatas), `ref_id` idempoten, lalu `POST /v1/trx` dibuat otomatis dengan `ref_id` order baru.
 7. **Manual**: bot kirim instruksi + batas waktu → user kirim screenshot bukti → owner menerima ringkasan + bukti + tombol Approve/Reject. Approve memproses order (jika `MANUAL_DEDUCT_AFTER_APPROVAL=true`) dan mengirim hasil ke user; Reject memberi tahu user tanpa memotong saldo.
 8. Hasil ditampilkan sesuai `order_process`. Untuk order pending/manual, notifier mengirim update otomatis saat selesai.
 9. Jika user membatalkan atau mengetik menu di tengah flow, stok lock dilepas, tagihan pending dihentikan, dan session dihapus. Tagihan yang kedaluwarsa tidak membuat order.
@@ -271,7 +270,7 @@ Semua pengaturan ada di `config.js` dan bisa dioverride lewat `.env` (lihat `.en
 - `balance.ownerOnly`
 - `sekalipay.*` (baseUrl, apiKey, timeoutMs, orderPayloadStyle, cache, pageSize)
 - `menu.*`, `store.*` (lock, qty, purchase check, input manual/zone/open denom)
-- `payment.*` (mode auto/manual, strategi `reseller_balance`/`customer_topup`, channel top up, buffer biaya, polling, instruksi manual, `MANUAL_DEDUCT_AFTER_APPROVAL`)
+- `payment.*` (mode auto/manual, channel top up pelanggan, buffer biaya, polling, instruksi manual, `MANUAL_DEDUCT_AFTER_APPROVAL`)
 - `notifications.*`, `rateLimit.*`, `database.file`, `logging.level`
 
 Jangan menulis API key langsung di `config.js` jika repository dibagikan. Gunakan `.env`.
@@ -296,10 +295,10 @@ Payload order memakai `carts[]` (default). Jika akun memakai payload lama, set `
 
 ```bash
 npm run check   # cek sintaks semua file JS
-npm run smoke   # 46 test alur dengan server SekaliPay tiruan (tanpa WhatsApp/jaringan)
+npm run smoke   # 47 test alur dengan server SekaliPay tiruan (tanpa WhatsApp/jaringan)
 ```
 
-Smoke test mencakup: normalisasi katalog, batas tombol/list, menu → kategori → produk, pencarian, favorit, detail produk, order auto, validasi ID + prefill, open denom (lock + JSON note + price refresh), SMM JSON note, form dinamis (field opsional/wajib), retry validasi, ubah qty, recovery timeout dengan `ref_id` sama, cancel melepas lock, order manual + notifier, channel top up on/off, validasi nominal, top up recovery, riwayat dan hak akses, saldo owner-only, broadcast opt-out, perintah admin, `customer_topup` + polling + lanjut order, saldo reseller kurang + top up + lanjut order, `paid_but_insufficient` + tagihan tambahan, tagihan kedaluwarsa, `!checkpayment`, pembayaran manual approve/reject/`deductAfterApproval=false`, postpaid inquiry + `inquiry_token`, dan `!menu` di tengah flow.
+Smoke test mencakup: normalisasi katalog, batas tombol/list, menu → kategori → produk, pencarian, favorit, detail produk, order auto, validasi ID + prefill, open denom (lock + JSON note + price refresh), SMM JSON note, form dinamis (field opsional/wajib), retry validasi, ubah qty, recovery timeout dengan `ref_id` sama, cancel melepas lock, order manual + notifier, channel top up on/off, validasi nominal, top up recovery, riwayat dan hak akses, saldo owner-only, broadcast opt-out, perintah admin, pembayaran otomatis QRIS + polling + order setelah lunas (tanpa order sebelum bayar), `paid_but_insufficient` + tagihan tambahan, tagihan kedaluwarsa, `!checkpayment`, pembayaran manual approve/reject/`deductAfterApproval=false`, postpaid inquiry + `inquiry_token`, dan `!menu` di tengah flow.
 
 ## Keamanan dan Batasan Produksi
 

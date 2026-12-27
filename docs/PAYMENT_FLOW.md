@@ -7,11 +7,10 @@ pembayaran SekaliPay (reseller).
 
 | Mode | Strategi | Ringkasan |
 |---|---|---|
-| Otomatis | `reseller_balance` | Cek saldo → `POST /v1/trx` → saldo dipotong. Jika kurang, tawarkan top up lalu lanjutkan order yang sama. |
-| Otomatis | `customer_topup` | Pilih channel QRIS/e-wallet → `POST /v1/balance` → tampilkan QR/link → polling `GET /v1/trx/{ref_id}` → setelah lunas dan `price` cukup, `POST /v1/trx` dibuat otomatis. |
+| Otomatis | `customer_topup` (selalu) | Pilih channel QRIS/e-wallet → `POST /v1/balance` → tampilkan gambar QR/link → polling `GET /v1/trx/{ref_id}` → setelah lunas dan `price` cukup, `POST /v1/trx` dibuat otomatis. Order tidak pernah dibuat sebelum pembayaran diterima. |
 | Manual | - | Instruksi pembayaran → user kirim bukti → owner Approve/Reject. Approve memproses order jika `MANUAL_DEDUCT_AFTER_APPROVAL=true`. |
 
-Atur strategi dengan `AUTO_PAYMENT_STRATEGY=reseller_balance` atau `customer_topup`.
+Pembayaran otomatis selalu menunggu pembayaran QRIS/e-wallet lebih dulu. Tidak ada lagi order langsung yang memotong saldo reseller sebelum user membayar.
 
 ## Form dinamis
 
@@ -49,7 +48,7 @@ Order manual dan tagihan pending disimpan di `data/db.json`
 
 ## Konfigurasi (.env)
 
-Lihat `.env.example`: `AUTO_PAYMENT_STRATEGY`, `CUSTOMER_TOPUP_*`,
+Lihat `.env.example`: `CUSTOMER_TOPUP_*`,
 `MANUAL_DEDUCT_AFTER_APPROVAL`, `MANUAL_PAYMENT_INSTRUCTIONS`,
 `PAYMENT_POLL_INTERVAL_MS`, `PAYMENT_POLL_TIMEOUT_MS`, dan lainnya.
 

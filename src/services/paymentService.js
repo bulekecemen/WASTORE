@@ -20,9 +20,9 @@ import { getSession, updateSession, clearSession } from '../state.js';
 
 /**
  * Layanan pembayaran otomatis:
- * - reseller_balance: cek saldo, buat order langsung, atau tawarkan top up bila kurang.
- * - customer_topup: buat invoice QRIS/e-wallet untuk top up saldo, poll status,
- *   lalu lanjutkan order yang tertunda setelah dibayar.
+ * - customer_topup: buat invoice QRIS/e-wallet, tampilkan QR, poll status,
+ *   lalu buat order setelah pembayaran lunas. Order tidak pernah dibuat sebelum bayar.
+ * - reseller_topup / addinvoice: tagihan tambahan untuk order yang sudah menunggu.
  */
 
 const runtime = { api: null, logger: null, getSock: null, lastSock: null };

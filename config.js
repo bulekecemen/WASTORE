@@ -173,9 +173,9 @@ const config = {
     allowManual: process.env.ALLOW_MANUAL_PAYMENT !== 'false',
 
     auto: {
-      // reseller_balance = potong saldo reseller yang sudah ada.
-      // customer_topup = user bayar invoice QRIS/e-wallet, lalu saldo dipakai untuk order.
-      strategy: process.env.AUTO_PAYMENT_STRATEGY || 'reseller_balance',
+      // Otomatis selalu memakai customer_topup: user bayar invoice QRIS/e-wallet dulu,
+      // order baru dibuat setelah pembayaran lunas. Tidak ada potong saldo sebelum bayar.
+      strategy: 'customer_topup',
       requireOwnerApproval: process.env.AUTO_REQUIRE_OWNER_APPROVAL === 'true',
       checkBalanceBeforeOrder: process.env.CHECK_BALANCE_BEFORE_ORDER !== 'false',
       resumeOrderAfterTopup: process.env.RESUME_ORDER_AFTER_TOPUP !== 'false',

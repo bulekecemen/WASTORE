@@ -414,6 +414,16 @@ const lastRows = () => {
   return buttons.map((button) => ({ id: button.id, title: button.text, description: '' }));
 };
 
+// Alur otomatis: buat tagihan QRIS, tandai lunas, lalu polling sampai order dibuat.
+async function payAutoWithQris(ctx) {
+  await press(ctx, 'pay:auto');
+  await press(ctx, 'payment:channel:QRIS_CUSTOM');
+  const topupEntry = [...mock.topups.values()].pop();
+  topupEntry.data.status = 'paid';
+  await pollPendingPayments({ force: true, api, sock });
+  return topupEntry;
+}
+
 let passed = 0;
 const failures = [];
 async function test(name, fn) {
@@ -589,7 +599,7 @@ await test('auto order (unlimited stock): no lock, completes, saved to history',
   const start = mock.requests.length;
   await press(userA, 'buy:1001');
   assert.deepEqual(lastButtonIds(), ['pay:auto', 'pay:manual', 'order:cancel']);
-  await press(userA, 'pay:auto');
+  await payAutoWithQris(userA);
   assert.ok(sent.some((entry) => String(entry.payload?.text || '').includes('user@mail.com|secret')));
   assert.ok(sent.some((entry) => String(entry.payload?.text || '').includes('Jangan ganti password.')));
 
@@ -653,7 +663,7 @@ await test('open denom order: validates nominal, refreshes price, locks stock, s
   assert.ok(!summaryText.includes('Malaysia (MY)) (Malaysia'));
 
   sent.length = 0;
-  await press(userA, 'pay:auto');
+  await payAutoWithQris(userA);
 
   const requests = mock.requests.slice(start);
   const detail = requests.find((request) => request.method === 'GET' && request.path === '/v1/item/3342');
@@ -684,7 +694,7 @@ await test('SMM order sends JSON note with target, opt_smm, comment_smm', async 
   assert.match(lastBody(), /Link Target|target SMM/i);
   await sendText(smmUser, 'https://instagram.com/p/abc');
   assert.equal(last().payload.interactive.nativeFlow.buttons[0].id, 'pay:auto');
-  await press(smmUser, 'pay:auto');
+  await payAutoWithQris(smmUser);
 
   const create = mock.requests.slice(start).find((request) => request.method === 'POST' && request.path === '/v1/trx');
   const note = JSON.parse(create.body.carts[0].note);
@@ -739,7 +749,7 @@ await test('lost response recovers via GET /v1/trx/{ref} without duplicate order
 
   sent.length = 0;
   await press(tUser, 'buy:1001');
-  await press(tUser, 'store:confirm');
+  await payAutoWithQris(tUser);
 
   const creates = mock.requests.slice(start).filter((request) => request.method === 'POST' && request.path === '/v1/trx');
   assert.equal(creates.length, 1);
@@ -757,11 +767,11 @@ await test('timeout without record keeps ref and succeeds on retry with the same
 
   sent.length = 0;
   await press(tUser, 'buy:1001');
-  await press(tUser, 'store:confirm');
-  assert.match(lastBody(), /mungkin sudah dibuat/i);
+  await payAutoWithQris(tUser);
+  assert.match(lastBody(), /belum pasti/i);
   assert.equal(getSession(`order:${tUser.jid}`).refId != null, true);
 
-  await press(tUser, 'store:confirm');
+  await press(tUser, 'payment:resume');
   const creates = mock.requests.slice(start).filter((request) => request.method === 'POST' && request.path === '/v1/trx');
   assert.equal(creates.length, 2);
   assert.equal(creates[0].body.ref_id, creates[1].body.ref_id);
@@ -779,7 +789,7 @@ await test('cancel after uncertain order releases stock lock', async () => {
   await press(cUser, 'buy:3342');
   await sendText(cUser, '50000');
   mock.failNextOrderNoRecord = true;
-  await press(cUser, 'store:confirm');
+  await payAutoWithQris(cUser);
 
   const order = getSession(`order:${cUser.jid}`);
   assert.ok(order.lockToken, 'lock tersimpan di state');
@@ -799,7 +809,7 @@ await test('manual order is pending and notifier sends update with license', asy
   await press(mUser, 'buy:900');
   assert.equal(last().payload.interactive.nativeFlow.buttons[0].id, 'pay:auto');
   const start = mock.requests.length;
-  await press(mUser, 'pay:auto');
+  await payAutoWithQris(mUser);
 
   const create = mock.requests.slice(start).find((request) => request.method === 'POST' && request.path === '/v1/trx');
   const refId = create.body.ref_id;
@@ -858,9 +868,10 @@ await test('topup validates amount range, creates payment, handles lost response
 
   mock.loseNextTopupResponse = true;
   sent.length = 0;
+  const topupCountBefore = mock.topups.size;
   await sendText(tUser, '50.000');
-  assert.equal(mock.topups.size, 1);
-  const refId = [...mock.topups.keys()][0];
+  assert.equal(mock.topups.size, topupCountBefore + 1);
+  const refId = [...mock.topups.keys()].pop();
   // Respons hilang → recovery menampilkan tagihan yang sama.
   assert.match(allTextSince(0), /pay\.test\/invoice\/1/);
   assert.equal(db.getTopup(refId).status, 'pending');
@@ -1080,7 +1091,7 @@ await test('dynamic form: field SMM tambahan, field opsional bisa skip, field wa
   await sendText(u, 'keren');
   assert.deepEqual(lastButtonIds(), ['pay:auto', 'pay:manual', 'order:cancel']);
   const start = mock.requests.length;
-  await press(u, 'pay:auto');
+  await payAutoWithQris(u);
   const create = mock.requests.slice(start).find((r) => r.method === 'POST' && r.path === '/v1/trx');
   const note = JSON.parse(create.body.carts[0].note);
   assert.equal(note.target, 'https://instagram.com/p/xyz');
@@ -1094,11 +1105,17 @@ await test('customer_topup: invoice QRIS, poll paid, order dibuat otomatis', asy
   try {
     const u = makeCtx('3131313@s.whatsapp.net');
     sent.length = 0;
+    const trxBefore = mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').length;
     await press(u, 'buy:1001');
     await press(u, 'pay:auto');
     assert.ok(lastRows().some((row) => row.id === 'payment:channel:QRIS_CUSTOM'));
     sent.length = 0;
     await press(u, 'payment:channel:QRIS_CUSTOM');
+    assert.equal(
+      mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').length,
+      trxBefore,
+      'order tidak dibuat sebelum pembayaran lunas'
+    );
     const topupEntry = [...mock.topups.values()].pop();
     const refTopup = topupEntry.data.ref_id;
     assert.match(refTopup, /^TP-/);
@@ -1109,6 +1126,11 @@ await test('customer_topup: invoice QRIS, poll paid, order dibuat otomatis', asy
     topupEntry.data.status = 'paid';
     sent.length = 0;
     await pollPendingPayments({ force: true, api, sock });
+    assert.equal(
+      mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').length,
+      trxBefore + 1,
+      'order dibuat setelah pembayaran lunas'
+    );
 
     const create = mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').pop();
     assert.equal(create.body.carts[0].item_id, 1001);
@@ -1141,7 +1163,7 @@ await test('QR dari payment_link dibuat sebagai PNG murni JS saat qr_link null',
   assert.ok(image.length > 500, 'isi PNG tidak kosong');
 });
 
-await test('reseller_balance kurang: tawarkan top up, polling paid, lanjutkan order', async () => {
+await test('pembayaran otomatis tetap buat QR walau saldo cukup, lalu lanjutkan order', async () => {
   mock.balance = 1000;
   try {
     const u = makeCtx('3232323@s.whatsapp.net');
@@ -1383,7 +1405,7 @@ await test('postpaid: inquiry lalu order memakai inquiry_token', async () => {
   assert.match(lastBody(), /135\.000/);
 
   const start = mock.requests.length;
-  await press(u, 'pay:auto');
+  await payAutoWithQris(u);
   const create = mock.requests.slice(start).find((r) => r.method === 'POST' && r.path === '/v1/trx');
   assert.equal(create.body.carts[0].item_id, 1500);
   assert.equal(create.body.carts[0].inquiry_token, 'INQ-TOKEN-1');
