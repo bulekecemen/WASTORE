@@ -115,7 +115,7 @@ export function buildMenuSections({ owner = false } = {}) {
   const sections = (config.menu.sections || []).map((section) => ({
     title: truncate(section.title || 'Menu', 24),
     rows: (section.rows || [])
-      .filter((row) => row && row.id && row.title)
+      .filter((row) => row && row.id && row.title && (!row.ownerOnly || owner))
       .map((row) => ({
         id: row.id,
         title: truncate(row.title, 24),
@@ -206,8 +206,9 @@ export function buildMenuText({ owner = false, pushName = '', senderNumber = '' 
     `┃ └ ◦ ⭐ Favorit — ketik ${prefix}favorit`,
     `┃ └ ◦ 💳 Top Up — ketik ${prefix}topup`,
     `┃ └ ◦ 📜 Riwayat — ketik ${prefix}riwayat`,
-    `┃ └ ◦ 💰 Cek Saldo — ketik ${prefix}saldo`,
-    ...(owner ? [`┃ └ ◦ 🛠️ Panel Admin — ketik ${prefix}admin`] : []),
+    ...(owner
+      ? [`┃ └ ◦ 💰 Cek Saldo — ketik ${prefix}saldo`, `┃ └ ◦ 🛠️ Panel Admin — ketik ${prefix}admin`]
+      : []),
     '┃',
     `*╰─〔 ${prefix}menu • ${config.bot.name} 〕*`
   ];

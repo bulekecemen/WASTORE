@@ -1198,6 +1198,10 @@ await test('balance is owner-only by default', async () => {
   assert.match(lastBody(), /hanya dapat dilihat oleh admin/i);
 
   sent.length = 0;
+  await press(other, 'menu:balance');
+  assert.match(lastBody(), /hanya dapat dilihat oleh admin/i);
+
+  sent.length = 0;
   await sendText(owner, '!saldo');
   assert.match(allTextSince(0), /250\.000/);
 
@@ -1769,11 +1773,13 @@ await test('menu sections use premium layout and owner admin row', () => {
   const normalRows = normal.flatMap((section) => section.rows);
   assert.deepEqual(
     normalRows.map((row) => row.id),
-    ['menu:catalog', 'menu:favorites', 'menu:history', 'menu:topup', 'menu:balance', 'menu:help']
+    ['menu:catalog', 'menu:favorites', 'menu:history', 'menu:topup', 'menu:help']
   );
+  assert.ok(!normalRows.some((row) => row.id === 'menu:balance'), 'Cek Saldo hanya untuk owner');
   assert.ok(normalRows.every((row) => row.title.length <= 24 && row.description.length <= 72));
   const owner = buildMenuSections({ owner: true });
   const ownerRows = owner.flatMap((section) => section.rows);
+  assert.ok(ownerRows.some((row) => row.id === 'menu:balance'));
   assert.ok(ownerRows.some((row) => row.id === 'admin:open'));
   assert.ok(ownerRows.length <= 10);
   assert.match(maskOwnerNumber('6281234567890'), /^6281••••890$/);

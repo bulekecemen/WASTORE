@@ -156,7 +156,6 @@ const config = {
     // Tombol quick reply maksimal 3 agar kompatibel dengan WhatsApp Cloud API.
     buttons: [
       { id: 'menu:catalog', text: '🛒 Katalog' },
-      { id: 'menu:balance', text: '💰 Saldo' },
       { id: 'menu:help', text: '❓ Bantuan' }
     ],
     // Tombol pengganti "Bantuan" di menu utama untuk nomor owner/admin.
@@ -175,7 +174,7 @@ const config = {
         title: 'Pembayaran',
         rows: [
           { id: 'menu:topup', title: 'Top Up', description: 'Isi saldo lewat QRIS/VA/e-wallet' },
-          { id: 'menu:balance', title: 'Cek Saldo', description: 'Saldo reseller SekaliPay' }
+          { id: 'menu:balance', title: 'Cek Saldo', description: 'Saldo reseller SekaliPay', ownerOnly: true }
         ]
       },
       {
