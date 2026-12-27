@@ -125,7 +125,7 @@ const config = {
       {
         title: 'Belanja',
         rows: [
-          { id: 'menu:catalog', title: 'Katalog Produk', description: 'Pilih game dan lihat produk' },
+          { id: 'menu:catalog', title: 'Katalog Produk', description: 'Pilih produk atau kategori' },
           { id: 'menu:favorites', title: 'Favorit Saya', description: 'Produk yang kamu simpan' },
           { id: 'menu:topup', title: 'Top Up Saldo', description: 'Isi saldo lewat QRIS/VA' },
           { id: 'menu:history', title: 'Riwayat Order', description: 'Pesanan dan status terakhir' }

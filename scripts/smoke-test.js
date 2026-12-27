@@ -569,15 +569,23 @@ console.log('\n▶ Store flow');
 
 const userA = makeCtx('1111111@s.whatsapp.net');
 
-await test('menu button opens game list with stable IDs', async () => {
+await test('menu button opens catalog chooser: Produk or Kategori', async () => {
   sent.length = 0;
   assert.equal(await press(userA, 'menu:catalog'), 'menu');
+  const rows = lastRows();
+  const ids = rows.map((row) => row.id);
+  assert.deepEqual(ids, ['catalog:games:0', 'catalog:categories:0']);
+});
+
+await test('Produk option opens game list with stable IDs', async () => {
+  sent.length = 0;
+  assert.equal(await press(userA, 'catalog:games:0'), 'store');
   const rows = lastRows();
   const ids = rows.map((row) => row.id);
   assert.ok(ids.includes('catalog:game:Mobile%20Legends:0'));
   assert.ok(ids.includes('catalog:game:Free%20Fire:0'));
   assert.ok(ids.includes('catalog:game:Gemini%20Advanced:0'));
-  assert.ok(ids.includes('catalog:categories:0'));
+  assert.ok(ids.includes('catalog:root:0'));
   assert.ok(!ids.includes('catalog:cat:Aplikasi%20Premium:0'));
 });
 
@@ -588,7 +596,7 @@ await test('category option lists categories, then products', async () => {
   const categoryIds = categoryRows.map((row) => row.id);
   assert.ok(categoryIds.includes('catalog:cat:Aplikasi%20Premium:0'));
   assert.ok(categoryIds.includes('catalog:cat:Game:0'));
-  assert.ok(categoryIds.includes('catalog:cats:0'));
+  assert.ok(categoryIds.includes('catalog:root:0'));
 
   sent.length = 0;
   assert.equal(await press(userA, 'catalog:cat:Game:0'), 'store');

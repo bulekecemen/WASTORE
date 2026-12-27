@@ -63,7 +63,7 @@ const isInputStep = (step) =>
 
 export default {
   name: 'store',
-  description: 'Katalog per kategori, pencarian, favorit, form order dinamis, stock lock, dan hasil transaksi.',
+  description: 'Katalog produk/kategori, pencarian, favorit, form order dinamis, stock lock, dan hasil transaksi.',
 
   async onMessage(ctx, { text, message }) {
     const trimmed = text.trim();
@@ -206,6 +206,16 @@ export default {
       return true;
     }
 
+    if (id.startsWith('catalog:root:') || id.startsWith('catalog:catalog:')) {
+      await showCategories(ctx);
+      return true;
+    }
+
+    if (id.startsWith('catalog:games:')) {
+      await showGameList(ctx, Number(id.split(':')[2]) || 0);
+      return true;
+    }
+
     if (id.startsWith('catalog:categories:')) {
       await showCategoryList(ctx, Number(id.split(':')[2]) || 0);
       return true;
@@ -221,7 +231,7 @@ export default {
     }
 
     if (id.startsWith('catalog:cats:')) {
-      await showCategories(ctx, Number(id.split(':')[2]) || 0);
+      await showGameList(ctx, Number(id.split(':')[2]) || 0);
       return true;
     }
 
@@ -313,7 +323,27 @@ function productRow(row, label) {
   };
 }
 
-async function showCategories(ctx, page = 0) {
+// Layar awal katalog: pilih Produk (daftar game) atau Kategori.
+async function showCategories(ctx) {
+  await ctx.sendList({
+    title: '🛒 Katalog',
+    body: 'Pilih *Produk* untuk melihat daftar game/produk, atau *Kategori* untuk melihat produk per kategori.',
+    footer: footerText(),
+    buttonText: 'Pilih',
+    sections: [
+      {
+        title: 'Menu Katalog',
+        rows: [
+          { id: 'catalog:games:0', title: '🎮 Produk', description: 'Pilih game: Mobile Legends, Free Fire, PUBG, dll' },
+          { id: 'catalog:categories:0', title: '📂 Kategori', description: 'Lihat produk per kategori' }
+        ]
+      }
+    ]
+  });
+}
+
+// Daftar game/produk; dipanggil setelah user memilih Produk.
+async function showGameList(ctx, page = 0) {
   try {
     const items = await ctx.api.items();
     if (!items.length) {
@@ -322,31 +352,23 @@ async function showCategories(ctx, page = 0) {
     }
 
     const games = groupCatalog(items);
-    // Sisakan 1 baris untuk pilihan Kategori dan maks. 2 baris navigasi halaman.
+    // Sisakan 1 baris untuk tombol Kembali dan maks. 2 baris navigasi halaman.
     const perPage = 7;
     const totalPages = Math.max(1, Math.ceil(games.length / perPage));
     const safePage = Math.min(Math.max(page, 0), totalPages - 1);
     const slice = games.slice(safePage * perPage, safePage * perPage + perPage);
 
-    const rows = [
-      {
-        id: 'catalog:categories:0',
-        title: '📂 Kategori',
-        description: 'Lihat semua produk per kategori'
-      }
-    ];
-
-    for (const game of slice) {
+    const rows = slice.map((game) => {
       const regionCount = game.regions.size;
       const description = regionCount > 1
         ? `${game.items.length} produk • ${regionCount} region`
         : `${game.items.length} produk`;
-      rows.push({
+      return {
         id: `catalog:game:${encodeURIComponent(game.name)}:0`,
         title: truncate(game.name, 24),
         description: truncate(description, 72)
-      });
-    }
+      };
+    });
 
     if (safePage > 0) {
       rows.push({ id: `catalog:cats:${safePage - 1}`, title: '⬅️ Sebelumnya', description: 'Halaman sebelumnya' });
@@ -354,9 +376,10 @@ async function showCategories(ctx, page = 0) {
     if (safePage < totalPages - 1) {
       rows.push({ id: `catalog:cats:${safePage + 1}`, title: '➡️ Berikutnya', description: `Halaman ${safePage + 2} dari ${totalPages}` });
     }
+    rows.push({ id: 'catalog:root:0', title: '⬅️ Kembali', description: 'Pilih Produk / Kategori' });
 
     await ctx.sendList({
-      title: '🛒 Katalog Produk',
+      title: '🎮 Pilih Game / Produk',
       body: `Pilih game / produk. Total ${items.length} produk dalam ${games.length} pilihan.`,
       footer: footerText(),
       buttonText: 'Pilih Game',
@@ -414,7 +437,7 @@ async function showCategoryList(ctx, page = 0) {
         description: `Halaman ${safePage} dari ${totalPages}`
       });
     }
-    rows.push({ id: 'catalog:cats:0', title: '⬅️ Kembali', description: 'Pilih game / produk' });
+    rows.push({ id: 'catalog:root:0', title: '⬅️ Kembali', description: 'Pilih Produk / Kategori' });
 
     await ctx.sendList({
       title: '📂 Pilih Kategori',
