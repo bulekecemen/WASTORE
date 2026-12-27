@@ -1,4 +1,5 @@
 import config from '../../config.js';
+import { getViewOnce } from '../services/viewOnceStore.js';
 
 /**
  * RVO (Read View Once): buka media view once dengan cara reply pesan view once
@@ -74,11 +75,12 @@ function isRvoCommand(text) {
 }
 
 async function downloadQuotedMedia(ctx, message, quotedInfo) {
-  if (typeof ctx.downloadMediaMessage === 'function') {
-    return ctx.downloadMediaMessage({ message, quoted: quotedInfo });
-  }
-  const baileys = await import('baileys');
-  const target = {
+  // Quoted view once sering tidak punya url/directPath. Utamakan pesan asli yang
+  // tersimpan di cache (saat pesan view once masuk), lalu coba quoted message.
+  const cached = quotedInfo.stanzaId ? getViewOnce(quotedInfo.stanzaId) : null;
+  const candidates = [];
+  if (cached) candidates.push(cached);
+  candidates.push({
     key: {
       ...(message?.key || {}),
       ...(quotedInfo.stanzaId ? { id: quotedInfo.stanzaId } : {})
@@ -86,13 +88,35 @@ async function downloadQuotedMedia(ctx, message, quotedInfo) {
     // Kirim hanya konten media yang sudah di-unwrap agar kompatibel dengan
     // pesan view once yang dibungkus viewOnceMessage/viewOnceMessageV2.
     message: { [quotedInfo.type]: quotedInfo.media }
-  };
-  return baileys.downloadMediaMessage(
-    target,
-    'buffer',
-    {},
-    { logger: ctx.logger, reuploadRequest: ctx.sock?.updateMediaMessage }
-  );
+  });
+
+  if (typeof ctx.downloadMediaMessage === 'function') {
+    let lastError = null;
+    for (const target of candidates) {
+      try {
+        return await ctx.downloadMediaMessage({ message: target, quoted: quotedInfo });
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError || new Error('Media view once tidak ditemukan');
+  }
+
+  const baileys = await import('baileys');
+  let lastError = null;
+  for (const target of candidates) {
+    try {
+      return await baileys.downloadMediaMessage(
+        target,
+        'buffer',
+        {},
+        { logger: ctx.logger, reuploadRequest: ctx.sock?.updateMediaMessage }
+      );
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error('Media view once tidak ditemukan');
 }
 
 function buildMediaPayload(quotedInfo, buffer) {

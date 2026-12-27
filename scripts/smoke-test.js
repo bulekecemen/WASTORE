@@ -35,6 +35,7 @@ const {
 const { SekaliPayBalanceGateway, handleWebhook } = await import('../src/services/paymentGateway.js');
 const { buildMenuSections, maskOwnerNumber } = await import('../src/plugins/menu.js');
 const { getQuotedMedia } = await import('../src/plugins/rvo.js');
+const { rememberViewOnce, getViewOnce, clearViewOnceCache } = await import('../src/services/viewOnceStore.js');
 
 // ---------- Mock SekaliPay server ----------
 const mock = {
@@ -1901,6 +1902,67 @@ await test('cancel pending invoice keeps record and reconciles if paid later', a
     .find((request) => request.method === 'POST' && request.path === '/v1/trx');
   assert.ok(orderReq, 'order harus dibuat setelah invoice cancel_requested ternyata lunas');
   assert.equal(db.getPendingPurchase(refId), null);
+});
+
+await test('view once store caches incoming view once messages only', () => {
+  clearViewOnceCache();
+  assert.equal(
+    rememberViewOnce({
+      key: { id: 'VO-1' },
+      message: { imageMessage: { viewOnce: true, url: 'https://mmg.whatsapp.net/x', caption: 'a' } }
+    }),
+    true
+  );
+  assert.equal(getViewOnce('VO-1')?.message?.imageMessage?.url, 'https://mmg.whatsapp.net/x');
+  assert.equal(
+    rememberViewOnce({
+      key: { id: 'VO-2' },
+      message: { viewOnceMessageV2: { message: { videoMessage: { viewOnce: true } } } }
+    }),
+    true
+  );
+  assert.equal(getViewOnce('VO-2')?.message?.viewOnceMessageV2 ? true : false, true);
+  assert.equal(rememberViewOnce({ key: { id: 'VO-3' }, message: { imageMessage: { caption: 'biasa' } } }), false);
+  assert.equal(getViewOnce('VO-3'), null);
+  clearViewOnceCache();
+});
+
+await test('rvo prefers cached original view once when quoted message has no url', async () => {
+  clearViewOnceCache();
+  rememberViewOnce({
+    key: { id: 'VO-ORIG', remoteJid: '14262626@s.whatsapp.net' },
+    message: {
+      viewOnceMessageV2: {
+        message: { imageMessage: { viewOnce: true, url: 'https://mmg.whatsapp.net/orig', caption: 'dari cache' } }
+      }
+    }
+  });
+  const u = makeCtx('14262626@s.whatsapp.net');
+  const calls = [];
+  const buffer = Buffer.from('cached-media');
+  u.message = {
+    key: { remoteJid: u.jid, id: 'RVO-CMD-CACHE' },
+    message: {
+      extendedTextMessage: {
+        text: '!rvo',
+        contextInfo: {
+          stanzaId: 'VO-ORIG',
+          quotedMessage: { imageMessage: { viewOnce: true, caption: 'quoted tanpa url' } }
+        }
+      }
+    }
+  };
+  u.downloadMediaMessage = async ({ message }) => {
+    calls.push(message);
+    return buffer;
+  };
+  sent.length = 0;
+  assert.equal(await sendText(u, '!rvo'), 'rvo');
+  assert.equal(calls[0]?.key?.id, 'VO-ORIG');
+  assert.equal(calls[0]?.message?.viewOnceMessageV2 ? true : false, true);
+  assert.equal(last().payload.image, buffer);
+  assert.equal(last().payload.caption, 'quoted tanpa url');
+  clearViewOnceCache();
 });
 
 await test('rvo reads quoted view once media and ignores non-media quotes', () => {

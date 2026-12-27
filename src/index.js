@@ -32,6 +32,7 @@ import { loadPlugins } from './pluginLoader.js';
 import { cleanupSessions } from './state.js';
 import db, { flushDatabase } from './db.js';
 import { createNotifier } from './notifier.js';
+import { rememberViewOnce } from './services/viewOnceStore.js';
 import { welcomeText } from './plugins/menu.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -260,6 +261,9 @@ async function handleMessage(message, socket) {
   const jid = message.key.remoteJid;
   if (!jid || message.key.fromMe) return;
   if (jid === 'status@broadcast' || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return;
+
+  // Simpan pesan view once yang masuk agar bisa dibuka lagi lewat reply !rvo.
+  rememberViewOnce(message);
 
   if (config.bot.onlyDirectChat && !(isPnUser(jid) || isLidUser(jid))) {
     return;
