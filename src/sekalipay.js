@@ -306,24 +306,19 @@ function normalizeVariant(raw, context = {}) {
 
   const categoryRaw = raw.category_name || raw.category || context.categoryName || 'Umum';
 
-  // Data region bisa ada di level produk, bukan di varian. Salin agar terdeteksi.
+  // Data region bisa ada di level produk, bukan di varian (nama field bisa macam-macam).
+  // Salin field region dari produk ke raw varian agar terdeteksi.
   const productRaw = context.product && typeof context.product === 'object' ? context.product : {};
-  const productRegion =
-    productRaw.region ??
-    productRaw.region_name ??
-    productRaw.regionName ??
-    productRaw.country ??
-    productRaw.country_name ??
-    productRaw.countryName ??
-    null;
-  const rawWithRegion =
-    productRegion !== null &&
-    productRegion !== undefined &&
-    raw.region === undefined &&
-    raw.region_name === undefined &&
-    raw.country === undefined
-      ? { ...raw, region: productRegion }
-      : raw;
+  const regionKeyPattern = /region|country|negara|wilayah/i;
+  const hasOwnRegion = Object.entries(raw).some(
+    ([key, value]) => regionKeyPattern.test(key) && value !== null && value !== undefined && value !== ''
+  );
+  const productRegionEntry = hasOwnRegion
+    ? null
+    : Object.entries(productRaw).find(
+        ([key, value]) => regionKeyPattern.test(key) && value !== null && value !== undefined && value !== ''
+      );
+  const rawWithRegion = productRegionEntry ? { ...raw, region: productRegionEntry[1] } : raw;
 
   return {
     id: variantId,

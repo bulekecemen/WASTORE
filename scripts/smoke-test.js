@@ -1747,6 +1747,37 @@ await test('region is detected from prefix codes and product-level region field'
   assert.equal(getItemInfo(rows[0]).region, 'Indonesia');
 });
 
+await test('region is detected from raw region field aliases and game SKU', async () => {
+  const { getItemInfo } = await import('../src/services/catalogGroups.js');
+  const rows = normalizeCatalog({
+    data: [
+      {
+        id: 8,
+        name: 'Game',
+        products: [
+          {
+            id: 80,
+            name: 'Mobile Legends',
+            country_code: 'MY',
+            variants: [
+              { id: 800, sku: 'ML-X', name: '86 Diamonds', price: 10000, stock: 1, order_process: 'auto' }
+            ]
+          },
+          {
+            id: 81,
+            name: 'Apex Legends',
+            variants: [
+              { id: 801, sku: 'APEX-SG-60', name: '60 Coins', price: 10000, stock: 1, order_process: 'auto' }
+            ]
+          }
+        ]
+      }
+    ]
+  });
+  assert.equal(getItemInfo(rows.find((row) => row.id === 800)).region, 'Malaysia');
+  assert.equal(getItemInfo(rows.find((row) => row.id === 801)).region, 'Singapura');
+});
+
 await test('popular game ordering and duplicate names are merged', () => {
   const items = [
     { id: 1, category: 'Game', productName: 'Zeta Heroes', variantName: 'Pack', raw: {} },

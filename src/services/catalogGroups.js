@@ -214,13 +214,51 @@ export function extractRegion(name) {
 }
 
 function normalizeRawRegion(value) {
-  if (!value) return null;
+  if (value === null || value === undefined) return null;
   if (typeof value === 'object') {
-    return normalizeRawRegion(value.name || value.label || value.region || value.code || null);
+    return normalizeRawRegion(
+      value.name || value.label || value.region || value.code || value.country || value.country_code || null
+    );
   }
   const text = String(value).trim();
   if (!text) return null;
+  if (text.length > 40) return null;
   return matchRegionToken(text, { allowCode: true }) || text;
+}
+
+// Cari field region dari nama key apa pun yang mengandung region/country/negara/wilayah.
+const REGION_KEY_RE = /region|country|negara|wilayah/i;
+
+function rawRegionFrom(raw = {}) {
+  if (!raw || typeof raw !== 'object') return null;
+  for (const [key, value] of Object.entries(raw)) {
+    if (!REGION_KEY_RE.test(key)) continue;
+    if (value === null || value === undefined || value === '') continue;
+    if (typeof value === 'object') {
+      const nested = normalizeRawRegion(value);
+      if (nested) return nested;
+      continue;
+    }
+    const found = normalizeRawRegion(value);
+    if (found) return found;
+  }
+  return null;
+}
+
+// Region dari SKU untuk produk game, mis. "ML-ID-86" atau "FF_MY".
+function regionFromSku(sku) {
+  const text = String(sku || '').trim();
+  if (!text) return null;
+  const tokens = text.split(/[-_/|\s]+/).filter(Boolean);
+  for (const token of tokens) {
+    if (/^[A-Za-z]{2,3}$/.test(token)) {
+      const code = REGION_CODES.get(token.toLowerCase());
+      if (code) return code;
+    }
+    const word = matchRegionToken(token, { allowCode: false });
+    if (word) return word;
+  }
+  return null;
 }
 
 /**
@@ -228,16 +266,19 @@ function normalizeRawRegion(value) {
  */
 export function getItemInfo(item = {}) {
   const raw = item.raw || {};
-  const rawRegion = normalizeRawRegion(
-    raw.region ?? raw.region_name ?? raw.regionName ?? raw.country ?? raw.country_name ?? raw.countryName ?? null
-  );
+  const rawRegion = rawRegionFrom(raw);
 
   const product = extractRegion(item.productName || item.displayName || 'Produk');
   const variant = extractRegion(item.variantName || '');
   const game = product.base || String(item.productName || item.displayName || 'Produk');
 
-  // Urutan: region dari nama produk, nama varian, lalu field region mentah (termasuk dari produk).
-  const region = product.region || variant.region || rawRegion || null;
+  // SKU hanya dipakai untuk produk game, dan hanya jika nama/field region tidak ada.
+  const skuRegion = !product.region && !variant.region && !rawRegion && getItemCategory(item) === 'game'
+    ? regionFromSku(item.sku)
+    : null;
+
+  // Urutan: region dari nama produk, nama varian, field region mentah (termasuk dari produk), lalu SKU.
+  const region = product.region || variant.region || rawRegion || skuRegion || null;
 
   const variantBase = variant.base || '';
   const variantLabel =

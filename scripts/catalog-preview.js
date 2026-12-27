@@ -65,6 +65,21 @@ for (const game of games.slice(0, 25)) {
 if (games.length > 25) console.log(`... dan ${games.length - 25} game lain`);
 console.log('');
 
+// Game tanpa region: tampilkan isi mentah item pertama supaya field region yang belum terbaca ketahuan.
+const noRegionGames = games.filter((game) => game.regions.size === 0);
+if (noRegionGames.length) {
+  console.log('== GAME TANPA REGION TERDETEKSI (contoh field mentah item pertama) ==');
+  for (const game of noRegionGames.slice(0, 10)) {
+    const entry = game.items[0]?.item;
+    const raw = entry?.raw && typeof entry.raw === 'object' ? entry.raw : {};
+    const rawKeys = Object.keys(raw).join(', ') || '(kosong)';
+    console.log(
+      `- ${game.name} | produk="${entry?.productName || '-'}" | varian="${entry?.variantName || '-'}" | sku="${entry?.sku || '-'}" | raw keys: ${rawKeys}`
+    );
+  }
+  console.log('');
+}
+
 console.log('== LAYANAN KATEGORI NON-GAME (contoh Voucher / E-Wallet / Pulsa) ==');
 for (const key of config.catalog.categoryOrder) {
   if (key === 'game' || key === 'lainnya') continue;
