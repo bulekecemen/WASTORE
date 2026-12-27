@@ -5,7 +5,7 @@ import { formatTopup, isTopupTerminal } from '../order.js';
 import { unwrapData, isNotFoundError } from '../sekalipay.js';
 import { toUserMessage } from '../errors.js';
 import { ownershipAllowed } from '../transactions-service.js';
-import { sendPaymentQr } from '../services/paymentService.js';
+import { fetchChannels as fetchChannelList, sendPaymentQr } from '../services/paymentService.js';
 import db from '../db.js';
 
 const keyFor = (jid) => `topup:${jid}`;
@@ -22,7 +22,8 @@ export default {
     const lower = trimmed.toLowerCase();
     const prefix = config.bot.prefix;
 
-    if ([`${prefix}topup`, '/topup', 'topup', `${prefix}isi`, 'isSaldo'].includes(lower)) {
+    // Perintah saldo ditangani plugin balance.js, bukan di sini.
+    if ([`${prefix}topup`, '/topup', 'topup', `${prefix}isi`].includes(lower)) {
       await this.showChannels(ctx);
       return true;
     }
@@ -85,6 +86,11 @@ export default {
       return true;
     }
 
+    if (id.startsWith('topup:channels:')) {
+      await this.showChannels(ctx, Number(id.split(':')[2]) || 0);
+      return true;
+    }
+
     if (id === 'topup:cancel') {
       clearSession(keyFor(ctx.jid));
       await ctx.sendText('Top up dibatalkan.');
@@ -119,7 +125,7 @@ export default {
     return false;
   },
 
-  async showChannels(ctx) {
+  async showChannels(ctx, page = 0) {
     try {
       const channels = await fetchChannels(ctx);
       if (!channels.length) {
@@ -127,24 +133,55 @@ export default {
         return;
       }
 
-      const rows = channels.slice(0, 10).map((channel) => {
-        const active = channel.status === 'on';
-        return {
-          id: `topup:create:${encodeURIComponent(channel.service)}`,
-          title: truncate(`${active ? '' : '⛔ '}${channel.name || channel.service}`, 24),
-          description: truncate(
-            `Min ${formatRupiah(channel.minimum)} • Maks ${formatRupiah(channel.maximum)}${active ? '' : ' • nonaktif'}`,
-            72
-          )
-        };
-      });
+      // Maks. 10 baris: 7 channel + Berikutnya/Sebelumnya + Kembali.
+      const perPage = 7;
+      const totalPages = Math.max(1, Math.ceil(channels.length / perPage));
+      const safePage = Math.min(Math.max(page, 0), totalPages - 1);
+      const rows = channels
+        .slice(safePage * perPage, safePage * perPage + perPage)
+        .map((channel) => {
+          const active = channel.status === 'on';
+          const fee = [
+            channel.feeFlat ? `+ ${formatRupiah(channel.feeFlat)}` : '',
+            channel.feePercentage ? `${channel.feePercentage}%` : ''
+          ]
+            .filter(Boolean)
+            .join(' ');
+          return {
+            // Channel nonaktif tetap tampil, tetapi tidak bisa dipilih (ditolak saat dipilih).
+            id: `topup:create:${encodeURIComponent(channel.service)}`,
+            title: truncate(`${active ? '' : '⛔ '}${channel.name || channel.service}`, 24),
+            description: truncate(
+              `Min ${formatRupiah(channel.minimum)} • Maks ${formatRupiah(channel.maximum)}${fee ? ` • biaya ${fee}` : ''}${
+                active ? '' : ' • nonaktif'
+              }`,
+              72
+            )
+          };
+        });
+
+      if (safePage < totalPages - 1) {
+        rows.push({
+          id: `topup:channels:${safePage + 1}`,
+          title: '➡️ Berikutnya',
+          description: `Halaman ${safePage + 2} dari ${totalPages}`
+        });
+      }
+      if (safePage > 0) {
+        rows.push({
+          id: `topup:channels:${safePage - 1}`,
+          title: '⬅️ Sebelumnya',
+          description: `Halaman ${safePage} dari ${totalPages}`
+        });
+      }
+      rows.push({ id: 'menu:home', title: '🏠 Menu', description: 'Kembali ke menu utama' });
 
       await ctx.sendList({
         title: '💳 Top Up Saldo',
-        body: 'Pilih metode pembayaran. Channel nonaktif ditandai ⛔.',
+        body: 'Pilih metode pembayaran. Channel nonaktif ditandai ⛔ dan tidak bisa dipilih.',
         footer: config.bot.footer.replace('{name}', config.bot.name),
         buttonText: 'Pilih Channel',
-        sections: [{ title: 'Metode pembayaran', rows }]
+        sections: [{ title: 'Metode pembayaran', rows: rows.slice(0, 10) }]
       });
     } catch (error) {
       ctx.logger?.warn?.(
@@ -156,9 +193,9 @@ export default {
   }
 };
 
+// Normalisasi respons channel memakai fungsi yang sama dengan paymentService.js.
 async function fetchChannels(ctx) {
-  const response = await ctx.api.channels();
-  const list = Array.isArray(response.data) ? response.data : Array.isArray(response) ? response : [];
+  const list = await fetchChannelList(ctx.api);
   // Channel aktif di depan, nonaktif tetap ditampilkan.
   return [...list].sort((a, b) => (a.status === 'on' ? 0 : 1) - (b.status === 'on' ? 0 : 1));
 }
@@ -168,6 +205,7 @@ async function selectChannel(ctx, service) {
     const channels = await fetchChannels(ctx);
     const channel = channels.find((entry) => String(entry.service) === String(service));
 
+    // Channel nonaktif tetap tampil di daftar, tetapi tidak bisa dipilih.
     if (!channel || channel.status !== 'on') {
       await ctx.sendButtons({
         title: 'Channel Tidak Tersedia',
@@ -189,17 +227,17 @@ async function selectChannel(ctx, service) {
         service: channel.service,
         name: channel.name || channel.service,
         type: channel.type || '-',
-        minimum: Number(channel.minimum || 0),
-        maximum: Number(channel.maximum || 0),
-        feeFlat: Number(channel.fee_flat || 0),
-        feePercentage: Number(channel.fee_percentage || 0)
+        minimum: channel.minimum,
+        maximum: channel.maximum,
+        feeFlat: channel.feeFlat,
+        feePercentage: channel.feePercentage
       },
       refId: null
     });
 
     const feeLines = [];
-    if (channel.fee_flat !== undefined) feeLines.push(`Biaya tetap: ${formatRupiah(channel.fee_flat)}`);
-    if (channel.fee_percentage !== undefined) feeLines.push(`Biaya persen: ${channel.fee_percentage}%`);
+    if (channel.feeFlat) feeLines.push(`Biaya tetap: ${formatRupiah(channel.feeFlat)}`);
+    if (channel.feePercentage) feeLines.push(`Biaya persen: ${channel.feePercentage}%`);
 
     await ctx.sendButtons({
       title: `💳 ${truncate(channel.name || channel.service, 40)}`,

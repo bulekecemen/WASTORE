@@ -7,15 +7,16 @@ Bot toko digital WhatsApp berbasis **Baileys 7.x** dengan menu tombol/list nativ
 ## Fitur
 
 **Katalog dan belanja**
-- Menu utama dengan tombol native flow (maks. 3 quick reply) dan list (maks. 10 baris).
-- Katalog: layar awal menampilkan pilihan **🎮 Produk** atau **📂 Kategori**. Pilih Produk → daftar game/produk (mis. Mobile Legends, Free Fire, PUBG Mobile) → pilihan region jika game punya beberapa region → daftar produk. Pilih Kategori → daftar kategori → produk per kategori. Ada halaman dan pencarian `!cari <kata>`.
+- Menu utama berupa card info (nama bot, mode, user, nomor, jumlah fitur, kategori) dengan list/section dari `config.menu.sections`: Belanja (Katalog, Favorit, Riwayat), Pembayaran (Top Up, Cek Saldo), Bantuan (Bantuan, Admin untuk owner). Nomor owner disamarkan kecuali `MENU_SHOW_OWNER_NUMBER=true`.
+- Katalog: layar pertama menampilkan **daftar kategori** (Game, Pulsa, Paket Data, E-Wallet, Voucher, SMM, Tagihan/PLN, Lainnya). Kategori Game → daftar game populer dulu (PUBG Mobile, Mobile Legends, Free Fire, dll) lalu game lain alfabetis → region jika game punya beberapa region → daftar produk. Kategori lain → daftar layanan/produk → varian. Game populer hanya urutan; game yang tidak ada di API tidak ditampilkan. Alias kategori dan urutan diatur di `config.catalog` (`categoryOrder`, `categoryAliases`, `categoryLabels`, `popularGames`, `popularLimit`, `pageSize`). Ada halaman dan pencarian `!cari <kata>`.
 - Halaman detail produk: harga, stok, SKU, proses, dan catatan penjual.
 - Favorit per user (`⭐ Favorit`), tersimpan di penyimpanan lokal.
 - Cek ID akun game/e-wallet (`POST /v1/item/validate`). Tombol **Check ID** hanya muncul jika `validation.available = true`. Hasil validasi dipakai otomatis saat order.
 
 **Pembayaran otomatis & manual**
 - Setelah data order lengkap, user memilih **⚡ Otomatis** atau **🧑‍💼 Manual**.
-- Otomatis: bot selalu membuat invoice `POST /v1/balance` (nominal + estimasi biaya channel), menampilkan gambar QR/link, lalu polling status dengan `ref_id` yang sama. Order **tidak dibuat sebelum pembayaran lunas**. Setelah lunas dan `price` cukup, order dibuat otomatis. Jika `price` masuk kurang dari harga order, order tidak dibuat; status `paid_but_insufficient` dan user ditawari tagihan tambahan atau eskalasi ke owner.
+- Otomatis: bot selalu membuat invoice `POST /v1/balance` lewat abstraksi `PaymentGateway` (`src/services/paymentGateway.js`), menampilkan gambar QR/link, lalu polling status dengan `ref_id` yang sama. Order **tidak dibuat sebelum pembayaran lunas**. Setelah lunas dan `price` cukup, order dibuat otomatis. Jika `price` masuk kurang dari harga order, order tidak dibuat; status `paid_but_insufficient` dan user ditawari tagihan tambahan atau eskalasi ke owner. Webhook opsional (`PAYMENT_WEBHOOK_ENABLED=true`) memakai verifikasi signature HMAC-SHA256 dan idempotency per event ID.
+- Batal saat invoice masih pending: record tidak dihapus, status menjadi `cancel_requested` dan tetap dipolling. Jika ternyata sudah dibayar, order diproses atau dieskalasi ke owner.
 - Manual: bot mengirim instruksi pembayaran, user mengirim bukti transfer, owner menerima notifikasi dengan tombol **✅ Approve** / **❌ Reject**. Approve memproses order dan memotong saldo jika `MANUAL_DEDUCT_AFTER_APPROVAL=true`; Reject tidak memotong saldo dan melepas lock.
 - Order `postpaid` (PLN/BPJS/tagihan) memakai `POST /v1/trx/inquiry` lalu order dikirim dengan `inquiry_token`.
 
@@ -110,7 +111,7 @@ Tekan `Ctrl+C` untuk berhenti.
 | Perintah | Deskripsi |
 |---|---|
 | `!menu` / `menu` | Menu utama |
-| `!katalog` | Katalog: pilih Produk atau Kategori |
+| `!katalog` | Katalog: pilih kategori lalu produk |
 | `!cari <kata>` | Cari produk |
 | `!favorit` | Produk favorit |
 | `!topup` | Top up saldo |
@@ -136,11 +137,12 @@ Format ID: `<fitur>:<aksi>[:id]`. Contoh:
 ```text
 menu:catalog, menu:topup, menu:favorites, menu:history, menu:home
 admin:open, admin:balance, admin:mutations, admin:stats, admin:locks, admin:leaderboard, admin:ip, admin:settings
-catalog:root:0, catalog:games:<halaman>, catalog:categories:<halaman>, catalog:game:<game>:<halaman>, catalog:region:<game>:<region>:<halaman>, catalog:cats:<halaman>, catalog:cat:<kategori>:<halaman>, catalog:search:<kata>:<halaman>
+catalog:categories:<halaman>, catalog:group:<kategori>:<halaman>, catalog:game:<game>:<halaman>, catalog:regions:<game>:<halaman>, catalog:region:<game>:<region>:<halaman>, catalog:cat:<kategori/layanan>:<halaman>, catalog:search:<kata>:<halaman>
+# alias lama tetap didukung: catalog:root:0, catalog:games:<halaman>, catalog:cats:<halaman>
 buy:<itemId>, view:<itemId>, fav:toggle:<itemId>
 validate:<itemId>, validate:cancel
 store:qty, store:back, store:skip, store:recheck, store:cancel
-topup:create:<service>, topup:channel:<service>, topup:status:<refId>, topup:retry, topup:cancel, topup:channels
+topup:create:<service>, topup:channel:<service>, topup:status:<refId>, topup:retry, topup:cancel, topup:channels, topup:channels:<halaman>
 pay:auto, pay:manual, order:cancel
 payment:channel:<service>, payment:check:<topupRefId>, payment:retry, payment:addinvoice, payment:resume
 admin:approve:<orderRefId>, admin:reject:<orderRefId>
@@ -151,7 +153,7 @@ ID tombol tidak bergantung pada teks tampilan dan stabil untuk routing.
 
 ## Alur order & pembayaran
 
-1. User memilih game/produk → region (jika ada) → produk → detail produk.
+1. User memilih kategori → (Game: game populer/alfabetis) → layanan → region (jika ada) → produk → detail produk.
 2. Opsional: tekan **Check ID** → kirim User ID → kirim Zone/Server ID (jika perlu) → nama akun dan region ditampilkan lalu disimpan.
 3. Tekan **Beli** → bot meminta field satu per satu sesuai `required_fields`, `provider_meta`, dan `validation` (target, zone, nominal open denom, opsi/komentar SMM, atau field lain dari katalog). Untuk postpaid, bot memanggil inquiry dulu dan menampilkan detail tagihan.
 4. Bot menampilkan ringkasan + `purchase_check` dengan tombol **⚡ Otomatis**, **🧑‍💼 Manual**, **❌ Batal**. Qty bisa diubah dengan mengetik `jumlah <n>`.
@@ -189,8 +191,10 @@ ID tombol tidak bergantung pada teks tampilan dan stabil untuk routing.
     ├── transactions-service.js
     ├── pluginLoader.js
     ├── services/
+    │   ├── catalogGroups.js
     │   ├── catalogForm.js
     │   ├── orderService.js
+    │   ├── paymentGateway.js
     │   ├── paymentService.js
     │   └── manualOrderService.js
     └── plugins/
@@ -210,6 +214,8 @@ ID tombol tidak bergantung pada teks tampilan dan stabil untuk routing.
 
 - `src/index.js`: koneksi Baileys, pairing/QR, reconnect, rate limit, routing pesan dan interaksi ke plugin.
 - `src/sekalipay.js`: client SekaliPay (semua endpoint + timeout + error code) dan normalisasi katalog (categories → products → variants, direct variants, flat rows).
+- `src/services/catalogGroups.js`: kategori baku + alias, prioritas game populer, pengelompokan game/layanan dan region dari katalog API.
+- `src/services/paymentGateway.js`: abstraksi `PaymentGateway` (`createInvoice`, `getInvoice`, `verifyWebhook`, `refund`) dengan implementasi `SekaliPayBalanceGateway` dan handler webhook idempoten.
 - `src/services/catalogForm.js`: form dinamis dari `required_fields`/`provider_meta`/`validation`, validasi input per field, `buildNote`/`buildCart`, estimasi nominal invoice.
 - `src/services/orderService.js`: stock lock, `ref_id` idempoten, `POST /v1/trx`, snapshot order.
 - `src/services/paymentService.js`: channel QRIS/e-wallet, invoice `POST /v1/balance`, QR/link, polling status, verifikasi `price`/saldo, lanjut order setelah bayar, tagihan tambahan.
@@ -269,7 +275,8 @@ Semua pengaturan ada di `config.js` dan bisa dioverride lewat `.env` (lihat `.en
 - `features.*` (flag plugin)
 - `balance.ownerOnly`
 - `sekalipay.*` (baseUrl, apiKey, timeoutMs, orderPayloadStyle, cache, pageSize)
-- `menu.*`, `store.*` (lock, qty, purchase check, input manual/zone/open denom)
+- `catalog.*` (categoryOrder, categoryAliases, categoryLabels, popularGames, popularLimit, pageSize)
+- `menu.*` (title, image, sections, showOwnerNumber), `store.*` (lock, qty, purchase check, input manual/zone/open denom)
 - `payment.*` (mode auto/manual, channel top up pelanggan, buffer biaya, polling, instruksi manual, `MANUAL_DEDUCT_AFTER_APPROVAL`)
 - `notifications.*`, `rateLimit.*`, `database.file`, `logging.level`
 
@@ -296,10 +303,10 @@ Payload order memakai `carts[]` (default). Jika akun memakai payload lama, set `
 
 ```bash
 npm run check   # cek sintaks semua file JS
-npm run smoke   # 47 test alur dengan server SekaliPay tiruan (tanpa WhatsApp/jaringan)
+npm run smoke   # 60 test alur dengan server SekaliPay tiruan (tanpa WhatsApp/jaringan)
 ```
 
-Smoke test mencakup: normalisasi katalog, batas tombol/list, menu → kategori → produk, pencarian, favorit, detail produk, order auto, validasi ID + prefill, open denom (lock + JSON note + price refresh), SMM JSON note, form dinamis (field opsional/wajib), retry validasi, ubah qty, recovery timeout dengan `ref_id` sama, cancel melepas lock, order manual + notifier, channel top up on/off, validasi nominal, top up recovery, riwayat dan hak akses, saldo owner-only, broadcast opt-out, perintah admin, pembayaran otomatis QRIS + polling + order setelah lunas (tanpa order sebelum bayar), `paid_but_insufficient` + tagihan tambahan, tagihan kedaluwarsa, `!checkpayment`, pembayaran manual approve/reject/`deductAfterApproval=false`, postpaid inquiry + `inquiry_token`, dan `!menu` di tengah flow.
+Smoke test mencakup: normalisasi katalog, batas tombol/list, kategori lebih dulu → game populer/alfabetis → region → produk, alias kategori, pagination aman (Kembali tidak terpotong), menu section premium, normalisasi channel, gateway webhook, rekonsiliasi cancel invoice, pencarian, favorit, detail produk, order auto, validasi ID + prefill, open denom (lock + JSON note + price refresh), SMM JSON note, form dinamis (field opsional/wajib), retry validasi, ubah qty, recovery timeout dengan `ref_id` sama, cancel melepas lock, order manual + notifier, channel top up on/off, validasi nominal, top up recovery, riwayat dan hak akses, saldo owner-only, broadcast opt-out, perintah admin, pembayaran otomatis QRIS + polling + order setelah lunas (tanpa order sebelum bayar), `paid_but_insufficient` + tagihan tambahan, tagihan kedaluwarsa, `!checkpayment`, pembayaran manual approve/reject/`deductAfterApproval=false`, postpaid inquiry + `inquiry_token`, dan `!menu` di tengah flow.
 
 ## Keamanan dan Batasan Produksi
 

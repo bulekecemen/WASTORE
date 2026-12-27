@@ -16,6 +16,7 @@ import { estimateTotal, formatTopup, formatTransaction, isOrderTerminal, isTopup
 import { estimateInvoiceAmount } from './catalogForm.js';
 import { renderQrPng } from './qrImage.js';
 import { orderFromSnapshot, orderSnapshot, submitOrder } from './orderService.js';
+import { getPaymentGateway } from './paymentGateway.js';
 import { getSession, updateSession, clearSession } from '../state.js';
 
 /**
@@ -181,16 +182,32 @@ export function normalizeChannel(raw = {}) {
   };
 }
 
-export async function fetchActiveChannels(api) {
+// Bentuk respons channel bisa berbeda antar versi API:
+// response.data, response.data.data, response.data.channels, response.channels, atau array langsung.
+export function normalizeChannelList(response) {
+  const candidates = [
+    response,
+    response?.data,
+    response?.channels,
+    response?.data?.data,
+    response?.data?.channels,
+    response?.data?.data?.channels
+  ];
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) return candidate.map(normalizeChannel).filter((channel) => channel.service);
+  }
+  return [];
+}
+
+// Semua channel (aktif dan nonaktif). Nonaktif tetap tampil tetapi tidak bisa dipilih.
+export async function fetchChannels(api) {
   const response = await api.channels();
-  const list = Array.isArray(response?.data)
-    ? response.data
-    : Array.isArray(response?.data?.data)
-      ? response.data.data
-      : Array.isArray(response)
-        ? response
-        : [];
-  return list.map(normalizeChannel).filter((channel) => channel.service && channel.status === 'on');
+  return normalizeChannelList(response);
+}
+
+export async function fetchActiveChannels(api) {
+  const channels = await fetchChannels(api);
+  return channels.filter((channel) => channel.status === 'on');
 }
 
 export async function showChannelPicker(ctx, order, flow) {
@@ -371,7 +388,13 @@ export async function selectChannelForOrder(ctx, order, service) {
 
   let response;
   try {
-    response = await ctx.api.topupBalance({ refId, code: channel.service, amount });
+    const invoice = await getPaymentGateway(ctx.api).createInvoice({
+      refId,
+      amount,
+      channel: channel.service,
+      metadata: { jid: ctx.jid, orderPrice }
+    });
+    response = invoice.raw;
   } catch (error) {
     const code = String(error?.code || '');
     ctx.logger?.warn?.(
@@ -522,7 +545,7 @@ export async function pollPendingPayments({
   try {
     const now = Date.now();
     for (const record of db.listPendingPurchases()) {
-      if (record.status !== 'pending') continue;
+      if (record.status !== 'pending' && record.status !== 'cancel_requested') continue;
       if (!force && now < Number(record.nextPollAt || 0)) continue;
       await processPendingRecord(record, { api, sock, logger });
     }
@@ -543,7 +566,8 @@ async function processPendingRecord(record, { api, sock, logger }) {
   let response;
   let data;
   try {
-    response = await api.transaction(record.topupRefId);
+    const invoice = await getPaymentGateway(api).getInvoice(record.topupRefId);
+    response = invoice.raw;
     data = unwrapData(response);
   } catch (error) {
     if (isNotFoundError(error)) {
@@ -570,6 +594,8 @@ async function processPendingRecord(record, { api, sock, logger }) {
     if (session && session.topupRefId === record.topupRefId) {
       updateSession(key, { step: 'confirm', topupRefId: null, submitting: false }, sessionTtl());
     }
+    // Invoice yang sudah dibatalkan user: rekonsiliasi selesai tanpa notifikasi tambahan.
+    if (record.status === 'cancel_requested') return;
     await notifyUser(userCtx, {
       title: 'Pembayaran Gagal',
       body: `Pembayaran dengan ref *${record.topupRefId}* berstatus *${status}*. Kamu bisa mencoba bayar lagi.`,
@@ -597,6 +623,8 @@ async function expirePendingRecord(record, { api, sock, logger, userCtx }) {
   if (session && session.topupRefId === record.topupRefId) {
     updateSession(key, { step: 'confirm', topupRefId: null, submitting: false }, sessionTtl());
   }
+
+  if (record.status === 'cancel_requested') return;
 
   await notifyUser(userCtx, {
     title: 'Pembayaran Kedaluwarsa',
@@ -1002,7 +1030,8 @@ export async function checkPaymentByRef(ctx, refId) {
 export async function tryFetchTransaction(api, refId) {
   if (!refId) return null;
   try {
-    const response = await api.transaction(refId);
+    const invoice = await getPaymentGateway(api).getInvoice(refId);
+    const response = invoice.raw;
     const data = unwrapData(response);
     if (data && (data.ref_id || data.id || data.invoice || data.status)) return response;
     return null;

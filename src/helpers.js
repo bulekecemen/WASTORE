@@ -211,7 +211,7 @@ export async function sendButtons(sock, jid, { title, body, footer, image, butto
 export async function sendList(
   sock,
   jid,
-  { title, body, footer, buttonText = 'Pilih', sections = [], maxRows = 10 } = {},
+  { title, body, footer, image, buttonText = 'Pilih', sections = [], maxRows = 10 } = {},
   quoted
 ) {
   const limitedSections = [];
@@ -263,7 +263,7 @@ export async function sendList(
     jid,
     {
       interactive: {
-        header: title ? { title: truncate(title, 60) } : undefined,
+        header: image ? { image } : title ? { title: truncate(title, 60) } : undefined,
         body: truncate(body || '', 1024),
         footer: footer ? truncate(footer, 60) : undefined,
         nativeFlow: {

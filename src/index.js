@@ -24,7 +24,9 @@ import {
   sendButtons,
   sendList
 } from './helpers.js';
-import { buildMenuText } from './plugins/menu.js';
+import { buildMenuText, buildMenuSections } from './plugins/menu.js';
+import { handleWebhook } from './services/paymentGateway.js';
+import http from 'node:http';
 import { SekaliPayClient } from './sekalipay.js';
 import { loadPlugins } from './pluginLoader.js';
 import { cleanupSessions } from './state.js';
@@ -378,16 +380,16 @@ function createContext(jid, message, senderIds) {
     async sendMenu() {
       const menu = config.menu;
       const owner = isOwner(senderIds);
-      // Owner/admin mendapat tombol khusus untuk membuka panel admin.
-      const buttons = owner ? [...menu.buttons.slice(0, 2), menu.ownerButton] : menu.buttons;
       const body = buildMenuText({
         owner,
         pushName: message.pushName || '',
         senderNumber: getSenderNumber(pnId)
       });
       const image = loadMenuImage();
+      const sections = buildMenuSections({ owner });
 
-      return sendButtons(
+      // Menu utama memakai list/section dari config.menu.sections + card info.
+      return sendList(
         sock,
         jid,
         {
@@ -395,7 +397,8 @@ function createContext(jid, message, senderIds) {
           title: menu.title,
           body,
           footer: footerText(),
-          buttons
+          buttonText: menu.buttonText || 'Buka Menu',
+          sections
         },
         message
       );
@@ -405,6 +408,43 @@ function createContext(jid, message, senderIds) {
 
 function isGreeting(text) {
   return /^(halo|hi|hello|hallo|assalamualaikum|salam|p|tes)$/i.test(text.trim());
+}
+
+// ---------- Webhook pembayaran opsional ----------
+function startWebhookServer() {
+  const webhook = config.payment.webhook;
+  if (!webhook?.enabled) return;
+  const server = http.createServer(async (req, res) => {
+    const respond = (status, payload) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(payload));
+    };
+    if (req.method !== 'POST' || req.url !== webhook.path) {
+      respond(404, { ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const raw = Buffer.concat(chunks).toString('utf8');
+      const signature = req.headers[webhook.signatureHeader.toLowerCase()] || '';
+      const result = await handleWebhook({
+        payload: raw,
+        signature: Array.isArray(signature) ? signature[0] : signature,
+        api,
+        sock: connected ? sock : null,
+        logger
+      });
+      respond(result.ok ? 200 : 400, result);
+    } catch (error) {
+      logger.warn({ error: error.message }, 'Webhook gagal diproses');
+      respond(500, { ok: false, error: 'INTERNAL_ERROR' });
+    }
+  });
+  server.listen(webhook.port, '0.0.0.0', () => {
+    logger.info({ port: webhook.port, path: webhook.path }, 'Server webhook pembayaran aktif');
+  });
+  server.unref?.();
 }
 
 // ---------- Housekeeping ----------
@@ -438,6 +478,7 @@ loadPlugins({ api, config, logger, getSock: () => (connected ? sock : null) })
     if (publicIp) logger.info({ ip: publicIp }, `IP publik perangkat: ${publicIp} (whitelist IP ini di SekaliPay jika perlu)`);
     else logger.warn('IP publik perangkat tidak bisa dideteksi. Cek koneksi internet.');
 
+    startWebhookServer();
     await startBot();
   })
   .catch((error) => {

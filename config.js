@@ -105,8 +105,49 @@ const config = {
     pageSize: toNumber(process.env.CATALOG_PAGE_SIZE, 8)
   },
 
+  // Konfigurasi katalog: urutan kategori, alias nama kategori, dan prioritas game populer.
+  // Game populer hanya dipakai untuk urutan; game tetap diambil dari katalog API.
+  catalog: {
+    categoryOrder: ['game', 'pulsa', 'data', 'ewallet', 'voucher', 'smm', 'tagihan', 'lainnya'],
+    categoryAliases: {
+      game: ['game', 'games', 'topup game', 'top up game', 'game voucher', 'mobile game'],
+      pulsa: ['pulsa', 'pulsa hp', 'pulsa reguler', 'credit'],
+      data: ['data', 'paket data', 'internet', 'kuota'],
+      ewallet: ['ewallet', 'e-wallet', 'dompet digital', 'dana', 'gopay', 'ovo', 'shopeepay'],
+      voucher: ['voucher', 'gift card', 'premium', 'membership', 'subscription'],
+      smm: ['smm', 'sosial media', 'followers', 'likes', 'views'],
+      tagihan: ['tagihan', 'pln', 'listrik', 'bpjs', 'indihome', 'pascabayar', 'postpaid']
+    },
+    categoryLabels: {
+      game: 'Game',
+      pulsa: 'Pulsa',
+      data: 'Paket Data',
+      ewallet: 'E-Wallet',
+      voucher: 'Voucher',
+      smm: 'SMM',
+      tagihan: 'Tagihan/PLN',
+      lainnya: 'Lainnya'
+    },
+    popularGames: [
+      'PUBG Mobile',
+      'Mobile Legends',
+      'Free Fire',
+      'Genshin Impact',
+      'Honor of Kings',
+      'Call of Duty Mobile',
+      'Valorant',
+      'Roblox',
+      'MLBB',
+      'FF'
+    ],
+    popularLimit: toNumber(process.env.CATALOG_POPULAR_LIMIT, 10),
+    pageSize: toNumber(process.env.CATALOG_PAGE_SIZE, 8)
+  },
+
   menu: {
     title: process.env.MENU_TITLE || '🛍️ MENU UTAMA',
+    // Tampilkan nomor owner penuh di menu. Default: disamarkan.
+    showOwnerNumber: process.env.MENU_SHOW_OWNER_NUMBER === 'true',
     // Gambar header menu (relatif terhadap folder project). Kosongkan untuk teks saja.
     image: process.env.MENU_IMAGE ?? 'assets/menu.jpg',
     body: process.env.MENU_BODY || 'Pilih layanan yang kamu butuhkan:',
@@ -120,22 +161,27 @@ const config = {
     ],
     // Tombol pengganti "Bantuan" di menu utama untuk nomor owner/admin.
     ownerButton: { id: 'admin:open', text: '🛠️ Admin' },
-    // Untuk menu list yang lebih panjang (maksimal 10 baris total).
+    // Section menu utama (maksimal 10 baris total). Baris Admin ditambah otomatis untuk owner.
     sections: [
       {
         title: 'Belanja',
         rows: [
-          { id: 'menu:catalog', title: 'Katalog Produk', description: 'Pilih produk atau kategori' },
-          { id: 'menu:favorites', title: 'Favorit Saya', description: 'Produk yang kamu simpan' },
-          { id: 'menu:topup', title: 'Top Up Saldo', description: 'Isi saldo lewat QRIS/VA' },
-          { id: 'menu:history', title: 'Riwayat Order', description: 'Pesanan dan status terakhir' }
+          { id: 'menu:catalog', title: 'Katalog', description: 'Pilih kategori lalu produk' },
+          { id: 'menu:favorites', title: 'Favorit', description: 'Produk yang kamu simpan' },
+          { id: 'menu:history', title: 'Riwayat', description: 'Pesanan dan status terakhir' }
+        ]
+      },
+      {
+        title: 'Pembayaran',
+        rows: [
+          { id: 'menu:topup', title: 'Top Up', description: 'Isi saldo lewat QRIS/VA/e-wallet' },
+          { id: 'menu:balance', title: 'Cek Saldo', description: 'Saldo reseller SekaliPay' }
         ]
       },
       {
         title: 'Bantuan',
         rows: [
-          { id: 'menu:help', title: 'Bantuan', description: 'Cara order dan kontak admin' },
-          { id: 'menu:balance', title: 'Cek Saldo', description: 'Saldo reseller SekaliPay' }
+          { id: 'menu:help', title: 'Bantuan', description: 'Cara order dan kontak admin' }
         ]
       }
     ]
@@ -202,6 +248,16 @@ const config = {
         'Silakan transfer ke rekening/QRIS yang diberikan admin, lalu kirim bukti pembayaran.',
       paymentExpireMs: toNumber(process.env.MANUAL_PAYMENT_EXPIRE_MS, 24 * 60 * 60 * 1000),
       ownerApprovalTimeoutMs: toNumber(process.env.OWNER_APPROVAL_TIMEOUT_MS, 24 * 60 * 60 * 1000)
+    },
+
+    // Webhook pembayaran opsional (server HTTP kecil di index.js).
+    // Mendukung verifikasi signature HMAC-SHA256 dan idempotency per event ID.
+    webhook: {
+      enabled: process.env.PAYMENT_WEBHOOK_ENABLED === 'true',
+      port: toNumber(process.env.PAYMENT_WEBHOOK_PORT, 3000),
+      path: process.env.PAYMENT_WEBHOOK_PATH || '/webhooks/payment',
+      secret: process.env.PAYMENT_WEBHOOK_SECRET || '',
+      signatureHeader: process.env.PAYMENT_WEBHOOK_SIGNATURE_HEADER || 'x-signature'
     },
 
     defaultChannel: process.env.DEFAULT_PAYMENT_CHANNEL || 'QRIS_CUSTOM',

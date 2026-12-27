@@ -12,6 +12,33 @@ pembayaran SekaliPay (reseller).
 
 Pembayaran otomatis selalu menunggu pembayaran QRIS/e-wallet lebih dulu. Tidak ada lagi order langsung yang memotong saldo reseller sebelum user membayar.
 
+## Abstraksi payment gateway
+
+`src/services/paymentGateway.js` mendefinisikan interface:
+
+```text
+PaymentGateway:
+  createInvoice({ refId, amount, channel, metadata }) -> invoice
+  getInvoice(refId)  -> invoice
+  verifyWebhook(payload, signature) -> boolean
+  refund?(refId, reason)
+```
+
+Implementasi saat ini: `SekaliPayBalanceGateway` (memakai `POST /v1/balance` dan `GET /v1/trx/{ref_id}`). Untuk pelanggan yang membayar langsung ke merchant (QRIS/e-wallet tanpa saldo reseller), buat adapter baru (Midtrans/Xendit/Duitku) dengan interface yang sama dan daftarkan di `getPaymentGateway()`.
+
+Webhook opsional (`PAYMENT_WEBHOOK_ENABLED=true`, `PAYMENT_WEBHOOK_PORT`, `PAYMENT_WEBHOOK_PATH`, `PAYMENT_WEBHOOK_SECRET`) berjalan sebagai server HTTP kecil di `src/index.js`:
+
+- Signature: HMAC-SHA256 atas body mentah, dikirim di header `PAYMENT_WEBHOOK_SIGNATURE_HEADER` (default `x-signature`), format `<hex>` atau `sha256=<hex>`.
+- Idempotency: event ID disimpan di `data/db.json` (`webhookEvents`); event yang sama diabaikan aman saat retry.
+- Jika status lunas, record pending diproses lewat jalur yang sama dengan polling (`handlePaid`).
+
+## Pembatalan & rekonsiliasi
+
+Saat user membatalkan order yang tagihannya masih pending, record tidak dihapus. Status berubah menjadi `cancel_requested` dan tetap dipolling sampai status final:
+
+- Lunas: order dibuat dengan `ref_id` order yang tersimpan; jika saldo masuk kurang, status `paid_but_insufficient` dan owner diberi tahu.
+- Gagal/kedaluwarsa: record ditutup, lock dilepas, tidak ada order.
+
 ## Form dinamis
 
 - Sumber field: `required_fields`, `provider_meta`, `validation`, `order_process`.
@@ -50,11 +77,13 @@ Order manual dan tagihan pending disimpan di `data/db.json`
 
 Lihat `.env.example`: `CUSTOMER_TOPUP_*`,
 `MANUAL_DEDUCT_AFTER_APPROVAL`, `MANUAL_PAYMENT_INSTRUCTIONS`,
-`PAYMENT_POLL_INTERVAL_MS`, `PAYMENT_POLL_TIMEOUT_MS`, dan lainnya.
+`PAYMENT_POLL_INTERVAL_MS`, `PAYMENT_POLL_TIMEOUT_MS`,
+`PAYMENT_WEBHOOK_ENABLED`, `PAYMENT_WEBHOOK_PORT`, `PAYMENT_WEBHOOK_PATH`,
+`PAYMENT_WEBHOOK_SECRET`, `PAYMENT_WEBHOOK_SIGNATURE_HEADER`, dan lainnya.
 
 ## Batasan yang perlu dikonfirmasi ke API
 
-- `POST /v1/balance` adalah top up saldo reseller, bukan checkout produk. Untuk pembayaran pelanggan langsung tanpa top up, perlu payment gateway terpisah.
+- `POST /v1/balance` adalah top up saldo reseller, bukan checkout produk pelanggan. Jika pelanggan harus membayar langsung via QRIS/e-wallet, perlu endpoint invoice/customer payment SekaliPay yang sesuai atau payment gateway lain (lihat interface `PaymentGateway`).
 - Request `amount` ke `POST /v1/balance` = nominal top up (saldo) di luar biaya, yaitu harga order atau kekurangannya. Biaya channel ditambahkan otomatis oleh SekaliPay. Respons: `amount` = total tagihan yang dibayar, `price` = saldo masuk, `fees` = biaya.
 - Produk open denom: total order = `provider_qty` + harga produk di katalog (biaya/admin produk). Bila API sudah mengembalikan harga total (>= nominal), harga itu yang dipakai.
 - `qr_link` dikirim sebagai gambar header bila berupa URL gambar; bila null dan ada `payment_link`/`payment_url`, bot membuat QR PNG dari link tersebut memakai `qrcode-generator` (JS murni, tanpa canvas/modul native) lewat `src/services/qrImage.js`. QR, detail tagihan, dan tombol (Buka Link / Batal / Bantuan) dikirim dalam satu pesan agar tidak dianggap spam.

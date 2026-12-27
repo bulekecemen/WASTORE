@@ -97,6 +97,51 @@ export default {
   }
 };
 
+// Samarkan nomor owner di menu (mis. 6281••••890) kecuali config.menu.showOwnerNumber=true.
+export function maskOwnerNumber(number = '') {
+  const text = String(number || '');
+  if (!config.menu.showOwnerNumber && text.length > 7) {
+    return `${text.slice(0, 4)}••••${text.slice(-3)}`;
+  }
+  return text;
+}
+
+/**
+ * Susun section menu utama dari config.menu.sections. Baris Admin ditambah untuk owner.
+ * Total baris selalu <= 10 agar list tidak terpotong.
+ */
+export function buildMenuSections({ owner = false } = {}) {
+  const maxRows = 10;
+  const sections = (config.menu.sections || []).map((section) => ({
+    title: truncate(section.title || 'Menu', 24),
+    rows: (section.rows || [])
+      .filter((row) => row && row.id && row.title)
+      .map((row) => ({
+        id: row.id,
+        title: truncate(row.title, 24),
+        description: truncate(row.description || '', 72)
+      }))
+  }));
+
+  if (owner) {
+    const adminRow = { id: 'admin:open', title: 'Admin', description: 'Panel owner: saldo, statistik, locks' };
+    const target = sections.find((section) => /bantuan/i.test(section.title)) || sections[sections.length - 1];
+    if (target) target.rows.push(adminRow);
+    else sections.push({ title: 'Bantuan', rows: [adminRow] });
+  }
+
+  let total = 0;
+  const limited = [];
+  for (const section of sections) {
+    if (total >= maxRows) break;
+    const rows = section.rows.slice(0, maxRows - total);
+    if (!rows.length) continue;
+    limited.push({ title: section.title, rows });
+    total += rows.length;
+  }
+  return limited;
+}
+
 export function helpText() {
   const p = config.bot.prefix;
   return [
@@ -133,6 +178,10 @@ export function buildMenuText({ owner = false, pushName = '', senderNumber = '' 
   const featureCount = Object.values(config.features).filter(Boolean).length;
   const name = truncate(pushName || 'Pengguna', 30);
   const number = senderNumber || '-';
+  const labels = config.catalog?.categoryOrder?.map((key) =>
+    config.catalog?.categoryLabels?.[key] || key
+  ) || [];
+  const categoryInfo = truncate(labels.join(', '), 80);
 
   const lines = [
     `*╭─〔 🛍️ ${config.bot.name.toUpperCase()} 〕*`,
@@ -143,7 +192,7 @@ export function buildMenuText({ owner = false, pushName = '', senderNumber = '' 
     `┃ └ ◦ Uptime : ${formatUptime(process.uptime())}`,
     `┃ └ ◦ Fitur : ${featureCount}`,
     `┃ └ ◦ Prefix : ${prefix}`,
-    `┃ └ ◦ Owner : ${ownerNumber ? `wa.me/${ownerNumber}` : '-'}`,
+    `┃ └ ◦ Owner : ${ownerNumber ? maskOwnerNumber(ownerNumber) : '-'}`,
     '┃',
     '┃ *╭─ 乂 U S E R  I N F O*',
     `┃ └ ◦ Nama : ${name}`,
@@ -152,6 +201,7 @@ export function buildMenuText({ owner = false, pushName = '', senderNumber = '' 
     '┃ └ ◦ Chat : 👤 Privat',
     '┃',
     '┃ *╭─ 乂 K A T E G O R I*',
+    `┃ └ ◦ 🗂️ Kategori : ${categoryInfo || '-'}`,
     `┃ └ ◦ 🛒 Katalog — ketik ${prefix}katalog`,
     `┃ └ ◦ ⭐ Favorit — ketik ${prefix}favorit`,
     `┃ └ ◦ 💳 Top Up — ketik ${prefix}topup`,

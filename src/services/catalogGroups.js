@@ -1,7 +1,9 @@
+import config from '../../config.js';
+
 /**
  * Pengelompokan katalog untuk tampilan WhatsApp:
- * game/produk dulu, lalu region (jika ada), lalu varian produk.
- * Semua berasal dari nama produk/varian atau field region dari API.
+ * kategori -> game/layanan (game populer dulu) -> region (jika ada) -> varian produk.
+ * Semua berasal dari katalog API; tidak ada produk yang di-hardcode.
  */
 
 const REGION_WORDS = [
@@ -135,7 +137,7 @@ export function extractRegion(name) {
   if (!text) return { base: '', region: null };
 
   // 1. Region di dalam kurung: "(Indonesia)", "[MY]"
-  text = text.replace(/\(([^()]*)\)|\[([^\[\]]*)\]/g, (match, paren, bracket) => {
+  text = text.replace(/\(([^()]*)\)|\[([^[\]]*)\]/g, (match, paren, bracket) => {
     if (region) return match;
     const found = matchRegionToken(paren ?? bracket, { allowCode: true });
     if (!found) return match;
@@ -224,19 +226,185 @@ export function getItemInfo(item = {}) {
   return { game, region: region || null, variantLabel };
 }
 
+// ---------- Kategori ----------
+
+export const CATEGORY_KEYS = ['game', 'pulsa', 'data', 'ewallet', 'voucher', 'smm', 'tagihan', 'lainnya'];
+const GENERIC_CATEGORY = new Set(['', 'umum', 'general', 'lainnya', 'lain-lain', 'other', 'others', 'uncategorized', '-', 'default']);
+
+const normalizeText = (value = '') =>
+  String(value || '')
+    .toLowerCase()
+    .replace(/[_/|]+/g, ' ')
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * Ubah nama kategori mentah menjadi kunci kategori baku (case-insensitive, dukung alias).
+ * Kategori yang tidak dikenali masuk ke 'lainnya'.
+ */
+export function resolveCategoryKey(rawName) {
+  const text = normalizeText(rawName);
+  if (!text) return 'lainnya';
+
+  const aliases = config.catalog?.categoryAliases || {};
+  const order = (config.catalog?.categoryOrder || CATEGORY_KEYS).filter((key) => key !== 'lainnya');
+
+  // 1. Cocok persis dengan kunci kategori atau alias.
+  for (const key of order) {
+    const names = [key, ...(aliases[key] || [])].map(normalizeText);
+    if (names.includes(text)) return key;
+  }
+
+  // 2. Cocok sebagian (kata utuh) sesuai urutan prioritas kategori.
+  for (const key of order) {
+    const names = [key, ...(aliases[key] || [])].map(normalizeText).filter((name) => name.length >= 3);
+    for (const name of names) {
+      if (new RegExp(`(^|[^a-z0-9])${escapeRegex(name)}([^a-z0-9]|$)`).test(text)) return key;
+    }
+  }
+  return 'lainnya';
+}
+
+export function categoryLabel(key) {
+  const labels = config.catalog?.categoryLabels || {};
+  return labels[key] || key.charAt(0).toUpperCase() + key.slice(1);
+}
+
+/**
+ * Tentukan kategori baku satu item katalog.
+ * Prioritas: field kategori resmi dari API. Jika kosong/generik, pakai nama produk/varian/sku/raw.
+ */
+export function getItemCategory(item = {}) {
+  const raw = item.raw || {};
+  const categoryFields = [
+    item.category,
+    raw.category_name,
+    raw.categoryName,
+    raw.category,
+    raw.category_label
+  ];
+  for (const value of categoryFields) {
+    const name = typeof value === 'object' && value ? value.name : value;
+    if (name === undefined || name === null) continue;
+    if (GENERIC_CATEGORY.has(normalizeText(name))) continue;
+    const key = resolveCategoryKey(name);
+    if (key !== 'lainnya') return key;
+  }
+
+  const fallbackFields = [
+    raw.category_id,
+    item.productName,
+    item.variantName,
+    item.sku,
+    raw.type,
+    raw.product_type,
+    raw.group,
+    raw.subcategory,
+    raw.sub_category
+  ];
+  for (const value of fallbackFields) {
+    if (value === undefined || value === null || value === '') continue;
+    const key = resolveCategoryKey(value);
+    if (key !== 'lainnya') return key;
+  }
+  return 'lainnya';
+}
+
+/**
+ * Kelompokkan item per kategori baku sesuai config.catalog.categoryOrder.
+ */
+export function groupByCategory(items = []) {
+  const order = [...(config.catalog?.categoryOrder || CATEGORY_KEYS)];
+  if (!order.includes('lainnya')) order.push('lainnya');
+  const buckets = new Map(order.map((key) => [key, []]));
+
+  for (const item of items) {
+    const key = getItemCategory(item);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(item);
+  }
+
+  return order
+    .map((key) => ({
+      key,
+      label: categoryLabel(key),
+      items: buckets.get(key) || [],
+      count: (buckets.get(key) || []).length
+    }))
+    .filter((group) => group.count > 0);
+}
+
+// ---------- Game populer ----------
+
+const POPULAR_ALIASES = {
+  'pubg mobile': ['pubg', 'pubg mobile', 'pubg global'],
+  'mobile legends': ['mobile legends', 'mobile legend', 'mlbb', 'ml'],
+  'free fire': ['free fire', 'freefire', 'ff'],
+  'genshin impact': ['genshin impact', 'genshin'],
+  'honor of kings': ['honor of kings', 'hok'],
+  'call of duty mobile': ['call of duty mobile', 'call of duty', 'cod mobile', 'codm'],
+  valorant: ['valorant'],
+  roblox: ['roblox'],
+  mlbb: ['mobile legends', 'mobile legend', 'mlbb'],
+  ff: ['free fire', 'freefire', 'ff']
+};
+
+function nameKey(name) {
+  return normalizeText(name);
+}
+
+function popularCandidates(popular) {
+  const base = nameKey(popular);
+  const aliases = (POPULAR_ALIASES[base] || []).map(nameKey);
+  return [...new Set([base, ...aliases].filter(Boolean))];
+}
+
+/**
+ * Peringkat game populer berdasarkan config.catalog.popularGames. -1 jika tidak populer.
+ * Hanya nama yang cocok dengan nama dari API yang mendapat peringkat.
+ */
+export function popularRank(name) {
+  const key = nameKey(name);
+  if (!key) return -1;
+  const popularGames = config.catalog?.popularGames || [];
+  for (let index = 0; index < popularGames.length; index += 1) {
+    for (const candidate of popularCandidates(popularGames[index])) {
+      if (key === candidate) return index;
+      if (candidate.length >= 4 && new RegExp(`(^|[^a-z0-9])${escapeRegex(candidate)}([^a-z0-9]|$)`).test(key)) {
+        return index;
+      }
+    }
+  }
+  return -1;
+}
+
+export function sortGames(games = []) {
+  const limit = Number(config.catalog?.popularLimit ?? 10);
+  const withRank = games.map((game) => ({ game, rank: popularRank(game.name) }));
+  const popular = withRank
+    .filter((entry) => entry.rank >= 0)
+    .sort((a, b) => a.rank - b.rank || a.game.name.localeCompare(b.game.name))
+    .slice(0, Math.max(0, limit));
+  const rest = withRank
+    .filter((entry) => entry.rank < 0)
+    .sort((a, b) => a.game.name.localeCompare(b.game.name));
+  return [...popular.map((entry) => entry.game), ...rest.map((entry) => entry.game)];
+}
+
 /**
  * Kelompokkan semua item katalog per game/produk dan region.
- * Hasil: [{ name, items: [{ item, info }], regions: Map<lower, { name, items: [{ item, info }] }> }]
+ * Nama yang sama (beda kapitalisasi/spasi/region) digabung jadi satu.
  */
 export function groupCatalog(items = []) {
   const games = new Map();
 
   for (const item of items) {
     const info = getItemInfo(item);
-    const key = info.game.toLowerCase();
+    const key = nameKey(info.game) || info.game.toLowerCase();
     let game = games.get(key);
     if (!game) {
-      game = { name: info.game, items: [], regions: new Map() };
+      game = { name: cleanBase(info.game) || info.game, items: [], regions: new Map() };
       games.set(key, game);
     }
     const entry = { item, info };
@@ -253,14 +421,14 @@ export function groupCatalog(items = []) {
     }
   }
 
-  return [...games.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return sortGames([...games.values()]);
 }
 
 /**
  * Cari satu game berdasarkan namanya (tanpa peduli huruf besar/kecil).
  */
 export function findGame(items = [], gameName = '') {
-  const key = String(gameName || '').trim().toLowerCase();
+  const key = nameKey(gameName) || String(gameName || '').trim().toLowerCase();
   if (!key) return null;
-  return groupCatalog(items).find((game) => game.name.toLowerCase() === key) || null;
+  return groupCatalog(items).find((game) => (nameKey(game.name) || game.name.toLowerCase()) === key) || null;
 }

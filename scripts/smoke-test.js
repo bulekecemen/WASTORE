@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 
 process.env.SEKALIPAY_API_KEY = 'test_key_smoke';
 process.env.SEKALIPAY_BASE_URL = 'https://sekalipay.test/api';
@@ -24,7 +25,15 @@ const { getSession } = await import('../src/state.js');
 const { createNotifier } = await import('../src/notifier.js');
 const dbModule = await import('../src/db.js');
 const db = dbModule.default;
-const { pollPendingPayments, sendPaymentQr } = await import('../src/services/paymentService.js');
+const { pollPendingPayments, sendPaymentQr, normalizeChannelList } = await import('../src/services/paymentService.js');
+const {
+  resolveCategoryKey,
+  getItemCategory,
+  groupCatalog,
+  popularRank
+} = await import('../src/services/catalogGroups.js');
+const { SekaliPayBalanceGateway, handleWebhook } = await import('../src/services/paymentGateway.js');
+const { buildMenuSections, maskOwnerNumber } = await import('../src/plugins/menu.js');
 
 // ---------- Mock SekaliPay server ----------
 const mock = {
@@ -569,40 +578,46 @@ console.log('\n▶ Store flow');
 
 const userA = makeCtx('1111111@s.whatsapp.net');
 
-await test('menu button opens catalog chooser: Produk or Kategori', async () => {
+await test('catalog opens category list first, not game list', async () => {
   sent.length = 0;
   assert.equal(await press(userA, 'menu:catalog'), 'menu');
   const rows = lastRows();
   const ids = rows.map((row) => row.id);
-  assert.deepEqual(ids, ['catalog:games:0', 'catalog:categories:0']);
+  assert.ok(ids.includes('catalog:group:game:0'));
+  assert.ok(ids.includes('catalog:group:lainnya:0'));
+  assert.ok(ids.includes('menu:home'));
+  assert.ok(!ids.some((id) => id.startsWith('catalog:game:')));
+  assert.ok(rows.every((row) => row.title.length <= 24));
+  assert.ok(rows.every((row) => (row.description || '').length <= 72));
 });
 
-await test('Produk option opens game list with stable IDs', async () => {
+await test('Game category lists popular games first and skips popular games not in API', async () => {
   sent.length = 0;
-  assert.equal(await press(userA, 'catalog:games:0'), 'store');
+  assert.equal(await press(userA, 'catalog:group:game:0'), 'store');
   const rows = lastRows();
   const ids = rows.map((row) => row.id);
-  assert.ok(ids.includes('catalog:game:Mobile%20Legends:0'));
-  assert.ok(ids.includes('catalog:game:Free%20Fire:0'));
-  assert.ok(ids.includes('catalog:game:Gemini%20Advanced:0'));
-  assert.ok(ids.includes('catalog:root:0'));
-  assert.ok(!ids.includes('catalog:cat:Aplikasi%20Premium:0'));
+  const gameIds = ids.filter((id) => id.startsWith('catalog:game:'));
+  // popularGames: PUBG Mobile, Mobile Legends, Free Fire. PUBG tidak ada di API -> tidak tampil.
+  assert.deepEqual(gameIds, ['catalog:game:Mobile%20Legends:0', 'catalog:game:Free%20Fire:0']);
+  assert.ok(ids.includes('catalog:categories:0'));
+  assert.ok(!JSON.stringify(rows).includes('PUBG'));
+  assert.ok(!ids.some((id) => id.includes('Gemini')));
 });
 
-await test('category option lists categories, then products', async () => {
+await test('non-game category groups services, then lists products', async () => {
   sent.length = 0;
-  assert.equal(await press(userA, 'catalog:categories:0'), 'store');
-  const categoryRows = lastRows();
-  const categoryIds = categoryRows.map((row) => row.id);
-  assert.ok(categoryIds.includes('catalog:cat:Aplikasi%20Premium:0'));
-  assert.ok(categoryIds.includes('catalog:cat:Game:0'));
-  assert.ok(categoryIds.includes('catalog:root:0'));
+  assert.equal(await press(userA, 'catalog:group:voucher:0'), 'store');
+  const serviceIds = lastRows().map((row) => row.id);
+  assert.ok(serviceIds.includes('catalog:cat:Gemini%20Advanced:0'));
+  assert.ok(serviceIds.includes('catalog:cat:Instagram%20SMM:0'));
+  assert.ok(serviceIds.includes('catalog:categories:0'));
 
   sent.length = 0;
-  assert.equal(await press(userA, 'catalog:cat:Game:0'), 'store');
-  const rows = lastRows();
-  assert.ok(rows.some((row) => row.id === 'buy:2001'));
-  assert.ok(rows.some((row) => row.id === 'buy:2003'));
+  assert.equal(await press(userA, 'catalog:cat:Gemini%20Advanced:0'), 'store');
+  const ids = lastRows().map((row) => row.id);
+  assert.ok(ids.includes('buy:3342'));
+  assert.ok(ids.includes('buy:1001'));
+  assert.ok(!ids.includes('buy:1725'));
 });
 
 await test('game with multiple regions asks region first, then lists products', async () => {
@@ -612,6 +627,7 @@ await test('game with multiple regions asks region first, then lists products', 
   const regionIds = regionRows.map((row) => row.id);
   assert.ok(regionIds.includes('catalog:region:Mobile%20Legends:Indonesia:0'));
   assert.ok(regionIds.includes('catalog:region:Mobile%20Legends:Malaysia:0'));
+  assert.ok(regionIds.includes('catalog:group:game:0'));
 
   sent.length = 0;
   assert.equal(await press(userA, 'catalog:region:Mobile%20Legends:Indonesia:0'), 'store');
@@ -637,6 +653,61 @@ await test('legacy category button still lists products', async () => {
   assert.ok(ids.includes('buy:3342'));
   assert.ok(ids.includes('buy:1001'));
   assert.ok(ids.includes('buy:1725'));
+});
+
+await test('legacy catalog aliases still work', async () => {
+  sent.length = 0;
+  assert.equal(await press(userA, 'catalog:root:0'), 'store');
+  assert.ok(lastRows().some((row) => row.id === 'catalog:group:game:0'));
+  sent.length = 0;
+  assert.equal(await press(userA, 'catalog:games:0'), 'store');
+  assert.ok(lastRows().some((row) => row.id === 'catalog:game:Mobile%20Legends:0'));
+});
+
+await test('category pagination keeps Kembali and stays within 10 rows', async () => {
+  const extraNames = ['Pulsa', 'Paket Data', 'E-Wallet', 'Voucher', 'SMM', 'Tagihan/PLN'];
+  const added = extraNames.map((name, index) => ({
+    id: 950 + index,
+    name,
+    products: [
+      {
+        id: 9500 + index,
+        name: `Produk ${name}`,
+        variants: [
+          {
+            id: 95000 + index,
+            sku: `SKU-${index}`,
+            name: 'Varian',
+            price: 1000,
+            stock: 1,
+            order_process: 'auto',
+            required_fields: [],
+            validation: { available: false }
+          }
+        ]
+      }
+    ]
+  }));
+  catalogPayload.data.push(...added);
+  api.cache.clear();
+  try {
+    sent.length = 0;
+    assert.equal(await press(userA, 'catalog:categories:0'), 'store');
+    const rows = lastRows();
+    assert.ok(rows.length <= 10);
+    assert.ok(rows.some((row) => row.id === 'catalog:categories:1'));
+    assert.ok(rows.some((row) => row.id === 'menu:home'));
+
+    sent.length = 0;
+    assert.equal(await press(userA, 'catalog:categories:1'), 'store');
+    const page2 = lastRows();
+    assert.ok(page2.length <= 10);
+    assert.ok(page2.some((row) => row.id === 'catalog:categories:0'));
+    assert.ok(page2.some((row) => row.id === 'menu:home'));
+  } finally {
+    catalogPayload.data.splice(catalogPayload.data.length - added.length);
+    api.cache.clear();
+  }
 });
 
 await test('search command finds product by keyword', async () => {
@@ -915,9 +986,9 @@ await test('topup channel list shows active and inactive channels', async () => 
   sent.length = 0;
   assert.equal(await press(tUser, 'menu:topup'), 'menu');
   const rows = lastRows();
-  assert.equal(rows.length, 2);
-  assert.match(rows[1].title, /⛔ VA BCA/);
-  assert.match(rows[0].title, /QRIS Custom/);
+  assert.ok(rows.some((row) => /⛔ VA BCA/.test(row.title)));
+  assert.ok(rows.some((row) => /QRIS Custom/.test(row.title)));
+  assert.ok(rows.some((row) => row.id === 'menu:home'));
 });
 
 await test('inactive channel selection is rejected', async () => {
@@ -1493,6 +1564,151 @@ await test('postpaid: inquiry lalu order memakai inquiry_token', async () => {
   const create = mock.requests.slice(start).find((r) => r.method === 'POST' && r.path === '/v1/trx');
   assert.equal(create.body.carts[0].item_id, 1500);
   assert.equal(create.body.carts[0].inquiry_token, 'INQ-TOKEN-1');
+});
+
+// ---------- Katalog lanjutan, top up, menu ----------
+console.log('\n▶ Katalog lanjutan, menu, top up');
+
+await test('category aliases map case-insensitively; unknown goes to lainnya', () => {
+  assert.equal(resolveCategoryKey('Top Up Game'), 'game');
+  assert.equal(resolveCategoryKey('GAMES'), 'game');
+  assert.equal(resolveCategoryKey('Dompet Digital'), 'ewallet');
+  assert.equal(resolveCategoryKey('Paket Data'), 'data');
+  assert.equal(resolveCategoryKey('LISTRIK'), 'tagihan');
+  assert.equal(resolveCategoryKey('Sosial Media'), 'smm');
+  assert.equal(resolveCategoryKey('Gift Card'), 'voucher');
+  assert.equal(resolveCategoryKey('Pulsa Reguler'), 'pulsa');
+  assert.equal(resolveCategoryKey('Sesuatu Aneh'), 'lainnya');
+  const item = {
+    id: 1,
+    category: 'Umum',
+    productName: 'Top Up Game Mobile Legends',
+    variantName: '86 Diamonds',
+    sku: 'ML-1'
+  };
+  assert.equal(getItemCategory(item), 'game');
+});
+
+await test('popular game ordering and duplicate names are merged', () => {
+  const items = [
+    { id: 1, category: 'Game', productName: 'Zeta Heroes', variantName: 'Pack', raw: {} },
+    { id: 2, category: 'Game', productName: 'FREE  FIRE', variantName: '70', raw: {} },
+    { id: 3, category: 'Game', productName: 'Free Fire', variantName: '140', raw: {} },
+    { id: 4, category: 'Game', productName: 'Mobile Legends (Indonesia)', variantName: '86', raw: {} },
+    { id: 5, category: 'Game', productName: 'Mobile Legends (Malaysia)', variantName: '86', raw: {} },
+    { id: 6, category: 'Game', productName: 'Alpha Quest', variantName: '1', raw: {} }
+  ];
+  const games = groupCatalog(items);
+  assert.deepEqual(
+    games.map((game) => game.name),
+    ['Mobile Legends', 'FREE FIRE', 'Alpha Quest', 'Zeta Heroes']
+  );
+  assert.equal(games[0].items.length, 2);
+  assert.equal(games[1].items.length, 2);
+  assert.ok(popularRank('PUBG Mobile') >= 0);
+  assert.equal(popularRank('Alpha Quest'), -1);
+});
+
+await test('menu sections use premium layout and owner admin row', () => {
+  const normal = buildMenuSections();
+  assert.deepEqual(normal.map((section) => section.title), ['Belanja', 'Pembayaran', 'Bantuan']);
+  const normalRows = normal.flatMap((section) => section.rows);
+  assert.deepEqual(
+    normalRows.map((row) => row.id),
+    ['menu:catalog', 'menu:favorites', 'menu:history', 'menu:topup', 'menu:balance', 'menu:help']
+  );
+  assert.ok(normalRows.every((row) => row.title.length <= 24 && row.description.length <= 72));
+  const owner = buildMenuSections({ owner: true });
+  const ownerRows = owner.flatMap((section) => section.rows);
+  assert.ok(ownerRows.some((row) => row.id === 'admin:open'));
+  assert.ok(ownerRows.length <= 10);
+  assert.match(maskOwnerNumber('6281234567890'), /^6281••••890$/);
+});
+
+await test('channel response normalization supports all API shapes', () => {
+  const raw = {
+    service: 'QRIS',
+    name: 'QRIS',
+    status: 'on',
+    minimum: 1000,
+    maximum: 5000,
+    fee_flat: 100,
+    fee_percentage: 0.7
+  };
+  for (const shape of [
+    [raw],
+    { data: [raw] },
+    { data: { data: [raw] } },
+    { data: { channels: [raw] } },
+    { channels: [raw] }
+  ]) {
+    const list = normalizeChannelList(shape);
+    assert.equal(list.length, 1);
+    assert.equal(list[0].service, 'QRIS');
+    assert.equal(list[0].status, 'on');
+    assert.equal(list[0].feeFlat, 100);
+    assert.equal(list[0].feePercentage, 0.7);
+  }
+});
+
+await test('topup does not handle isSaldo and saldo stays in balance plugin', async () => {
+  const tUser = makeCtx('9999999@s.whatsapp.net');
+  sent.length = 0;
+  const handler = await sendText(tUser, 'isSaldo');
+  assert.notEqual(handler, 'topup');
+});
+
+await test('payment gateway webhook verifies signature and is idempotent', async () => {
+  const gateway = new SekaliPayBalanceGateway(api, { webhookSecret: 'rahasia' });
+  const payload = JSON.stringify({ id: 'evt-1', ref_id: 'TP-TEST-1', status: 'paid', price: 45000 });
+  const sig = crypto.createHmac('sha256', 'rahasia').update(payload).digest('hex');
+  assert.equal(gateway.verifyWebhook(payload, sig), true);
+  assert.equal(gateway.verifyWebhook(payload, `sha256=${sig}`), true);
+  assert.equal(gateway.verifyWebhook(payload, 'deadbeef'), false);
+  await assert.rejects(() => gateway.refund('TP-TEST-1'), /Refund tidak didukung/);
+
+  const oldSecret = config.payment.webhook.secret;
+  config.payment.webhook.secret = 'rahasia';
+  try {
+    const first = await handleWebhook({ payload, signature: sig, api, sock, logger });
+    assert.equal(first.ok, true);
+    const duplicate = await handleWebhook({ payload, signature: sig, api, sock, logger });
+    assert.equal(duplicate.ok, true);
+    assert.equal(duplicate.duplicate, true);
+    const invalid = await handleWebhook({ payload, signature: 'bad', api, sock, logger });
+    assert.equal(invalid.ok, false);
+  } finally {
+    config.payment.webhook.secret = oldSecret;
+    db.deletePendingPurchase('TP-TEST-1');
+  }
+});
+
+await test('cancel pending invoice keeps record and reconciles if paid later', async () => {
+  const u = makeCtx('13131313@s.whatsapp.net');
+  sent.length = 0;
+  await press(u, 'buy:1001');
+  await press(u, 'pay:auto');
+  await press(u, 'payment:channel:QRIS_CUSTOM');
+  const entry = [...mock.topups.values()].pop();
+  const refId = entry.data.ref_id;
+  assert.ok(entry);
+  assert.equal(db.getPendingPurchase(refId)?.status, 'pending');
+
+  sent.length = 0;
+  await press(u, 'order:cancel');
+  const kept = db.getPendingPurchase(refId);
+  assert.ok(kept, 'record pending harus tetap ada setelah cancel');
+  assert.equal(kept.status, 'cancel_requested');
+
+  // Invoice ternyata sudah dibayar setelah user membatalkan -> rekonsiliasi membuat order.
+  entry.data.status = 'paid';
+  const start = mock.requests.length;
+  await pollPendingPayments({ force: true, api, sock });
+  const orderReq = mock.requests
+    .slice(start)
+    .find((request) => request.method === 'POST' && request.path === '/v1/trx');
+  assert.ok(orderReq, 'order harus dibuat setelah invoice cancel_requested ternyata lunas');
+  assert.equal(db.getPendingPurchase(refId), null);
 });
 
 // ---------- Summary ----------

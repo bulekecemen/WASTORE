@@ -7,7 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const filePath = path.resolve(ROOT, config.database.file);
 
-const emptyData = () => ({ users: {}, orders: {}, topups: {}, manualOrders: {}, pendingPurchases: {} });
+const emptyData = () => ({ users: {}, orders: {}, topups: {}, manualOrders: {}, pendingPurchases: {}, webhookEvents: {} });
 
 function load() {
   try {
@@ -19,7 +19,9 @@ function load() {
       topups: parsed.topups && typeof parsed.topups === 'object' ? parsed.topups : {},
       manualOrders: parsed.manualOrders && typeof parsed.manualOrders === 'object' ? parsed.manualOrders : {},
       pendingPurchases:
-        parsed.pendingPurchases && typeof parsed.pendingPurchases === 'object' ? parsed.pendingPurchases : {}
+        parsed.pendingPurchases && typeof parsed.pendingPurchases === 'object' ? parsed.pendingPurchases : {},
+      webhookEvents:
+        parsed.webhookEvents && typeof parsed.webhookEvents === 'object' ? parsed.webhookEvents : {}
     };
   } catch (error) {
     console.error(`Gagal membaca database (${filePath}): ${error.message}. Mulai dengan data kosong.`);
@@ -279,15 +281,40 @@ const db = {
     return true;
   },
 
+  // Batalkan rekonsiliasi: record TIDAK dihapus agar tetap dipolling sampai status final.
+  // Jika ternyata sudah dibayar, order tetap diproses atau dieskalasi ke owner.
   cancelPendingPurchasesForJid(jid) {
+    const affected = [];
     for (const record of Object.values(data.pendingPurchases)) {
       if (record.jid === jid && record.status === 'pending') {
-        record.status = 'canceled';
+        record.status = 'cancel_requested';
+        record.cancelRequestedAt = Date.now();
         record.updatedAt = Date.now();
-        delete data.pendingPurchases[record.topupRefId];
+        record.nextPollAt = Date.now();
+        affected.push(record);
       }
     }
+    if (affected.length) scheduleSave();
+    return affected;
+  },
+
+  // ---------- Webhook idempotency ----------
+  hasWebhookEvent(eventId) {
+    return Boolean(data.webhookEvents[String(eventId)]);
+  },
+
+  markWebhookEvent(eventId) {
+    const id = String(eventId);
+    data.webhookEvents[id] = Date.now();
+    const keys = Object.keys(data.webhookEvents);
+    if (keys.length > 1000) {
+      keys
+        .sort((a, b) => data.webhookEvents[a] - data.webhookEvents[b])
+        .slice(0, keys.length - 1000)
+        .forEach((key) => delete data.webhookEvents[key]);
+    }
     scheduleSave();
+    return true;
   },
 
   // ---------- Stats ----------

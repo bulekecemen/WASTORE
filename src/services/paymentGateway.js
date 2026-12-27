@@ -1,0 +1,154 @@
+import crypto from 'node:crypto';
+import config from '../../config.js';
+import db from '../db.js';
+import { unwrapData } from '../sekalipay.js';
+
+/**
+ * Abstraksi payment gateway agar mudah diganti (SekaliPay saldo, Midtrans, Xendit, Duitku, dll).
+ *
+ * Interface PaymentGateway:
+ *   createInvoice({ refId, amount, channel, metadata }) -> invoice
+ *   getInvoice(refId)                                   -> invoice
+ *   verifyWebhook(payload, signature)                   -> boolean
+ *   refund?(refId, reason)                              -> hasil refund
+ *
+ * Catatan model pembayaran:
+ * - SekaliPayBalanceGateway memakai POST /v1/balance (top up saldo reseller).
+ * - Untuk pelanggan yang membayar langsung ke merchant (bukan saldo reseller),
+ *   buat adapter gateway lain yang mengimplementasikan interface yang sama.
+ */
+
+const PAID_STATUSES = new Set(['paid', 'completed', 'success', 'succeeded']);
+const FAILED_STATUSES = new Set(['failed', 'canceled', 'cancelled', 'refunded', 'expired']);
+const lower = (value) => String(value ?? '').toLowerCase();
+
+function normalizeInvoice(response, refId) {
+  const data = unwrapData(response);
+  const fees =
+    data.fees ??
+    data.fee ??
+    data.fee_total ??
+    (Number(data.amount) && Number(data.price) ? Number(data.amount) - Number(data.price) : null);
+  return {
+    refId: data.ref_id || refId || null,
+    amount: data.amount ?? null,
+    price: data.price ?? null,
+    fees,
+    status: lower(data.status || 'pending'),
+    paymentLink: data.payment_link || data.payment_url || null,
+    qrLink: data.qr_link || null,
+    expiresAt: data.expired_at || data.expires_at || null
+  };
+}
+
+export class SekaliPayBalanceGateway {
+  constructor(api, options = {}) {
+    this.api = api;
+    this.secret = options.webhookSecret ?? config.payment.webhook?.secret ?? '';
+  }
+
+  async createInvoice({ refId, amount, channel, metadata } = {}) {
+    const response = await this.api.topupBalance({ refId, code: channel, amount: Number(amount) });
+    return { ...normalizeInvoice(response, refId), metadata: metadata || null, raw: response };
+  }
+
+  async getInvoice(refId) {
+    const response = await this.api.transaction(refId);
+    return { ...normalizeInvoice(response, refId), raw: response };
+  }
+
+  /**
+   * Verifikasi signature webhook HMAC-SHA256 atas payload mentah.
+   * Format header: "<hex>" atau "sha256=<hex>".
+   */
+  verifyWebhook(payload, signature) {
+    if (!this.secret) return false;
+    if (!signature) return false;
+    const raw = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload ?? ''), 'utf8');
+    const expected = crypto.createHmac('sha256', this.secret).update(raw).digest('hex');
+    const provided = String(signature).trim().replace(/^sha256=/i, '').toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(provided)) return false;
+    const expectedBuffer = Buffer.from(expected, 'hex');
+    const providedBuffer = Buffer.from(provided, 'hex');
+    if (expectedBuffer.length !== providedBuffer.length) return false;
+    return crypto.timingSafeEqual(expectedBuffer, providedBuffer);
+  }
+
+  async refund() {
+    throw Object.assign(new Error('Refund tidak didukung untuk gateway saldo SekaliPay.'), {
+      code: 'REFUND_NOT_SUPPORTED'
+    });
+  }
+}
+
+/** Buat gateway aktif. Ganti fungsi ini untuk memakai payment gateway lain. */
+export function getPaymentGateway(api) {
+  return new SekaliPayBalanceGateway(api);
+}
+
+function parsePayload(payload) {
+  if (payload && typeof payload === 'object' && !Buffer.isBuffer(payload)) return payload;
+  try {
+    return JSON.parse(String(payload ?? ''));
+  } catch {
+    return null;
+  }
+}
+
+function eventFromPayload(body) {
+  const data = body?.data && typeof body.data === 'object' ? body.data : body || {};
+  const refId = data.ref_id || data.refId || body?.ref_id || null;
+  const status = lower(data.status || body?.status || body?.event || 'pending');
+  const eventId =
+    body?.id || body?.event_id || body?.webhook_id || data.event_id || (refId ? `${refId}:${status}` : null);
+  return {
+    eventId: eventId ? String(eventId) : null,
+    refId: refId ? String(refId) : null,
+    status,
+    amount: data.amount ?? null,
+    price: data.price ?? null,
+    data
+  };
+}
+
+/**
+ * Proses webhook pembayaran: verifikasi signature, idempotency per event ID,
+ * lalu lanjutkan order jika lunas. Aman dipanggil berulang (retry).
+ */
+export async function handleWebhook({ payload, signature, api, sock = null, logger = null } = {}) {
+  const gateway = getPaymentGateway(api);
+  if (!gateway.verifyWebhook(payload, signature)) {
+    return { ok: false, error: 'INVALID_SIGNATURE' };
+  }
+
+  const body = parsePayload(payload);
+  if (!body) return { ok: false, error: 'INVALID_PAYLOAD' };
+
+  const event = eventFromPayload(body);
+  if (!event.eventId || !event.refId) return { ok: false, error: 'INVALID_EVENT' };
+
+  if (db.hasWebhookEvent(event.eventId)) {
+    return { ok: true, duplicate: true, eventId: event.eventId, refId: event.refId };
+  }
+  db.markWebhookEvent(event.eventId);
+
+  const record = db.getPendingPurchase(event.refId);
+  if (!record) {
+    return { ok: true, ignored: true, eventId: event.eventId, refId: event.refId };
+  }
+
+  if (PAID_STATUSES.has(event.status)) {
+    const paymentService = await import('./paymentService.js');
+    await paymentService.handlePaid(record, event.data, { api, sock, logger });
+    return { ok: true, handled: 'paid', eventId: event.eventId, refId: event.refId };
+  }
+
+  if (FAILED_STATUSES.has(event.status)) {
+    db.updateTopup(event.refId, { status: event.status, lastStatus: event.status, terminal: true });
+    db.deletePendingPurchase(event.refId);
+    return { ok: true, handled: event.status, eventId: event.eventId, refId: event.refId };
+  }
+
+  db.updateTopup(event.refId, { status: event.status, lastStatus: event.status });
+  return { ok: true, handled: 'pending', eventId: event.eventId, refId: event.refId };
+}

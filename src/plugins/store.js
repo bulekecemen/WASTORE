@@ -19,7 +19,15 @@ import {
 import { releaseLock, submitOrder } from '../services/orderService.js';
 import { offerResellerTopup, orderKey, sessionTtl } from '../services/paymentService.js';
 import { cancelManualOrder } from '../services/manualOrderService.js';
-import { findGame, groupCatalog } from '../services/catalogGroups.js';
+import {
+  CATEGORY_KEYS,
+  categoryLabel,
+  findGame,
+  getItemCategory,
+  groupByCategory,
+  groupCatalog,
+  resolveCategoryKey
+} from '../services/catalogGroups.js';
 import { unwrapData, isNotFoundError } from '../sekalipay.js';
 import db from '../db.js';
 
@@ -190,6 +198,23 @@ export default {
       return true;
     }
 
+    if (id.startsWith('catalog:categories:')) {
+      await showCategories(ctx, Number(id.split(':')[2]) || 0);
+      return true;
+    }
+
+    if (id.startsWith('catalog:group:')) {
+      const parts = id.split(':');
+      await showGroup(ctx, decodeURIComponent(parts[2] || ''), Number(parts[3]) || 0);
+      return true;
+    }
+
+    if (id.startsWith('catalog:regions:')) {
+      const parts = id.split(':');
+      await showRegions(ctx, decodeURIComponent(parts[2] || ''), Number(parts[3]) || 0);
+      return true;
+    }
+
     if (id.startsWith('catalog:game:')) {
       const parts = id.split(':');
       await showGame(ctx, decodeURIComponent(parts[2] || ''), Number(parts[3]) || 0);
@@ -211,13 +236,9 @@ export default {
       return true;
     }
 
-    if (id.startsWith('catalog:games:')) {
+    // Alias lama: daftar game/produk.
+    if (id.startsWith('catalog:games:') || id.startsWith('catalog:cats:')) {
       await showGameList(ctx, Number(id.split(':')[2]) || 0);
-      return true;
-    }
-
-    if (id.startsWith('catalog:categories:')) {
-      await showCategoryList(ctx, Number(id.split(':')[2]) || 0);
       return true;
     }
 
@@ -227,11 +248,6 @@ export default {
         category: decodeURIComponent(parts[2] || ''),
         page: Number(parts[3]) || 0
       });
-      return true;
-    }
-
-    if (id.startsWith('catalog:cats:')) {
-      await showGameList(ctx, Number(id.split(':')[2]) || 0);
       return true;
     }
 
@@ -323,26 +339,149 @@ function productRow(row, label) {
   };
 }
 
-// Layar awal katalog: pilih Produk (daftar game) atau Kategori.
-async function showCategories(ctx) {
-  await ctx.sendList({
-    title: '🛒 Katalog',
-    body: 'Pilih *Produk* untuk melihat daftar game/produk, atau *Kategori* untuk melihat produk per kategori.',
-    footer: footerText(),
-    buttonText: 'Pilih',
-    sections: [
-      {
-        title: 'Menu Katalog',
-        rows: [
-          { id: 'catalog:games:0', title: '🎮 Produk', description: 'Pilih game: Mobile Legends, Free Fire, PUBG, dll' },
-          { id: 'catalog:categories:0', title: '📂 Kategori', description: 'Lihat produk per kategori' }
-        ]
-      }
-    ]
-  });
+const MAX_LIST_ROWS = 10;
+// Halaman katalog menyisakan ruang untuk Berikutnya, Sebelumnya, dan Kembali.
+const CATALOG_PER_PAGE = 7;
+
+// Baris navigasi list. Kembali selalu ada dan tidak pernah terpotong.
+function navRows({ page, totalPages, nextId, prevId, backId, backTitle = '⬅️ Kembali', backDesc = 'Halaman sebelumnya' }) {
+  const rows = [];
+  if (page < totalPages - 1) {
+    rows.push({ id: nextId(page + 1), title: '➡️ Berikutnya', description: `Halaman ${page + 2} dari ${totalPages}` });
+  }
+  if (page > 0) {
+    rows.push({ id: prevId(page - 1), title: '⬅️ Sebelumnya', description: `Halaman ${page} dari ${totalPages}` });
+  }
+  if (backId) rows.push({ id: backId, title: backTitle, description: backDesc });
+  return rows;
 }
 
-// Daftar game/produk; dipanggil setelah user memilih Produk.
+// Layar awal katalog: daftar kategori (Game, Pulsa, Data, E-Wallet, Voucher, SMM, Tagihan/PLN, Lainnya).
+async function showCategories(ctx, page = 0) {
+  try {
+    const items = await ctx.api.items();
+    if (!items.length) {
+      await ctx.sendText('Katalog sedang kosong.');
+      return;
+    }
+
+    const groups = groupByCategory(items);
+    const totalPages = Math.max(1, Math.ceil(groups.length / CATALOG_PER_PAGE));
+    const safePage = Math.min(Math.max(page, 0), totalPages - 1);
+    const slice = groups.slice(safePage * CATALOG_PER_PAGE, safePage * CATALOG_PER_PAGE + CATALOG_PER_PAGE);
+
+    const rows = slice.map((group) => ({
+      id: `catalog:group:${group.key}:0`,
+      title: truncate(group.label, 24),
+      description: truncate(`${group.count} produk`, 72)
+    }));
+    rows.push(
+      ...navRows({
+        page: safePage,
+        totalPages,
+        nextId: (number) => `catalog:categories:${number}`,
+        prevId: (number) => `catalog:categories:${number}`,
+        backId: 'menu:home',
+        backTitle: '🏠 Menu Utama',
+        backDesc: 'Kembali ke menu'
+      })
+    );
+
+    await ctx.sendList({
+      title: '📂 Pilih Kategori',
+      body: `Pilih kategori produk. Total ${groups.length} kategori, ${items.length} produk.`,
+      footer: footerText(),
+      buttonText: 'Pilih Kategori',
+      sections: [{ title: 'Kategori', rows: rows.slice(0, MAX_LIST_ROWS) }]
+    });
+  } catch (error) {
+    ctx.logger?.warn?.(
+      { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
+      'Gagal memuat kategori'
+    );
+    await ctx.sendText(`Gagal memuat kategori: ${toUserMessage(error)}`);
+  }
+}
+
+// Buka satu kategori baku. Game menampilkan game populer dulu; kategori lain menampilkan layanan/produk.
+async function showGroup(ctx, groupKey, page = 0) {
+  const key = CATEGORY_KEYS.includes(String(groupKey || '').toLowerCase())
+    ? String(groupKey).toLowerCase()
+    : resolveCategoryKey(groupKey);
+
+  if (key === 'game') {
+    await showGameList(ctx, page);
+    return;
+  }
+
+  try {
+    const items = await ctx.api.items();
+    const groupItems = items.filter((row) => getItemCategory(row) === key);
+
+    if (!groupItems.length) {
+      await ctx.sendButtons({
+        title: 'Kategori Kosong',
+        body: `Belum ada produk di kategori *${categoryLabel(key)}*.`,
+        buttons: [
+          { id: 'catalog:categories:0', text: '📂 Kategori' },
+          { id: 'menu:home', text: '🏠 Menu' }
+        ]
+      });
+      return;
+    }
+
+    const services = groupCatalog(groupItems);
+
+    // Hanya satu layanan: langsung tampilkan produk/varian.
+    if (services.length <= 1) {
+      await showProducts(ctx, { category: services[0]?.name || categoryLabel(key), page });
+      return;
+    }
+
+    const totalPages = Math.max(1, Math.ceil(services.length / CATALOG_PER_PAGE));
+    const safePage = Math.min(Math.max(page, 0), totalPages - 1);
+    const slice = services.slice(safePage * CATALOG_PER_PAGE, safePage * CATALOG_PER_PAGE + CATALOG_PER_PAGE);
+
+    const rows = slice.map((service) => {
+      const regionCount = service.regions.size;
+      const description = regionCount > 1
+        ? `${service.items.length} produk • ${regionCount} region`
+        : `${service.items.length} produk`;
+      return {
+        id: `catalog:cat:${encodeURIComponent(service.name)}:0`,
+        title: truncate(service.name, 24),
+        description: truncate(description, 72)
+      };
+    });
+    rows.push(
+      ...navRows({
+        page: safePage,
+        totalPages,
+        nextId: (number) => `catalog:group:${key}:${number}`,
+        prevId: (number) => `catalog:group:${key}:${number}`,
+        backId: 'catalog:categories:0',
+        backTitle: '⬅️ Kembali',
+        backDesc: 'Pilih kategori lain'
+      })
+    );
+
+    await ctx.sendList({
+      title: `📂 ${categoryLabel(key)}`,
+      body: `Pilih layanan di kategori *${categoryLabel(key)}*. Total ${services.length} layanan, ${groupItems.length} produk.`,
+      footer: footerText(),
+      buttonText: 'Pilih Layanan',
+      sections: [{ title: categoryLabel(key), rows: rows.slice(0, MAX_LIST_ROWS) }]
+    });
+  } catch (error) {
+    ctx.logger?.warn?.(
+      { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
+      'Gagal memuat kategori'
+    );
+    await ctx.sendText(`Gagal memuat kategori: ${toUserMessage(error)}`);
+  }
+}
+
+// Daftar game di kategori Game: game populer dari config dulu, lalu alfabetis.
 async function showGameList(ctx, page = 0) {
   try {
     const items = await ctx.api.items();
@@ -351,12 +490,23 @@ async function showGameList(ctx, page = 0) {
       return;
     }
 
-    const games = groupCatalog(items);
-    // Sisakan 1 baris untuk tombol Kembali dan maks. 2 baris navigasi halaman.
-    const perPage = 7;
-    const totalPages = Math.max(1, Math.ceil(games.length / perPage));
+    const gameItems = items.filter((row) => getItemCategory(row) === 'game');
+    const games = groupCatalog(gameItems);
+    if (!games.length) {
+      await ctx.sendButtons({
+        title: 'Belum Ada Game',
+        body: 'Kategori Game belum punya produk.',
+        buttons: [
+          { id: 'catalog:categories:0', text: '📂 Kategori' },
+          { id: 'menu:home', text: '🏠 Menu' }
+        ]
+      });
+      return;
+    }
+
+    const totalPages = Math.max(1, Math.ceil(games.length / CATALOG_PER_PAGE));
     const safePage = Math.min(Math.max(page, 0), totalPages - 1);
-    const slice = games.slice(safePage * perPage, safePage * perPage + perPage);
+    const slice = games.slice(safePage * CATALOG_PER_PAGE, safePage * CATALOG_PER_PAGE + CATALOG_PER_PAGE);
 
     const rows = slice.map((game) => {
       const regionCount = game.regions.size;
@@ -369,21 +519,24 @@ async function showGameList(ctx, page = 0) {
         description: truncate(description, 72)
       };
     });
-
-    if (safePage > 0) {
-      rows.push({ id: `catalog:cats:${safePage - 1}`, title: '⬅️ Sebelumnya', description: 'Halaman sebelumnya' });
-    }
-    if (safePage < totalPages - 1) {
-      rows.push({ id: `catalog:cats:${safePage + 1}`, title: '➡️ Berikutnya', description: `Halaman ${safePage + 2} dari ${totalPages}` });
-    }
-    rows.push({ id: 'catalog:root:0', title: '⬅️ Kembali', description: 'Pilih Produk / Kategori' });
+    rows.push(
+      ...navRows({
+        page: safePage,
+        totalPages,
+        nextId: (number) => `catalog:group:game:${number}`,
+        prevId: (number) => `catalog:group:game:${number}`,
+        backId: 'catalog:categories:0',
+        backTitle: '⬅️ Kembali',
+        backDesc: 'Pilih kategori lain'
+      })
+    );
 
     await ctx.sendList({
-      title: '🎮 Pilih Game / Produk',
-      body: `Pilih game / produk. Total ${items.length} produk dalam ${games.length} pilihan.`,
+      title: '🎮 Pilih Game',
+      body: `Pilih game. Total ${games.length} game, ${gameItems.length} produk.`,
       footer: footerText(),
       buttonText: 'Pilih Game',
-      sections: [{ title: 'Game / Produk', rows: rows.slice(0, 10) }]
+      sections: [{ title: 'Game', rows: rows.slice(0, MAX_LIST_ROWS) }]
     });
   } catch (error) {
     ctx.logger?.warn?.(
@@ -391,67 +544,6 @@ async function showGameList(ctx, page = 0) {
       'Gagal memuat katalog'
     );
     await ctx.sendText(`Gagal memuat katalog: ${toUserMessage(error)}`);
-  }
-}
-
-// Daftar kategori dari item katalog; produk tetap difilter lewat catalog:cat:*.
-async function showCategoryList(ctx, page = 0) {
-  try {
-    const items = await ctx.api.items();
-    if (!items.length) {
-      await ctx.sendText('Katalog sedang kosong.');
-      return;
-    }
-
-    const counts = new Map();
-    for (const item of items) {
-      const name = String(item.category || 'Lainnya').trim() || 'Lainnya';
-      counts.set(name, (counts.get(name) || 0) + 1);
-    }
-    const categories = [...counts.entries()]
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-
-    const perPage = 8;
-    const totalPages = Math.max(1, Math.ceil(categories.length / perPage));
-    const safePage = Math.min(Math.max(page, 0), totalPages - 1);
-    const slice = categories.slice(safePage * perPage, safePage * perPage + perPage);
-
-    const rows = slice.map((category) => ({
-      id: `catalog:cat:${encodeURIComponent(category.name)}:0`,
-      title: truncate(category.name, 24),
-      description: `${category.count} produk`
-    }));
-
-    if (safePage < totalPages - 1) {
-      rows.push({
-        id: `catalog:categories:${safePage + 1}`,
-        title: '➡️ Berikutnya',
-        description: `Halaman ${safePage + 2} dari ${totalPages}`
-      });
-    }
-    if (safePage > 0) {
-      rows.push({
-        id: `catalog:categories:${safePage - 1}`,
-        title: '⬅️ Sebelumnya',
-        description: `Halaman ${safePage} dari ${totalPages}`
-      });
-    }
-    rows.push({ id: 'catalog:root:0', title: '⬅️ Kembali', description: 'Pilih Produk / Kategori' });
-
-    await ctx.sendList({
-      title: '📂 Pilih Kategori',
-      body: `Pilih kategori. Total ${categories.length} kategori, ${items.length} produk.`,
-      footer: footerText(),
-      buttonText: 'Pilih Kategori',
-      sections: [{ title: 'Kategori', rows: rows.slice(0, 10) }]
-    });
-  } catch (error) {
-    ctx.logger?.warn?.(
-      { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
-      'Gagal memuat kategori'
-    );
-    await ctx.sendText(`Gagal memuat kategori: ${toUserMessage(error)}`);
   }
 }
 
@@ -466,7 +558,7 @@ async function showGame(ctx, gameName, page = 0) {
         title: 'Game Tidak Ditemukan',
         body: 'Game atau produk tidak ditemukan. Pilih lagi dari katalog.',
         buttons: [
-          { id: 'menu:catalog', text: '🛒 Katalog' },
+          { id: 'catalog:categories:0', text: '📂 Kategori' },
           { id: 'menu:home', text: '🏠 Menu' }
         ]
       });
@@ -474,7 +566,7 @@ async function showGame(ctx, gameName, page = 0) {
     }
 
     if (game.regions.size > 1) {
-      await showRegions(ctx, game);
+      await showRegions(ctx, game.name);
       return;
     }
 
@@ -485,35 +577,58 @@ async function showGame(ctx, gameName, page = 0) {
   }
 }
 
-async function showRegions(ctx, game) {
-  const rows = [...game.regions.values()]
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((region) => ({
-      id: `catalog:region:${encodeURIComponent(game.name)}:${encodeURIComponent(region.name)}:0`,
-      title: truncate(region.name, 24),
-      description: truncate(`${region.items.length} produk`, 72)
-    }));
+async function showRegions(ctx, gameName, page = 0) {
+  try {
+    const items = await ctx.api.items();
+    const game = findGame(items, gameName);
+    if (!game) {
+      await ctx.sendText('Game atau produk tidak ditemukan. Pilih lagi dari katalog.');
+      return;
+    }
 
-  const regionless = game.items.filter((entry) => !entry.info.region).length;
-  if (regionless) {
-    rows.push({
-      id: `catalog:region:${encodeURIComponent(game.name)}:${encodeURIComponent('__none__')}:0`,
-      title: '🌐 Lainnya',
-      description: `${regionless} produk`
+    const entries = [...game.regions.values()]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((region) => ({
+        id: `catalog:region:${encodeURIComponent(game.name)}:${encodeURIComponent(region.name)}:0`,
+        title: truncate(region.name, 24),
+        description: truncate(`${region.items.length} produk`, 72)
+      }));
+
+    const regionless = game.items.filter((entry) => !entry.info.region).length;
+    if (regionless) {
+      entries.push({
+        id: `catalog:region:${encodeURIComponent(game.name)}:${encodeURIComponent('__none__')}:0`,
+        title: '🌐 Lainnya',
+        description: `${regionless} produk`
+      });
+    }
+
+    const totalPages = Math.max(1, Math.ceil(entries.length / CATALOG_PER_PAGE));
+    const safePage = Math.min(Math.max(page, 0), totalPages - 1);
+    const rows = entries.slice(safePage * CATALOG_PER_PAGE, safePage * CATALOG_PER_PAGE + CATALOG_PER_PAGE);
+    rows.push(
+      ...navRows({
+        page: safePage,
+        totalPages,
+        nextId: (number) => `catalog:regions:${encodeURIComponent(game.name)}:${number}`,
+        prevId: (number) => `catalog:regions:${encodeURIComponent(game.name)}:${number}`,
+        backId: 'catalog:group:game:0',
+        backTitle: '⬅️ Kembali',
+        backDesc: 'Pilih game lain'
+      })
+    );
+
+    await ctx.sendList({
+      title: `🌍 Region ${truncate(game.name, 28)}`,
+      body: `*${game.name}* punya beberapa pilihan region. Pilih region dulu.`,
+      footer: footerText(),
+      buttonText: 'Pilih Region',
+      sections: [{ title: 'Region', rows: rows.slice(0, MAX_LIST_ROWS) }]
     });
+  } catch (error) {
+    ctx.logger?.warn?.({ code: error.code, status: error.status }, 'Gagal memuat region');
+    await ctx.sendText(`Gagal memuat region: ${toUserMessage(error)}`);
   }
-
-  if (rows.length < 10) {
-    rows.push({ id: 'catalog:cats:0', title: '⬅️ Kembali', description: 'Pilih game lain' });
-  }
-
-  await ctx.sendList({
-    title: `🌍 Region ${truncate(game.name, 28)}`,
-    body: `*${game.name}* punya beberapa pilihan region. Pilih region dulu.`,
-    footer: footerText(),
-    buttonText: 'Pilih Region',
-    sections: [{ title: 'Region', rows: rows.slice(0, 10) }]
-  });
 }
 
 async function showProducts(ctx, { category = '', keyword = '', game = '', region = '', page = 0 } = {}) {
@@ -557,10 +672,17 @@ async function showProducts(ctx, { category = '', keyword = '', game = '', regio
           : `catalog:game:${encodeURIComponent(gameName)}:${number}`;
       emptyText = 'Produk untuk pilihan ini belum tersedia.';
     } else {
+      // Filter kategori bisa berupa nama kategori API, nama layanan/produk, atau kunci kategori baku.
+      const wanted = String(category || '').trim().toLowerCase();
+      const wantedKey = resolveCategoryKey(category);
       entries = items
-        .filter((row) => String(row.category) === String(category))
+        .filter((row) => {
+          if (String(row.category || '').trim().toLowerCase() === wanted) return true;
+          if (String(row.productName || '').trim().toLowerCase() === wanted) return true;
+          return wantedKey !== 'lainnya' && getItemCategory(row) === wantedKey;
+        })
         .map((row) => ({ row, label: row.displayName }));
-      heading = `🛒 ${category}`;
+      const heading = `🛒 ${category}`;
       pageId = (number) => `catalog:cat:${encodeURIComponent(category)}:${number}`;
       emptyText = 'Kategori ini belum punya produk.';
     }
@@ -577,7 +699,10 @@ async function showProducts(ctx, { category = '', keyword = '', game = '', regio
       return;
     }
 
-    const pageSize = Math.min(8, Math.max(1, config.sekalipay.pageSize || 8));
+    const pageSize = Math.min(
+      8,
+      Math.max(1, Number(config.catalog?.pageSize || config.sekalipay.pageSize) || 8)
+    );
     const totalPages = Math.max(1, Math.ceil(entries.length / pageSize));
     const safePage = Math.min(Math.max(page, 0), totalPages - 1);
     const rows = entries
@@ -1359,6 +1484,8 @@ async function cancelOrder(ctx) {
   const wasTopupWaiting = order.step === 'topup_waiting';
 
   await releaseLock(ctx.api, order);
+  // Record pembayaran pending TIDAK dihapus: ditandai cancel_requested dan tetap
+  // dipolling untuk rekonsiliasi. Jika ternyata sudah dibayar, order diproses/dieskalasi.
   db.cancelPendingPurchasesForJid(ctx.jid);
   if (order.step === 'manual_waiting_payment' || order.step === 'manual_waiting_approval') {
     await cancelManualOrder(ctx.jid, order.manualOrderId || order.refId);
@@ -1368,7 +1495,7 @@ async function cancelOrder(ctx) {
   await ctx.sendButtons({
     title: 'Order Dibatalkan',
     body: wasTopupWaiting
-      ? 'Order dibatalkan. Tagihan yang sudah terlanjur dibayar tidak diproses otomatis — hubungi admin jika kamu sudah membayar.'
+      ? 'Order dibatalkan. Tagihan pending tetap dipantau: jika ternyata sudah kamu bayar, order akan diproses atau admin akan dihubungi. Stok lock sudah dilepas.'
       : 'Order dibatalkan. Stok lock (jika ada) sudah dilepas.',
     footer: footerText(),
     buttons: [
