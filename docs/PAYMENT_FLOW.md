@@ -55,5 +55,6 @@ Lihat `.env.example`: `CUSTOMER_TOPUP_*`,
 ## Batasan yang perlu dikonfirmasi ke API
 
 - `POST /v1/balance` adalah top up saldo reseller, bukan checkout produk. Untuk pembayaran pelanggan langsung tanpa top up, perlu payment gateway terpisah.
-- Nilai final `amount`/`price`/`fees` mengikuti respons `POST /v1/balance`; estimasi biaya hanya perkiraan.
-- `qr_link` dikirim sebagai gambar bila berupa URL gambar; bila null dan ada `payment_link`/`payment_url`, bot membuat QR PNG dari link tersebut memakai `qrcode-generator` (JS murni, tanpa canvas/modul native) lewat `src/services/qrImage.js`.
+- Request `amount` ke `POST /v1/balance` = nominal top up (saldo) di luar biaya, yaitu harga order atau kekurangannya. Biaya channel ditambahkan otomatis oleh SekaliPay. Respons: `amount` = total tagihan yang dibayar, `price` = saldo masuk, `fees` = biaya.
+- Produk open denom: total order = `provider_qty` + harga produk di katalog (biaya/admin produk). Bila API sudah mengembalikan harga total (>= nominal), harga itu yang dipakai.
+- `qr_link` dikirim sebagai gambar header bila berupa URL gambar; bila null dan ada `payment_link`/`payment_url`, bot membuat QR PNG dari link tersebut memakai `qrcode-generator` (JS murni, tanpa canvas/modul native) lewat `src/services/qrImage.js`. QR, detail tagihan, dan tombol (Buka Link / Batal / Bantuan) dikirim dalam satu pesan agar tidak dianggap spam.

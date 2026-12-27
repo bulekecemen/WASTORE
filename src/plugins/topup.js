@@ -358,15 +358,11 @@ async function showTopupResult(ctx, response, fallbackRefId) {
     terminal: isTopupTerminal(data.status || 'pending')
   });
 
-  await sendLongText(ctx, formatTopup(response));
-  await sendPaymentQr(ctx, data);
-  await ctx.sendButtons({
-    title: 'Top Up Diproses',
-    body: `Ref: ${refId}`,
-    footer: config.bot.footer.replace('{name}', config.bot.name),
+  // Satu pesan berisi QR, detail tagihan, tombol Buka Link / Cek Status / Menu.
+  await sendPaymentQr(ctx, data, {
+    body: formatTopup(response),
     buttons: [
       { id: `topup:status:${refId}`, text: '🔎 Cek Status' },
-      { id: 'menu:topup', text: '💳 Top Up Lagi' },
       { id: 'menu:home', text: '🏠 Menu' }
     ]
   });

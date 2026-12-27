@@ -207,7 +207,14 @@ export async function refreshDetail(client, order) {
 
 export function estimateTotal(row, order) {
   if (row.providerMeta?.openDenom || getRequirements(row).openDenom) {
-    return Number(order.price || 0);
+    const basePrice = Math.max(0, Number(order.price || 0));
+    const providerQty = Math.max(0, Number(order.fields?.provider_qty ?? order.providerQty ?? 0));
+    if (providerQty > 0) {
+      // Harga item open denom adalah biaya/admin produk; nominal provider_qty ditambahkan.
+      // Bila API sudah mengembalikan harga total (>= nominal), pakai harga itu.
+      return basePrice < providerQty ? basePrice + providerQty : basePrice;
+    }
+    return basePrice;
   }
   return Number(order.price || 0) * Number(order.quantity || 1);
 }

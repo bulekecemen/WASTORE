@@ -150,7 +150,8 @@ globalThis.fetch = async (input, options = {}) => {
     if (!base.id) return json(404, { message: 'ITEM_NOT_FOUND' });
     const providerQty = url.searchParams.get('provider_qty');
     const quantity = Number(url.searchParams.get('quantity') || 1);
-    const price = providerQty ? Math.round(Number(providerQty) / 2) : base.price * quantity;
+    // Open denom: price = biaya produk (nominal provider_qty ditambahkan bot).
+    const price = providerQty ? base.price : base.price * quantity;
     return json(200, { message: 'OK', data: { ...base, price, purchase_check: { purchasable: true, code: null, message: null } } });
   }
 
@@ -656,7 +657,7 @@ await test('open denom order: validates nominal, refreshes price, locks stock, s
   assert.equal(last().payload.interactive.nativeFlow.buttons[0].id, 'pay:auto');
   const summaryText = JSON.stringify(last().payload);
   assert.match(summaryText, /Nominal: \*Rp[\s\u00a0]50\.000\*/);
-  assert.match(summaryText, /Total estimasi: \*Rp[\s\u00a0]25\.000\*/);
+  assert.match(summaryText, /Total estimasi: \*Rp[\s\u00a0]56\.000\*/);
   assert.match(summaryText, /User ID: \*123456\*/);
   assert.match(summaryText, /Server ID: \*9402\*/);
   assert.match(summaryText, /Aqaa\./);
@@ -668,6 +669,10 @@ await test('open denom order: validates nominal, refreshes price, locks stock, s
   const requests = mock.requests.slice(start);
   const detail = requests.find((request) => request.method === 'GET' && request.path === '/v1/item/3342');
   assert.equal(detail.query.provider_qty, '50000');
+
+  const invoice = requests.find((request) => request.method === 'POST' && request.path === '/v1/balance');
+  assert.equal(invoice.body.amount, 56000, 'nominal top up = nominal 50.000 + biaya produk 6.000');
+  assert.equal(invoice.body.amount - 50000, 6000, 'biaya produk masuk ke tagihan');
 
   const lock = requests.find((request) => request.method === 'POST' && request.path === '/v1/item/lock');
   assert.equal(lock.body.item_id, 3342);
@@ -873,7 +878,7 @@ await test('topup validates amount range, creates payment, handles lost response
   assert.equal(mock.topups.size, topupCountBefore + 1);
   const refId = [...mock.topups.keys()].pop();
   // Respons hilang → recovery menampilkan tagihan yang sama.
-  assert.match(allTextSince(0), /pay\.test\/invoice\/1/);
+  assert.match(textsSince(0), /pay\.test\/invoice\/1/);
   assert.equal(db.getTopup(refId).status, 'pending');
 
   const topupPosts = mock.requests.slice(start).filter((request) => request.path === '/v1/balance');
@@ -1119,9 +1124,15 @@ await test('customer_topup: invoice QRIS, poll paid, order dibuat otomatis', asy
     const topupEntry = [...mock.topups.values()].pop();
     const refTopup = topupEntry.data.ref_id;
     assert.match(refTopup, /^TP-/);
-    assert.ok(sent.some((entry) => entry.payload?.image), 'QR dikirim sebagai gambar');
-    assert.ok(topupEntry.data.price >= 45000, 'nominal masuk cukup untuk harga order');
-    assert.ok(lastButtonIds().includes(`payment:check:${refTopup}`));
+    assert.ok(sent.some((entry) => entry.payload?.interactive?.header?.image), 'QR dikirim sebagai gambar');
+    assert.equal(topupEntry.data.price, 45000, 'nominal masuk = harga order');
+    assert.ok(topupEntry.data.amount > 45000, 'biaya channel ditambahkan SekaliPay di total tagihan');
+    const payButtons = last().payload.interactive.nativeFlow.buttons;
+    assert.ok(payButtons.some((b) => b.type === 'cta_url' && b.url === 'https://pay.test/invoice/1'), 'tombol buka link');
+    assert.ok(payButtons.some((b) => b.id === 'order:cancel'), 'tombol batal');
+    assert.ok(payButtons.some((b) => b.id === 'menu:help'), 'tombol bantuan');
+    assert.equal(payButtons.length, 3, 'maksimal 3 tombol');
+    assert.equal(sent.filter((entry) => entry.to === u.jid).length, 1, 'QR dan tombol dalam satu pesan');
 
     topupEntry.data.status = 'paid';
     sent.length = 0;
@@ -1153,8 +1164,9 @@ await test('QR dari payment_link dibuat sebagai PNG murni JS saat qr_link null',
     qr_link: null,
     amount: 46000
   });
-  const image = sent.find((entry) => entry.to === u.jid && entry.payload?.image)?.payload?.image;
-  assert.ok(Buffer.isBuffer(image), 'QR dikirim sebagai buffer gambar');
+  const image = sent.find((entry) => entry.to === u.jid && entry.payload?.interactive?.header?.image)
+    ?.payload?.interactive?.header?.image;
+  assert.ok(Buffer.isBuffer(image), 'QR dikirim sebagai buffer gambar di header pesan');
   assert.deepEqual([...image.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'file PNG valid');
   const width = image.readUInt32BE(16);
   const height = image.readUInt32BE(20);
@@ -1173,7 +1185,7 @@ await test('pembayaran otomatis tetap buat QR walau saldo cukup, lalu lanjutkan 
     assert.ok(lastRows().some((row) => row.id === 'payment:channel:QRIS_CUSTOM'), 'opsi top up muncul');
     await press(u, 'payment:channel:QRIS_CUSTOM');
     const topupEntry = [...mock.topups.values()].pop();
-    assert.ok(topupEntry.data.price >= 44000);
+    assert.equal(topupEntry.data.price, 45000);
     topupEntry.data.status = 'paid';
     mock.balance += topupEntry.data.price;
     sent.length = 0;

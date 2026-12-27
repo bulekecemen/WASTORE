@@ -159,9 +159,9 @@ export function getText(message) {
 }
 
 /**
- * Kirim pesan tombol (native flow quick reply, maks. 3 tombol).
- * Bisa juga mengirim tombol URL (cta_url) lewat `urlButtons`, tetapi tidak boleh
- * dicampur dengan quick reply dalam satu pesan.
+ * Kirim pesan tombol (native flow, maks. 3 tombol total).
+ * Bisa menggabungkan tombol quick reply (`buttons`) dan tombol URL (`urlButtons`)
+ * dalam satu pesan, serta gambar header lewat `image`.
  */
 export async function sendButtons(sock, jid, { title, body, footer, image, buttons = [], urlButtons = [] } = {}, quoted) {
   const quickButtons = buttons
@@ -182,7 +182,7 @@ export async function sendButtons(sock, jid, { title, body, footer, image, butto
       url: String(button.url)
     }));
 
-  const nativeButtons = quickButtons.length ? quickButtons : linkButtons;
+  const nativeButtons = [...linkButtons, ...quickButtons].slice(0, 3);
 
   if (!nativeButtons.length) {
     return sock.sendMessage(

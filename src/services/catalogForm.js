@@ -443,16 +443,13 @@ export function buildCart(row, state = {}, { quantity = 1, inquiryToken } = {}) 
 }
 
 /**
- * Estimasi nominal tagihan top up agar cukup menutup harga order setelah biaya channel.
- * amountEstimate = ceil((orderPrice + feeFlat) / (1 - feePercentage/100)) + buffer.
- * Nilai final tetap mengikuti response POST /v1/balance.
+ * Nominal top up yang diminta ke POST /v1/balance.
+ * Menurut dokumentasi SekaliPay, `amount` request adalah nominal top up (saldo)
+ * DI LUAR biaya. Server menambahkan `fees` sendiri: response `amount` = total
+ * tagihan (yang dibayar), response `price` = saldo yang masuk.
+ * Jadi jangan menambahkan estimasi fee ke amount request.
  */
-export function estimateInvoiceAmount(orderPrice, channel = {}, bufferPercent = 0) {
+export function estimateInvoiceAmount(orderPrice) {
   const price = Math.max(0, Number(orderPrice) || 0);
-  const feeFlat = Number(channel.feeFlat ?? channel.fee_flat ?? 0) || 0;
-  const feePct = Number(channel.feePercentage ?? channel.fee_percentage ?? 0) || 0;
-  const safePct = feePct > 0 && feePct < 100 ? feePct : 0;
-  const base = Math.ceil((price + feeFlat) / (1 - safePct / 100));
-  const buffer = Math.ceil((base * (Number(bufferPercent) || 0)) / 100);
-  return Math.max(price, base + buffer);
+  return Math.max(1, Math.ceil(price));
 }

@@ -111,42 +111,58 @@ async function sendImageMsg(ctx, image, caption) {
   return null;
 }
 
-export async function sendPaymentQr(ctx, data = {}) {
+export async function sendPaymentQr(ctx, data = {}, options = {}) {
   const link = data.payment_link || data.payment_url || null;
   const qrLink = data.qr_link || null;
   const amountText = data.amount !== undefined && data.amount !== null ? `Total bayar: *${formatRupiah(data.amount)}*` : '';
   const expiry = data.expired_at || data.expires_at;
   const validity = expiry ? `Berlaku sampai ${formatDateTimeLoose(expiry)}.` : '';
+  const body =
+    options.body || ['Scan QR berikut untuk membayar.', amountText, validity].filter(Boolean).join('\n');
+  const buttons = Array.isArray(options.buttons) ? options.buttons : [];
+  const urlButtons = Array.isArray(options.urlButtons)
+    ? options.urlButtons
+    : link
+      ? [{ text: '💳 Buka Pembayaran', url: String(link) }]
+      : [];
 
+  // QR dan tombol dikirim dalam SATU pesan (gambar header + tombol) agar tidak dianggap spam.
+  let image = null;
   try {
     if (qrLink) {
-      await sendImageMsg(ctx, { url: qrLink }, ['Scan QR berikut untuk membayar.', amountText].filter(Boolean).join('\n'));
+      image = { url: qrLink };
     } else if (link) {
       // Renderer PNG murni JS (tanpa canvas/modul native) agar jalan di Termux.
-      const buffer = renderQrPng(String(link), { width: config.payment.qrImageWidth, margin: 4 });
-      await sendImageMsg(
-        ctx,
-        buffer,
-        ['Scan QR berikut untuk membayar.', amountText, validity].filter(Boolean).join('\n')
-      );
+      image = renderQrPng(String(link), { width: config.payment.qrImageWidth, margin: 4 });
     }
   } catch (error) {
     ctx.logger?.warn?.({ error: error.message }, 'Gagal mengirim QR pembayaran');
   }
 
-  if (link) {
-    try {
-      await ctx.sendButtons({
-        title: '💳 Pembayaran',
-        body: [amountText, validity, 'Tekan tombol di bawah untuk membuka halaman pembayaran.']
-          .filter(Boolean)
-          .join('\n'),
-        footer: footerText(),
-        urlButtons: [{ text: '💳 Buka Pembayaran', url: String(link) }]
-      });
-    } catch (error) {
-      ctx.logger?.warn?.({ error: error.message }, 'Gagal mengirim tombol bayar');
+  if (!image && !buttons.length && !urlButtons.length) {
+    await ctx.sendText(body);
+    return;
+  }
+
+  try {
+    await ctx.sendButtons({
+      title: '💳 Pembayaran',
+      body,
+      footer: footerText(),
+      image,
+      buttons,
+      urlButtons
+    });
+  } catch (error) {
+    ctx.logger?.warn?.({ error: error.message }, 'Gagal mengirim tagihan pembayaran');
+    if (image) {
+      try {
+        await sendImageMsg(ctx, image, body);
+      } catch {
+        // abaikan
+      }
     }
+    await ctx.sendText(body);
   }
 }
 
@@ -228,7 +244,7 @@ export async function showChannelPicker(ctx, order, flow) {
   const isCustomerTopup = flow === 'customer_topup';
   const title = isCustomerTopup ? '💳 Pilih Metode Pembayaran' : '💳 Top Up Saldo';
   const body = isCustomerTopup
-    ? `Total order: *${formatRupiah(order.orderPrice)}*\nPilih channel QRIS/e-wallet. Nominal tagihan dihitung agar cukup menutup harga order dan biaya channel.`
+    ? `Total order: *${formatRupiah(order.orderPrice)}*\nPilih channel QRIS/e-wallet. Nominal top up = harga order; biaya channel ditambahkan otomatis oleh SekaliPay di total tagihan.`
     : `Saldo reseller belum cukup untuk order *${formatRupiah(order.orderPrice)}*. Pilih channel untuk top up saldo.`;
 
   await ctx.sendList({
@@ -322,7 +338,6 @@ export async function selectChannelForOrder(ctx, order, service) {
   const flow = order.paymentFlow || (order.autoStrategy === 'customer_topup' ? 'customer_topup' : 'reseller_topup');
   const orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
   const credit = Number(order.topupCredit || 0);
-  const bufferPercent = config.payment.auto.customerTopup.feeBufferPercent;
 
   let need;
   if (flow === 'customer_topup') {
@@ -331,7 +346,7 @@ export async function selectChannelForOrder(ctx, order, service) {
     need = Math.max(1, Number(order.pendingNeed || orderPrice - credit || orderPrice));
   }
 
-  let amount = estimateInvoiceAmount(need, channel, bufferPercent);
+  let amount = estimateInvoiceAmount(need);
   if (channel.minimum && amount < channel.minimum) amount = channel.minimum;
   if (channel.maximum && amount > channel.maximum) {
     await ctx.sendText(
@@ -463,14 +478,14 @@ export async function selectChannelForOrder(ctx, order, service) {
 
   ensurePoller();
 
-  await sendLongText(ctx, formatTopup(response, { title: '💳 *Tagihan Pembayaran*' }));
-  await sendPaymentQr(ctx, data);
-  await ctx.sendButtons({
-    title: 'Menunggu Pembayaran',
-    body: `Ref: ${finalRefId}\nStatus akan dicek otomatis. Setelah dibayar, order dilanjutkan tanpa input ulang.`,
-    footer: footerText(),
+  // Satu pesan berisi QR, detail tagihan, dan tombol Buka Link / Batal / Bantuan.
+  await sendPaymentQr(ctx, data, {
+    body: [
+      formatTopup(response, { title: '💳 *Tagihan Pembayaran*' }),
+      '',
+      'Status dicek otomatis. Setelah dibayar, order dilanjutkan tanpa input ulang.'
+    ].join('\n'),
     buttons: [
-      { id: `payment:check:${finalRefId}`, text: '🔎 Cek Status' },
       { id: 'order:cancel', text: '❌ Batal' },
       { id: 'menu:help', text: '🆘 Bantuan' }
     ]

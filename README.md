@@ -286,7 +286,8 @@ Acuan utama: dokumentasi resmi SekaliPay (lihat daftar referensi). Poin penting 
 - Stock lock maksimal 600 detik dan tidak diperlukan untuk produk stok tak terbatas (manual/H2H). Bot mengabaikan error `LOCK_NOT_REQUIRED`.
 - Top up: `amount` pada request adalah nominal top up (di luar biaya, batas mengikuti channel). Yang dibayar user adalah field `amount` pada **respons** (total tagihan), sedangkan `price` = nominal saldo dan `fees` = biaya. Bot menampilkan ketiganya. Jika `payment_link`/`qr_link` null, bot tidak membuat ref baru; user bisa cek status dengan ref yang sama.
 - Polling transaksi memakai `GET /v1/trx/{ref_id}`. Jika webhook `order.item.sent` tersedia, polling ini tetap kompatibel karena membaca status dan lisensi dari detail transaksi yang sama.
-- `POST /v1/balance` adalah top up saldo reseller, bukan checkout produk. Nominal invoice dihitung dengan estimasi biaya channel + buffer, tetapi nilai final mengikuti field `amount`/`price` dari respons API. Jika `price` masuk kurang dari harga order, bot tidak memanggil `/v1/trx`.
+- `POST /v1/balance` adalah top up saldo reseller, bukan checkout produk. Request `amount` = nominal top up (saldo) di luar biaya, yaitu sebesar harga order (atau kekurangannya); biaya channel ditambahkan otomatis oleh SekaliPay. Nilai final mengikuti field `amount`/`price` dari respons API. Jika `price` masuk kurang dari harga order, bot tidak memanggil `/v1/trx`.
+- Produk open denom: total order = nominal `provider_qty` + harga produk di katalog (biaya/admin produk), misalnya nominal 10.000 + biaya 234 = 10.234. Bila API sudah mengembalikan harga total (>= nominal), harga itu yang dipakai.
 - `order_process=manual` (produk diproses admin) berbeda dengan pembayaran manual (verifikasi owner). Keduanya bisa aktif bersamaan.
 
 Payload order memakai `carts[]` (default). Jika akun memakai payload lama, set `ORDER_PAYLOAD_STYLE=legacy`.

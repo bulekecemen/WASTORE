@@ -183,7 +183,8 @@ const config = {
         enabled: process.env.CUSTOMER_TOPUP_ENABLED !== 'false',
         defaultChannel: process.env.CUSTOMER_TOPUP_CHANNEL || 'QRIS_CUSTOM',
         allowChannelSelection: process.env.CUSTOMER_TOPUP_ALLOW_SELECTION !== 'false',
-        feeBufferPercent: toNumber(process.env.CUSTOMER_TOPUP_FEE_BUFFER_PERCENT, 1),
+        // Tidak dipakai lagi: request amount = nominal saldo, biaya channel ditambahkan SekaliPay.
+        feeBufferPercent: toNumber(process.env.CUSTOMER_TOPUP_FEE_BUFFER_PERCENT, 0),
         requirePriceCoverOrder: process.env.CUSTOMER_TOPUP_REQUIRE_PRICE_COVER !== 'false',
         createOrderAfterPaid: process.env.CUSTOMER_TOPUP_CREATE_ORDER_AFTER_PAID !== 'false'
       }
