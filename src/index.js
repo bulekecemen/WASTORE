@@ -69,6 +69,38 @@ function allowRate(jid) {
 }
 
 // ---------- Connection ----------
+function normalizePairingPhone(value) {
+  let digits = String(value || '').replace(/\D/g, '');
+  if (digits.startsWith('0')) digits = `62${digits.slice(1)}`;
+  return digits;
+}
+
+async function resolvePairingPhone() {
+  let phoneNumber = normalizePairingPhone(config.bot.pairing.phoneNumber);
+
+  if (!phoneNumber && process.stdin.isTTY) {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    phoneNumber = normalizePairingPhone(
+      await rl.question('Masukkan nomor bot tanpa + (contoh 6281234567890): ')
+    );
+    rl.close();
+  }
+
+  if (!phoneNumber) {
+    throw new Error(
+      'Nomor pairing belum diisi. Isi PAIRING_PHONE_NUMBER di .env atau jalankan di terminal interaktif.'
+    );
+  }
+
+  if (!/^\d{8,15}$/.test(phoneNumber)) {
+    throw new Error(
+      'Nomor pairing tidak valid. Gunakan kode negara tanpa + (contoh 6281234567890).'
+    );
+  }
+
+  return phoneNumber;
+}
+
 async function startBot() {
   if (starting) return;
   starting = true;
@@ -78,6 +110,16 @@ async function startBot() {
     const isRegistered = Boolean(state.creds.registered);
     const shouldUsePairing =
       config.bot.loginMethod !== 'qr' && config.bot.pairing.enabled && !isRegistered;
+
+    let phoneNumber = '';
+    let customCode = config.bot.pairing.customCode;
+    if (shouldUsePairing) {
+      phoneNumber = await resolvePairingPhone();
+      if (customCode && customCode.length !== 8) {
+        logger.warn('PAIRING_CODE harus tepat 8 karakter; memakai kode acak.');
+        customCode = '';
+      }
+    }
 
     const socket = makeWASocket({
       auth: state,
@@ -89,17 +131,53 @@ async function startBot() {
 
     sock = socket;
     connected = false;
+    let pairingRequested = false;
     let pairingFailed = false;
 
     socket.ev.on('creds.update', saveCreds);
 
+    const showQr = (qr) => {
+      console.log('\nScan QR berikut dengan WhatsApp > Perangkat Tertaut:\n');
+      qrcode.generate(qr, { small: true });
+    };
+
+    const requestPairing = async (qr) => {
+      pairingRequested = true;
+      try {
+        const code = await socket.requestPairingCode(phoneNumber, customCode || undefined);
+        if (socket !== sock) return;
+        const formattedCode = String(code).match(/.{1,4}/g)?.join('-') || code;
+
+        console.log('\n========================================');
+        console.log(`KODE PAIRING: ${formattedCode}`);
+        console.log('========================================');
+        console.log('Buka WhatsApp > Pengaturan > Perangkat Tertaut > Tautkan Perangkat > Tautkan dengan nomor telepon.');
+        console.log('Kode berlaku sementara. Jangan tutup proses sebelum login selesai.\n');
+      } catch (error) {
+        if (socket !== sock) return;
+        pairingRequested = false;
+        pairingFailed = true;
+        logger.error({ error: error.message }, 'Gagal membuat pairing code; mencoba QR sebagai fallback.');
+        showQr(qr);
+      }
+    };
+
     socket.ev.on('connection.update', (update) => {
       if (socket !== sock) return;
-      const { connection, lastDisconnect, qr } = update;
+      const { connection, lastDisconnect, qr, isNewLogin } = update;
 
-      if (qr && (!shouldUsePairing || pairingFailed)) {
-        console.log('\nScan QR berikut dengan WhatsApp > Perangkat Tertaut:\n');
-        qrcode.generate(qr, { small: true });
+      if (qr) {
+        // Kode pairing hanya boleh diminta setelah update qr pertama.
+        // Sebelum itu WebSocket belum siap dan permintaan ditolak.
+        if (shouldUsePairing && !pairingFailed) {
+          if (!pairingRequested) void requestPairing(qr);
+        } else {
+          showQr(qr);
+        }
+      }
+
+      if (isNewLogin) {
+        logger.info('Perangkat berhasil ditautkan. WhatsApp akan memulai ulang koneksi.');
       }
 
       if (connection === 'open') {
@@ -136,43 +214,6 @@ async function startBot() {
       }
     });
 
-    if (shouldUsePairing) {
-      let phoneNumber = config.bot.pairing.phoneNumber;
-
-      if (!phoneNumber && process.stdin.isTTY) {
-        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-        phoneNumber = (await rl.question('Masukkan nomor bot tanpa + (contoh 6281234567890): '))
-          .replace(/[^\d]/g, '');
-        rl.close();
-      }
-
-      if (!phoneNumber) {
-        throw new Error(
-          'Nomor pairing belum diisi. Isi PAIRING_PHONE_NUMBER di .env atau jalankan di terminal interaktif.'
-        );
-      }
-
-      if (config.bot.pairing.customCode && config.bot.pairing.customCode.length !== 8) {
-        throw new Error('PAIRING_CODE harus tepat 8 karakter.');
-      }
-
-      try {
-        const code = await socket.requestPairingCode(
-          phoneNumber,
-          config.bot.pairing.customCode || undefined
-        );
-        const formattedCode = String(code).match(/.{1,4}/g)?.join('-') || code;
-
-        console.log('\n========================================');
-        console.log(`KODE PAIRING: ${formattedCode}`);
-        console.log('========================================');
-        console.log('Buka WhatsApp > Pengaturan > Perangkat Tertaut > Tautkan Perangkat > Tautkan dengan nomor telepon.');
-        console.log('Kode berlaku sementara. Jangan tutup proses sebelum login selesai.\n');
-      } catch (error) {
-        pairingFailed = true;
-        logger.error({ error: error.message }, 'Gagal membuat pairing code; mencoba QR sebagai fallback.');
-      }
-    }
   } finally {
     starting = false;
   }

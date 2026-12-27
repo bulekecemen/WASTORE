@@ -35,6 +35,12 @@ const toNumber = (value, fallback) => {
   return Number.isFinite(number) ? number : fallback;
 };
 
+const normalizePhone = (value = '') => {
+  let digits = String(value).replace(/\D/g, '');
+  if (digits.startsWith('0')) digits = `62${digits.slice(1)}`;
+  return digits;
+};
+
 const config = {
   bot: {
     name: process.env.BOT_NAME || 'Toko Bot MD',
@@ -52,8 +58,9 @@ const config = {
     pairing: {
       enabled: process.env.PAIRING_ENABLED !== 'false',
       // Nomor bot tanpa +, spasi, atau tanda hubung. Contoh: 6281234567890
-      phoneNumber: (process.env.PAIRING_PHONE_NUMBER || process.env.BOT_PHONE_NUMBER || '')
-        .replace(/[^\d]/g, ''),
+      phoneNumber: normalizePhone(
+        process.env.PAIRING_PHONE_NUMBER || process.env.BOT_PHONE_NUMBER || ''
+      ),
       // Opsional: kode custom tepat 8 karakter. Kosongkan untuk kode acak.
       customCode: (process.env.PAIRING_CODE || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
     }
