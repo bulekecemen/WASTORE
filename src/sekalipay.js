@@ -306,6 +306,25 @@ function normalizeVariant(raw, context = {}) {
 
   const categoryRaw = raw.category_name || raw.category || context.categoryName || 'Umum';
 
+  // Data region bisa ada di level produk, bukan di varian. Salin agar terdeteksi.
+  const productRaw = context.product && typeof context.product === 'object' ? context.product : {};
+  const productRegion =
+    productRaw.region ??
+    productRaw.region_name ??
+    productRaw.regionName ??
+    productRaw.country ??
+    productRaw.country_name ??
+    productRaw.countryName ??
+    null;
+  const rawWithRegion =
+    productRegion !== null &&
+    productRegion !== undefined &&
+    raw.region === undefined &&
+    raw.region_name === undefined &&
+    raw.country === undefined
+      ? { ...raw, region: productRegion }
+      : raw;
+
   return {
     id: variantId,
     itemId: variantId,
@@ -325,7 +344,7 @@ function normalizeVariant(raw, context = {}) {
     requiredFields: normalizeFields(raw.required_fields ?? raw.requiredFields),
     validation: normalizeValidation(raw.validation),
     sellerNote: raw.seller_note || raw.sellerNote || context.product?.seller_note || null,
-    raw
+    raw: rawWithRegion
   };
 }
 

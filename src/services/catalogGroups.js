@@ -187,6 +187,26 @@ export function extractRegion(name) {
         text = words.join(' ');
       }
     }
+
+    // 4. Region di depan nama: "ID 86 Diamonds", "Mobile Legends - ID" sudah tertangani,
+    //    atau "Indonesia 86 Diamonds".
+    if (!region && words.length > 1) {
+      const first = words[0];
+      if (/^[A-Z]{2,3}$/.test(first) && REGION_CODES.has(first.toLowerCase())) {
+        region = REGION_CODES.get(first.toLowerCase());
+        words.shift();
+        text = words.join(' ');
+      }
+    }
+    if (!region && words.length > 2) {
+      const firstTwo = words.slice(0, 2).join(' ');
+      const found = matchRegionToken(firstTwo, { allowCode: false });
+      if (found) {
+        region = found;
+        words.splice(0, 2);
+        text = words.join(' ');
+      }
+    }
   }
 
   const base = cleanBase(text);
@@ -216,8 +236,8 @@ export function getItemInfo(item = {}) {
   const variant = extractRegion(item.variantName || '');
   const game = product.base || String(item.productName || item.displayName || 'Produk');
 
-  let region = rawRegion || product.region || null;
-  if (!region && variant.region) region = variant.region;
+  // Urutan: region dari nama produk, nama varian, lalu field region mentah (termasuk dari produk).
+  const region = product.region || variant.region || rawRegion || null;
 
   const variantBase = variant.base || '';
   const variantLabel =

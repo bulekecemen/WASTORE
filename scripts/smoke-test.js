@@ -1651,6 +1651,34 @@ await test('category aliases map case-insensitively; unknown goes to lainnya', (
   assert.equal(getItemCategory(item), 'game');
 });
 
+await test('region is detected from prefix codes and product-level region field', async () => {
+  const { extractRegion, getItemInfo } = await import('../src/services/catalogGroups.js');
+  assert.equal(extractRegion('ID 86 Diamonds').region, 'Indonesia');
+  assert.equal(extractRegion('86 Diamonds MY').region, 'Malaysia');
+  assert.equal(extractRegion('Indonesia 86 Diamonds').region, 'Indonesia');
+  assert.equal(extractRegion('86 Diamonds').region, null);
+
+  const rows = normalizeCatalog({
+    data: [
+      {
+        id: 7,
+        name: 'Game',
+        products: [
+          {
+            id: 70,
+            name: 'Free Fire',
+            region: 'Indonesia',
+            variants: [
+              { id: 700, name: '70 Diamonds', price: 10000, stock: 1, order_process: 'auto' }
+            ]
+          }
+        ]
+      }
+    ]
+  });
+  assert.equal(getItemInfo(rows[0]).region, 'Indonesia');
+});
+
 await test('popular game ordering and duplicate names are merged', () => {
   const items = [
     { id: 1, category: 'Game', productName: 'Zeta Heroes', variantName: 'Pack', raw: {} },
