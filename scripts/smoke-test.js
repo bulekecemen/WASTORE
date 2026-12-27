@@ -25,7 +25,7 @@ const { getSession } = await import('../src/state.js');
 const { createNotifier } = await import('../src/notifier.js');
 const dbModule = await import('../src/db.js');
 const db = dbModule.default;
-const { pollPendingPayments, sendPaymentQr, normalizeChannelList } = await import('../src/services/paymentService.js');
+const { pollPendingPayments, sendPaymentQr, normalizeChannelList, orderKey } = await import('../src/services/paymentService.js');
 const {
   resolveCategoryKey,
   getItemCategory,
@@ -704,6 +704,70 @@ await test('game without region goes straight to product list', async () => {
   const rows = lastRows();
   assert.ok(rows.some((row) => row.id === 'buy:2003'));
   assert.ok(rows.some((row) => row.title === '70 Diamonds'));
+});
+
+await test('game with one region still asks region first, then lists only that region', async () => {
+  const gameCategory = catalogPayload.data.find((category) => category.name === 'Game');
+  const added = {
+    id: 33,
+    name: 'Apex Legends (Singapore)',
+    variants: [
+      {
+        id: 2004,
+        sku: 'APEX-SG',
+        name: '60 Coins',
+        price: 15000,
+        stock: 5,
+        order_process: 'auto',
+        required_fields: [],
+        validation: { available: false }
+      }
+    ]
+  };
+  gameCategory.products.push(added);
+  api.cache.clear();
+  try {
+    sent.length = 0;
+    assert.equal(await press(userA, 'catalog:game:Apex%20Legends:0'), 'store');
+    const regionIds = lastRows().map((row) => row.id);
+    assert.ok(regionIds.includes('catalog:region:Apex%20Legends:Singapura:0'));
+    assert.ok(!regionIds.some((id) => id.startsWith('buy:')));
+
+    sent.length = 0;
+    assert.equal(await press(userA, 'catalog:region:Apex%20Legends:Singapura:0'), 'store');
+    const ids = lastRows().map((row) => row.id);
+    assert.ok(ids.includes('buy:2004'));
+    assert.ok(!ids.includes('buy:2001'));
+    assert.ok(!ids.includes('buy:2003'));
+  } finally {
+    gameCategory.products.pop();
+    api.cache.clear();
+  }
+});
+
+await test('region without products shows unavailable message and region back button', async () => {
+  sent.length = 0;
+  assert.equal(await press(userA, 'catalog:region:Mobile%20Legends:Singapura:0'), 'store');
+  assert.match(lastBody(), /belum tersedia/i);
+  assert.match(lastBody(), /Singapura/);
+  const buttonIds = lastButtonIds();
+  assert.ok(buttonIds.includes('catalog:regions:Mobile%20Legends:0'));
+  assert.ok(buttonIds.includes('catalog:group:game:0'));
+});
+
+await test('order session stores selected game and region and shows them in summary', async () => {
+  sent.length = 0;
+  assert.equal(await press(userA, 'buy:2001'), 'store');
+  const order = getSession(orderKey(userA.jid));
+  assert.equal(order.catalog.category, 'game');
+  assert.equal(order.catalog.game, 'Mobile Legends');
+  assert.equal(order.catalog.region, 'Indonesia');
+
+  sent.length = 0;
+  await sendText(userA, '123456789');
+  assert.match(lastBody(), /Game: \*Mobile Legends\*/);
+  assert.match(lastBody(), /Region: \*Indonesia\*/);
+  await press(userA, 'store:cancel');
 });
 
 await test('legacy category button still lists products', async () => {

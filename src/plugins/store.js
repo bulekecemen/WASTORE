@@ -576,8 +576,10 @@ async function showGame(ctx, gameName, page = 0) {
       return;
     }
 
-    if (game.regions.size > 1) {
-      await showRegions(ctx, game.name);
+    // Game yang punya data region selalu lewat pemilihan region dulu,
+    // walaupun regionnya hanya satu. Game tanpa region langsung ke produk.
+    if (game.regions.size > 0) {
+      await showRegions(ctx, game.name, page);
       return;
     }
 
@@ -598,7 +600,12 @@ async function showRegions(ctx, gameName, page = 0) {
     }
 
     const entries = [...game.regions.values()]
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => {
+        // Indonesia selalu di atas, sisanya alfabetis.
+        if (a.name === 'Indonesia') return -1;
+        if (b.name === 'Indonesia') return 1;
+        return a.name.localeCompare(b.name);
+      })
       .map((region) => ({
         id: `catalog:region:${encodeURIComponent(game.name)}:${encodeURIComponent(region.name)}:0`,
         title: truncate(region.name, 24),
@@ -609,9 +616,14 @@ async function showRegions(ctx, gameName, page = 0) {
     if (regionless) {
       entries.push({
         id: `catalog:region:${encodeURIComponent(game.name)}:${encodeURIComponent('__none__')}:0`,
-        title: '🌐 Lainnya',
+        title: '🌐 Tanpa Region',
         description: `${regionless} produk`
       });
+    }
+
+    if (!entries.length) {
+      await showProducts(ctx, { game: game.name, page });
+      return;
     }
 
     const totalPages = Math.max(1, Math.ceil(entries.length / CATALOG_PER_PAGE));
@@ -631,7 +643,7 @@ async function showRegions(ctx, gameName, page = 0) {
 
     await ctx.sendList({
       title: `🌍 Region ${truncate(game.name, 28)}`,
-      body: `*${game.name}* punya beberapa pilihan region. Pilih region dulu.`,
+      body: `Pilih region untuk *${game.name}*. Produk yang tampil hanya dari region yang kamu pilih.`,
       footer: footerText(),
       buttonText: 'Pilih Region',
       sections: [{ title: 'Region', rows: rows.slice(0, MAX_LIST_ROWS) }]
@@ -649,6 +661,10 @@ async function showProducts(ctx, { category = '', keyword = '', game = '', regio
     let heading;
     let pageId;
     let emptyText;
+    let emptyButtons = [
+      { id: 'menu:catalog', text: '🛒 Katalog' },
+      { id: 'menu:home', text: '🏠 Menu' }
+    ];
 
     if (service) {
       // Layanan dalam satu kategori (mis. Netflix di Voucher): cocokkan nama layanan
@@ -679,6 +695,13 @@ async function showProducts(ctx, { category = '', keyword = '', game = '', regio
       const found = findGame(items, game);
       const gameName = found?.name || game;
       const regionKey = String(region || '').toLowerCase();
+
+      // Jangan campur produk lintas region: game yang punya region harus lewat pilih region.
+      if (!regionKey && found && found.regions.size > 0) {
+        await showRegions(ctx, gameName, page);
+        return;
+      }
+
       const gameEntries = found ? found.items : [];
       const filtered = regionKey
         ? gameEntries.filter((entry) => {
@@ -690,13 +713,29 @@ async function showProducts(ctx, { category = '', keyword = '', game = '', regio
         row: entry.item,
         label: entry.info.variantLabel || entry.item.displayName
       }));
-      const regionLabel = regionKey && regionKey !== '__none__' ? (filtered[0]?.info.region || region) : '';
-      heading = regionLabel ? `🛒 ${gameName} — ${regionLabel}` : `🛒 ${gameName}`;
+      const matchedRegion = regionKey && regionKey !== '__none__' ? found?.regions.get(regionKey) : null;
+      const regionLabel =
+        regionKey === '__none__' ? 'Tanpa Region' : matchedRegion?.name || (regionKey ? region : '');
+      heading = regionLabel && regionKey !== '__none__'
+        ? `🛒 ${gameName} — ${regionLabel}`
+        : `🛒 ${gameName}`;
       pageId = (number) =>
         regionKey
           ? `catalog:region:${encodeURIComponent(gameName)}:${encodeURIComponent(region)}:${number}`
           : `catalog:game:${encodeURIComponent(gameName)}:${number}`;
-      emptyText = 'Produk untuk pilihan ini belum tersedia.';
+      if (regionKey) {
+        emptyText = `Produk *${gameName}* untuk region *${regionLabel || '-'}* belum tersedia.`;
+        emptyButtons = [
+          { id: `catalog:regions:${encodeURIComponent(gameName)}:0`, text: '🌍 Pilih Region' },
+          { id: 'catalog:group:game:0', text: '🎮 Pilih Game' }
+        ];
+      } else {
+        emptyText = `Produk *${gameName}* belum tersedia.`;
+        emptyButtons = [
+          { id: 'catalog:group:game:0', text: '🎮 Pilih Game' },
+          { id: 'menu:catalog', text: '🛒 Katalog' }
+        ];
+      }
     } else {
       // Filter kategori bisa berupa nama kategori API, nama layanan/produk, atau kunci kategori baku.
       const wanted = String(category || '').trim().toLowerCase();
@@ -715,12 +754,10 @@ async function showProducts(ctx, { category = '', keyword = '', game = '', regio
 
     if (!entries.length) {
       await ctx.sendButtons({
-        title: 'Produk Tidak Ditemukan',
+        title: 'Produk Tidak Tersedia',
         body: emptyText,
-        buttons: [
-          { id: 'menu:catalog', text: '🛒 Katalog' },
-          { id: 'menu:home', text: '🏠 Menu' }
-        ]
+        footer: footerText(),
+        buttons: emptyButtons
       });
       return;
     }
@@ -783,14 +820,19 @@ async function showProduct(ctx, itemId) {
 
     const outOfStock = row.stock !== null && row.stock !== undefined && Number(row.stock) <= 0;
     const fav = db.isFavorite(ctx.jid, row.id);
+    const info = getItemInfo(row);
     const lines = [
       `*${row.displayName}*`,
       '',
-      `Kategori: ${row.category}`,
+      `Kategori: ${row.category}`
+    ];
+    if (getItemCategory(row) === 'game' && info.game) lines.push(`Game: ${info.game}`);
+    if (info.region) lines.push(`Region: ${info.region}`);
+    lines.push(
       `Harga: *${formatRupiah(row.price)}*`,
       `Stok: ${stockLabel(row)}`,
       `Proses: ${row.orderProcess}`
-    ];
+    );
     if (row.sku) lines.push(`SKU: ${row.sku}`);
     if (row.validation?.available) lines.push('🔍 Cek ID tersedia sebelum order');
     if (row.orderProcess === 'manual') lines.push('⏳ Produk manual: diproses admin setelah order');
@@ -897,8 +939,17 @@ async function startBuy(ctx, itemId) {
     const validated = getSession(VALIDATED_KEY(ctx.jid));
     const matched = validated && String(validated.itemId) === String(row.id) ? validated : null;
 
+    // Simpan pilihan game & region ikut sesi order supaya tidak tertukar saat checkout.
+    const rowInfo = getItemInfo(row);
+    const catalogSelection = {
+      category: getItemCategory(row),
+      game: rowInfo.game,
+      region: rowInfo.region || null
+    };
+
     const order = {
       row,
+      catalog: catalogSelection,
       step: null,
       quantity: Math.max(1, Number(config.sekalipay.defaultQuantity) || 1),
       fields: {},
@@ -1233,6 +1284,10 @@ async function sendSummary(ctx, order) {
   const qtyStep = req.steps.find((step) => step.key === 'provider_qty');
 
   const lines = ['📦 *Konfirmasi Order*', '', `Produk: *${row.displayName}*`];
+
+  const selection = order.catalog || getItemInfo(row);
+  if (selection?.category === 'game' && selection.game) lines.push(`Game: *${selection.game}*`);
+  if (selection?.region) lines.push(`Region: *${selection.region}*`);
 
   if (row.sku) lines.push(`SKU: ${row.sku}`);
   lines.push(`Qty: *${order.quantity}*`);
