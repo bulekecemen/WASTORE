@@ -8,6 +8,7 @@ import {
   addInvoiceForOrder,
   checkPaymentByRef,
   configurePayment,
+  ensurePoller,
   offerResellerTopup,
   orderKey,
   retryUncertainOrder,
@@ -29,6 +30,8 @@ export default {
 
   init(ctx) {
     configurePayment({ api: ctx.api, logger: ctx.logger, getSock: ctx.getSock });
+    // Lanjutkan polling tagihan pending yang tersimpan sebelum bot restart.
+    if (db.listPendingPurchases().some((record) => record.status === 'pending')) ensurePoller();
   },
 
   async onMessage(ctx, { text }) {

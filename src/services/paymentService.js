@@ -484,10 +484,12 @@ export async function selectChannelForOrder(ctx, order, service) {
 
 // ---------- Polling pembayaran ----------
 
-function ensurePoller() {
+export function ensurePoller() {
   if (pollTimer || !config.payment.enabled) return;
   const interval = Math.max(25, Math.min(Number(config.payment.pollIntervalMs) || 5000, 30000));
   pollTimer = setInterval(() => {
+    // Jangan proses tagihan tanpa koneksi WhatsApp agar notifikasi tidak hilang.
+    if (!activeSock()) return;
     pollPendingPayments().catch(() => {});
   }, interval);
   if (typeof pollTimer.unref === 'function') pollTimer.unref();
