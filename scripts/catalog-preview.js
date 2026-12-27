@@ -32,6 +32,55 @@ const items = await main().catch((error) => {
 console.log(`Total item: ${items.length}`);
 console.log(`Urutan kategori: ${config.catalog.categoryOrder.map((key) => categoryLabel(key)).join(', ')}\n`);
 
+// Mode debug satu game: node scripts/catalog-preview.js "Mobile Legends"
+// Menampilkan nama produk, contoh varian, dan field mentah untuk melihat cara API menandai region.
+const targetGame = String(process.argv[2] || '').trim().toLowerCase();
+if (targetGame) {
+  const gameItems = items.filter((item) => getItemCategory(item) === 'game');
+  const games = groupCatalog(gameItems);
+  const game = games.find((entry) => entry.name.toLowerCase().includes(targetGame));
+  if (!game) {
+    console.log(`Game "${process.argv[2]}" tidak ditemukan di kategori Game.`);
+    process.exit(0);
+  }
+  console.log(`== DEBUG GAME: ${game.name} (${game.items.length} produk) ==`);
+  console.log(`Region terdeteksi: ${[...game.regions.keys()].join(', ') || '(tidak ada)'}\n`);
+
+  const productNames = new Map();
+  for (const entry of game.items) {
+    const name = entry.item.productName || '-';
+    productNames.set(name, (productNames.get(name) || 0) + 1);
+  }
+  console.log('-- Nama produk (product_name) --');
+  for (const [name, count] of [...productNames.entries()].slice(0, 40)) {
+    console.log(`- "${name}": ${count} varian`);
+  }
+  if (productNames.size > 40) console.log(`... dan ${productNames.size - 40} nama produk lain`);
+  console.log('');
+
+  console.log('-- Contoh varian (nama | sku | raw region-like field) --');
+  for (const entry of game.items.slice(0, 25)) {
+    const item = entry.item;
+    const raw = item.raw && typeof item.raw === 'object' ? item.raw : {};
+    const regionFields = Object.entries(raw)
+      .filter(([key]) => /region|country|negara|wilayah/i.test(key))
+      .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
+      .join(', ');
+    console.log(
+      `- varian="${item.variantName || '-'}" | sku="${item.sku || '-'}" | region field: ${regionFields || '(tidak ada)'}`
+    );
+  }
+  console.log('');
+
+  console.log('-- Field mentah item pertama --');
+  const firstRaw = game.items[0]?.item?.raw || {};
+  for (const [key, value] of Object.entries(firstRaw)) {
+    const preview = typeof value === 'string' && value.length > 120 ? `${value.slice(0, 120)}...` : value;
+    console.log(`- ${key}: ${JSON.stringify(preview)}`);
+  }
+  process.exit(0);
+}
+
 const groups = groupByCategory(items);
 console.log('== KATEGORI ==');
 for (const group of groups) {
