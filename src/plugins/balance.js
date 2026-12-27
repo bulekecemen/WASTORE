@@ -34,7 +34,10 @@ export default {
       const balance = response.data?.balance ?? response.balance ?? response.data?.amount;
       await ctx.sendText(`💰 *Saldo SekaliPay*\n\n${formatRupiah(balance)}`);
     } catch (error) {
-      ctx.logger?.warn?.({ code: error.code, status: error.status }, 'Gagal cek saldo');
+      ctx.logger?.warn?.(
+        { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
+        'Gagal cek saldo'
+      );
       await ctx.sendText(`Gagal cek saldo: ${toUserMessage(error)}`);
     }
   }

@@ -279,7 +279,10 @@ async function showCategories(ctx, page = 0) {
       sections: [{ title: 'Kategori', rows: rows.slice(0, 10) }]
     });
   } catch (error) {
-    ctx.logger?.warn?.({ code: error.code, status: error.status }, 'Gagal memuat katalog');
+    ctx.logger?.warn?.(
+      { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
+      'Gagal memuat katalog'
+    );
     await ctx.sendText(`Gagal memuat katalog: ${toUserMessage(error)}`);
   }
 }
@@ -347,7 +350,10 @@ async function showProducts(ctx, { category = '', keyword = '', page = 0 } = {})
       sections: [{ title: truncate(heading, 24), rows: rows.slice(0, 10) }]
     });
   } catch (error) {
-    ctx.logger?.warn?.({ code: error.code, status: error.status }, 'Gagal memuat produk');
+    ctx.logger?.warn?.(
+      { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
+      'Gagal memuat produk'
+    );
     await ctx.sendText(`Gagal memuat produk: ${toUserMessage(error)}`);
   }
 }

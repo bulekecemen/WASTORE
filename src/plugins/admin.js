@@ -192,7 +192,10 @@ export default {
       });
       await ctx.sendText(['📜 *Mutasi Saldo Terakhir*', '', ...lines].join('\n'));
     } catch (error) {
-      ctx.logger?.warn?.({ code: error.code, status: error.status }, 'Gagal ambil mutasi');
+      ctx.logger?.warn?.(
+        { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
+        'Gagal ambil mutasi'
+      );
       await ctx.sendText(`Gagal mengambil mutasi: ${toUserMessage(error)}`);
     }
   },

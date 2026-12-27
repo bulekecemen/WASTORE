@@ -35,6 +35,8 @@ const MESSAGES = {
   PROVIDER_QTY_NOT_ALLOWED: 'Nominal tidak diizinkan untuk produk ini.',
   TIMEOUT: 'Server tidak merespons (timeout). Silakan coba lagi.',
   NETWORK_ERROR: 'Tidak bisa terhubung ke server. Periksa koneksi lalu coba lagi.',
+  HTTP_401: 'Akses ke SekaliPay ditolak (401). Periksa API key dan whitelist IP di dashboard SekaliPay.',
+  HTTP_403: 'Akses ke SekaliPay ditolak (403). Periksa izin akun atau whitelist IP di dashboard SekaliPay.',
   HTTP_5XX: 'Server sedang mengalami gangguan. Coba lagi beberapa saat.',
   INTERNAL_SERVER_ERROR: 'Server sedang mengalami gangguan. Coba lagi beberapa saat.'
 };

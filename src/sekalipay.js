@@ -59,9 +59,10 @@ export class SekaliPayClient {
       }
 
       if (!response.ok) {
-        const messageCode = isCode(data?.message) ? data.message : null;
-        const code = messageCode || data?.code || (response.status >= 500 ? 'HTTP_5XX' : `HTTP_${response.status}`);
-        const message = data?.error || (messageCode ? data.message : data?.message) || `HTTP ${response.status}`;
+        // Kode error bisa ada di error_code, code, atau message (dokumentasi SekaliPay).
+        const apiCode = [data?.error_code, data?.code, data?.message].find(isCode) || null;
+        const code = apiCode || (response.status >= 500 ? 'HTTP_5XX' : `HTTP_${response.status}`);
+        const message = data?.error || data?.message || data?.message_code || `HTTP ${response.status}`;
         throw new SekaliPayError(message, { status: response.status, code, data });
       }
 
