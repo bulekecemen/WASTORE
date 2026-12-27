@@ -8,7 +8,7 @@ Bot toko digital WhatsApp berbasis **Baileys 7.x** dengan menu tombol/list nativ
 
 **Katalog dan belanja**
 - Menu utama dengan tombol native flow (maks. 3 quick reply) dan list (maks. 10 baris).
-- Katalog dua tingkat: pilih nama game/produk dulu (mis. Mobile Legends, Free Fire, PUBG Mobile). Jika game punya beberapa region, muncul pilihan region dulu, baru daftar produk. Ada halaman dan pencarian `!cari <kata>`.
+- Katalog dua tingkat: pilih nama game/produk dulu (mis. Mobile Legends, Free Fire, PUBG Mobile). Jika game punya beberapa region, muncul pilihan region dulu, baru daftar produk. Ada juga pilihan **📂 Kategori** di layar katalog untuk melihat produk per kategori, halaman, dan pencarian `!cari <kata>`.
 - Halaman detail produk: harga, stok, SKU, proses, dan catatan penjual.
 - Favorit per user (`⭐ Favorit`), tersimpan di penyimpanan lokal.
 - Cek ID akun game/e-wallet (`POST /v1/item/validate`). Tombol **Check ID** hanya muncul jika `validation.available = true`. Hasil validasi dipakai otomatis saat order.
@@ -136,7 +136,7 @@ Format ID: `<fitur>:<aksi>[:id]`. Contoh:
 ```text
 menu:catalog, menu:topup, menu:favorites, menu:history, menu:home
 admin:open, admin:balance, admin:mutations, admin:stats, admin:locks, admin:leaderboard, admin:ip, admin:settings
-catalog:game:<game>:<halaman>, catalog:region:<game>:<region>:<halaman>, catalog:cats:<halaman>, catalog:search:<kata>:<halaman>
+catalog:game:<game>:<halaman>, catalog:region:<game>:<region>:<halaman>, catalog:cats:<halaman>, catalog:categories:<halaman>, catalog:cat:<kategori>:<halaman>, catalog:search:<kata>:<halaman>
 buy:<itemId>, view:<itemId>, fav:toggle:<itemId>
 validate:<itemId>, validate:cancel
 store:qty, store:back, store:skip, store:recheck, store:cancel

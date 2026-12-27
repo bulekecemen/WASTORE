@@ -577,7 +577,24 @@ await test('menu button opens game list with stable IDs', async () => {
   assert.ok(ids.includes('catalog:game:Mobile%20Legends:0'));
   assert.ok(ids.includes('catalog:game:Free%20Fire:0'));
   assert.ok(ids.includes('catalog:game:Gemini%20Advanced:0'));
+  assert.ok(ids.includes('catalog:categories:0'));
   assert.ok(!ids.includes('catalog:cat:Aplikasi%20Premium:0'));
+});
+
+await test('category option lists categories, then products', async () => {
+  sent.length = 0;
+  assert.equal(await press(userA, 'catalog:categories:0'), 'store');
+  const categoryRows = lastRows();
+  const categoryIds = categoryRows.map((row) => row.id);
+  assert.ok(categoryIds.includes('catalog:cat:Aplikasi%20Premium:0'));
+  assert.ok(categoryIds.includes('catalog:cat:Game:0'));
+  assert.ok(categoryIds.includes('catalog:cats:0'));
+
+  sent.length = 0;
+  assert.equal(await press(userA, 'catalog:cat:Game:0'), 'store');
+  const rows = lastRows();
+  assert.ok(rows.some((row) => row.id === 'buy:2001'));
+  assert.ok(rows.some((row) => row.id === 'buy:2003'));
 });
 
 await test('game with multiple regions asks region first, then lists products', async () => {
