@@ -178,7 +178,8 @@ ID tombol tidak bergantung pada teks tampilan dan stabil untuk routing.
 │   └── RESEARCH.md
 ├── scripts/
 │   ├── check.js
-│   └── smoke-test.js
+│   ├── smoke-test.js
+│   └── catalog-preview.js
 └── src/
     ├── index.js
     ├── helpers.js
@@ -303,8 +304,11 @@ Payload order memakai `carts[]` (default). Jika akun memakai payload lama, set `
 
 ```bash
 npm run check   # cek sintaks semua file JS
-npm run smoke   # 60 test alur dengan server SekaliPay tiruan (tanpa WhatsApp/jaringan)
+npm run smoke   # 61 test alur dengan server SekaliPay tiruan (tanpa WhatsApp/jaringan)
+node scripts/catalog-preview.js   # cek pengelompokan katalog SekaliPay asli tanpa WhatsApp
 ```
+
+`catalog-preview.js` membaca katalog dari `.env` Anda lalu menampilkan kategori, kategori yang masuk Lainnya (alias belum cocok), urutan game populer, region, dan layanan non-game. Tidak menampilkan API key.
 
 Smoke test mencakup: normalisasi katalog, batas tombol/list, kategori lebih dulu → game populer/alfabetis → region → produk, alias kategori, pagination aman (Kembali tidak terpotong), menu section premium, normalisasi channel, gateway webhook, rekonsiliasi cancel invoice, pencarian, favorit, detail produk, order auto, validasi ID + prefill, open denom (lock + JSON note + price refresh), SMM JSON note, form dinamis (field opsional/wajib), retry validasi, ubah qty, recovery timeout dengan `ref_id` sama, cancel melepas lock, order manual + notifier, channel top up on/off, validasi nominal, top up recovery, riwayat dan hak akses, saldo owner-only, broadcast opt-out, perintah admin, pembayaran otomatis QRIS + polling + order setelah lunas (tanpa order sebelum bayar), `paid_but_insufficient` + tagihan tambahan, tagihan kedaluwarsa, `!checkpayment`, pembayaran manual approve/reject/`deductAfterApproval=false`, postpaid inquiry + `inquiry_token`, dan `!menu` di tengah flow.
 

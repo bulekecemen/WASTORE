@@ -608,16 +608,77 @@ await test('non-game category groups services, then lists products', async () =>
   sent.length = 0;
   assert.equal(await press(userA, 'catalog:group:voucher:0'), 'store');
   const serviceIds = lastRows().map((row) => row.id);
-  assert.ok(serviceIds.includes('catalog:cat:Gemini%20Advanced:0'));
-  assert.ok(serviceIds.includes('catalog:cat:Instagram%20SMM:0'));
+  assert.ok(serviceIds.includes('catalog:svc:voucher:Gemini%20Advanced:0'));
+  assert.ok(serviceIds.includes('catalog:svc:voucher:Instagram%20SMM:0'));
   assert.ok(serviceIds.includes('catalog:categories:0'));
 
   sent.length = 0;
-  assert.equal(await press(userA, 'catalog:cat:Gemini%20Advanced:0'), 'store');
+  assert.equal(await press(userA, 'catalog:svc:voucher:Gemini%20Advanced:0'), 'store');
   const ids = lastRows().map((row) => row.id);
   assert.ok(ids.includes('buy:3342'));
   assert.ok(ids.includes('buy:1001'));
   assert.ok(!ids.includes('buy:1725'));
+});
+
+await test('service with region in product name groups and filters correctly', async () => {
+  const added = {
+    id: 960,
+    name: 'Voucher',
+    products: [
+      {
+        id: 9600,
+        name: 'Netflix (Indonesia)',
+        variants: [
+          {
+            id: 96001,
+            sku: 'NFLX-ID',
+            name: '1 Bulan',
+            price: 50000,
+            stock: 5,
+            order_process: 'auto',
+            required_fields: [],
+            validation: { available: false }
+          }
+        ]
+      },
+      {
+        id: 9601,
+        name: 'Netflix (Malaysia)',
+        variants: [
+          {
+            id: 96002,
+            sku: 'NFLX-MY',
+            name: '1 Bulan',
+            price: 55000,
+            stock: 5,
+            order_process: 'auto',
+            required_fields: [],
+            validation: { available: false }
+          }
+        ]
+      }
+    ]
+  };
+  catalogPayload.data.push(added);
+  api.cache.clear();
+  try {
+    sent.length = 0;
+    assert.equal(await press(userA, 'catalog:group:voucher:0'), 'store');
+    const serviceIds = lastRows().map((row) => row.id);
+    assert.ok(serviceIds.includes('catalog:svc:voucher:Netflix:0'));
+    assert.ok(!serviceIds.some((id) => id.includes('Netflix%20(')));
+
+    sent.length = 0;
+    assert.equal(await press(userA, 'catalog:svc:voucher:Netflix:0'), 'store');
+    const ids = lastRows().map((row) => row.id);
+    assert.ok(ids.includes('buy:96001'));
+    assert.ok(ids.includes('buy:96002'));
+    assert.ok(!ids.includes('buy:1001'));
+    assert.ok(!ids.includes('buy:1725'));
+  } finally {
+    catalogPayload.data.pop();
+    api.cache.clear();
+  }
 });
 
 await test('game with multiple regions asks region first, then lists products', async () => {
@@ -1568,6 +1629,7 @@ await test('postpaid: inquiry lalu order memakai inquiry_token', async () => {
 
 // ---------- Katalog lanjutan, top up, menu ----------
 console.log('\n▶ Katalog lanjutan, menu, top up');
+
 
 await test('category aliases map case-insensitively; unknown goes to lainnya', () => {
   assert.equal(resolveCategoryKey('Top Up Game'), 'game');

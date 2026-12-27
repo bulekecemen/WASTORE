@@ -24,6 +24,7 @@ import {
   categoryLabel,
   findGame,
   getItemCategory,
+  getItemInfo,
   groupByCategory,
   groupCatalog,
   resolveCategoryKey
@@ -242,6 +243,16 @@ export default {
       return true;
     }
 
+    if (id.startsWith('catalog:svc:')) {
+      const parts = id.split(':');
+      await showProducts(ctx, {
+        group: decodeURIComponent(parts[2] || ''),
+        service: decodeURIComponent(parts[3] || ''),
+        page: Number(parts[4]) || 0
+      });
+      return true;
+    }
+
     if (id.startsWith('catalog:cat:')) {
       const parts = id.split(':');
       await showProducts(ctx, {
@@ -434,7 +445,7 @@ async function showGroup(ctx, groupKey, page = 0) {
 
     // Hanya satu layanan: langsung tampilkan produk/varian.
     if (services.length <= 1) {
-      await showProducts(ctx, { category: services[0]?.name || categoryLabel(key), page });
+      await showProducts(ctx, { group: key, service: services[0]?.name || '', page });
       return;
     }
 
@@ -448,7 +459,7 @@ async function showGroup(ctx, groupKey, page = 0) {
         ? `${service.items.length} produk • ${regionCount} region`
         : `${service.items.length} produk`;
       return {
-        id: `catalog:cat:${encodeURIComponent(service.name)}:0`,
+        id: `catalog:svc:${key}:${encodeURIComponent(service.name)}:0`,
         title: truncate(service.name, 24),
         description: truncate(description, 72)
       };
@@ -631,7 +642,7 @@ async function showRegions(ctx, gameName, page = 0) {
   }
 }
 
-async function showProducts(ctx, { category = '', keyword = '', game = '', region = '', page = 0 } = {}) {
+async function showProducts(ctx, { category = '', keyword = '', game = '', region = '', group = '', service = '', page = 0 } = {}) {
   try {
     const items = await ctx.api.items();
     let entries;
@@ -639,7 +650,22 @@ async function showProducts(ctx, { category = '', keyword = '', game = '', regio
     let pageId;
     let emptyText;
 
-    if (keyword) {
+    if (service) {
+      // Layanan dalam satu kategori (mis. Netflix di Voucher): cocokkan nama layanan
+      // setelah region dilepas, agar varian lintas region tetap masuk kelompok yang benar.
+      const wantedService = String(service).trim().toLowerCase();
+      const wantedGroup = group ? resolveCategoryKey(group) : '';
+      entries = items
+        .filter((row) => {
+          if (wantedGroup && getItemCategory(row) !== wantedGroup) return false;
+          return getItemInfo(row).game.toLowerCase() === wantedService;
+        })
+        .map((row) => ({ row, label: row.displayName }));
+      heading = `🛒 ${service}`;
+      pageId = (number) =>
+        `catalog:svc:${encodeURIComponent(group || wantedGroup)}:${encodeURIComponent(service)}:${number}`;
+      emptyText = 'Layanan ini belum punya produk.';
+    } else if (keyword) {
       const query = keyword.toLowerCase();
       entries = items
         .filter((row) =>
