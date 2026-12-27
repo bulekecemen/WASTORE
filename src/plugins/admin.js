@@ -1,5 +1,5 @@
 import config from '../../config.js';
-import { isOwner, truncate, formatDateTimeLoose, formatRupiah, footerText } from '../helpers.js';
+import { isOwner, truncate, formatDateTimeLoose, formatRupiah, footerText, getPublicIp } from '../helpers.js';
 import { toUserMessage } from '../errors.js';
 import db from '../db.js';
 
@@ -43,6 +43,12 @@ export default {
     if ([`${prefix}mutasi`, '/mutasi', `${prefix}mutations`].includes(lower)) {
       if (!isOwner(ctx)) return false;
       await this.showMutations(ctx);
+      return true;
+    }
+
+    if ([`${prefix}ip`, '/ip'].includes(lower)) {
+      if (!isOwner(ctx)) return false;
+      await this.showPublicIp(ctx);
       return true;
     }
 
@@ -113,11 +119,26 @@ export default {
       await this.showLeaderboard(ctx);
       return true;
     }
+    if (id === 'admin:ip') {
+      await this.showPublicIp(ctx);
+      return true;
+    }
     if (id === 'admin:settings') {
       await ctx.sendText(settingsText());
       return true;
     }
     return false;
+  },
+
+  async showPublicIp(ctx) {
+    const ip = await getPublicIp({ force: true });
+    if (!ip) {
+      await ctx.sendText('Gagal mendeteksi IP publik. Cek koneksi internet lalu coba lagi.');
+      return;
+    }
+    await ctx.sendText(
+      `🌐 *IP Publik Perangkat*\n\n${ip}\n\nWhitelist IP ini di SekaliPay jika API menolak akses (401/403).`
+    );
   },
 
   async showPanel(ctx) {
@@ -140,6 +161,7 @@ export default {
           title: 'Lainnya',
           rows: [
             { id: 'admin:leaderboard', title: '🏆 Leaderboard', description: 'Top 10 reseller (disensor)' },
+            { id: 'admin:ip', title: '🌐 IP Publik', description: 'IP untuk whitelist di SekaliPay' },
             { id: 'admin:settings', title: '⚙️ Pengaturan', description: 'Konfigurasi aktif tanpa API key' }
           ]
         }

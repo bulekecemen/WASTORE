@@ -18,6 +18,7 @@ import {
   getSenderNumber,
   getText,
   isOwner,
+  getPublicIp,
   sendButtons,
   sendList
 } from './helpers.js';
@@ -421,6 +422,10 @@ loadPlugins({ api, config, logger })
     if (!config.sekalipay.apiKey) {
       logger.warn('SEKALIPAY_API_KEY belum diisi. Fitur SekaliPay tidak akan berfungsi.');
     }
+
+    const publicIp = await getPublicIp();
+    if (publicIp) logger.info({ ip: publicIp }, `IP publik perangkat: ${publicIp} (whitelist IP ini di SekaliPay jika perlu)`);
+    else logger.warn('IP publik perangkat tidak bisa dideteksi. Cek koneksi internet.');
 
     await startBot();
   })

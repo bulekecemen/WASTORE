@@ -112,6 +112,7 @@ Tekan `Ctrl+C` untuk berhenti.
 | `!saldo` | Cek saldo reseller (owner-only secara default) |
 | `!admin` | Panel admin: saldo, mutasi, statistik, locks, leaderboard, settings (owner) |
 | `!mutasi` | Mutasi saldo terakhir (owner) |
+| `!ip` | Tampilkan IP publik perangkat untuk whitelist SekaliPay (owner) |
 | `!stop` | Berhenti menerima broadcast |
 | `!owner` | Kontak admin |
 | `!settings` | Konfigurasi aman (owner) |
@@ -126,7 +127,7 @@ Format ID: `<fitur>:<aksi>[:id]`. Contoh:
 
 ```text
 menu:catalog, menu:topup, menu:favorites, menu:history, menu:home
-admin:open, admin:balance, admin:mutations, admin:stats, admin:locks, admin:leaderboard, admin:settings
+admin:open, admin:balance, admin:mutations, admin:stats, admin:locks, admin:leaderboard, admin:ip, admin:settings
 catalog:cat:<kategori>:<halaman>, catalog:cats:<halaman>, catalog:search:<kata>:<halaman>
 buy:<itemId>, view:<itemId>, fav:toggle:<itemId>
 validate:<itemId>, validate:cancel

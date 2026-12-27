@@ -303,3 +303,25 @@ export function footerText() {
 }
 
 export const cleanDigits = (value = '') => String(value).replace(/[^\d]/g, '');
+
+let cachedPublicIp = null;
+
+// Ambil IP publik perangkat (untuk whitelist IP di SekaliPay). Hasil di-cache.
+export async function getPublicIp({ force = false } = {}) {
+  if (cachedPublicIp && !force) return cachedPublicIp;
+  const sources = ['https://api.ipify.org', 'https://ipv4.icanhazip.com'];
+  for (const url of sources) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      if (!response.ok) continue;
+      const text = (await response.text()).trim();
+      if (/^[0-9a-fA-F:.]{3,45}$/.test(text)) {
+        cachedPublicIp = text;
+        return text;
+      }
+    } catch {
+      // Coba sumber berikutnya.
+    }
+  }
+  return cachedPublicIp;
+}
