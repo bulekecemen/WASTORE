@@ -7,6 +7,7 @@ import {
   makeRefId,
   sendButtons,
   sendLongText,
+  sendTextWithButtons,
   truncate
 } from '../helpers.js';
 import { toUserMessage } from '../errors.js';
@@ -325,17 +326,18 @@ export async function approveManualOrder(ctx, refId) {
     clearIfManualSession(record.jid, refId);
 
     try {
-      await sendLongText(userCtx, `✅ *Pembayaran disetujui owner*\n\n${formatTransaction(result)}`);
-      await userCtx.sendButtons({
-        title: 'Pesanan Diproses',
-        body: `Ref: ${data.ref_id || refId}`,
-        footer: footerText(),
-        buttons: [
-          { id: `trx:detail:${data.ref_id || refId}`, text: '🔎 Cek Status' },
-          { id: 'menu:history', text: '🧾 Riwayat' },
-          { id: 'menu:home', text: '🏠 Menu' }
-        ]
-      });
+      await sendTextWithButtons(
+        userCtx,
+        `✅ *Pembayaran disetujui owner*\n\n${formatTransaction(result)}`,
+        {
+          footer: footerText(),
+          buttons: [
+            { id: `trx:detail:${data.ref_id || refId}`, text: '🔎 Cek Status' },
+            { id: 'menu:history', text: '🧾 Riwayat' },
+            { id: 'menu:home', text: '🏠 Menu' }
+          ]
+        }
+      );
     } catch (error) {
       ctx.logger?.warn?.({ error: error.message }, 'Gagal kirim hasil order manual ke user');
     }

@@ -1,5 +1,5 @@
 import config from '../../config.js';
-import { isOwner, sendLongText, truncate, formatRupiah } from '../helpers.js';
+import { isOwner, sendTextWithButtons, truncate, formatRupiah } from '../helpers.js';
 import { formatTransaction, formatTopup } from '../order.js';
 import { toUserMessage } from '../errors.js';
 import { detectKind, ownershipAllowed, refreshStoredRecord } from '../transactions-service.js';
@@ -107,11 +107,7 @@ export default {
         : formatTransaction(response, { title: '🔎 *Status Transaksi*' });
 
       const statusChanged = updated && previousStatus && updated.status !== String(previousStatus).toLowerCase();
-      await sendLongText(ctx, statusChanged ? `${text}\n\n🔄 Status diperbarui.` : text);
-
-      await ctx.sendButtons({
-        title: 'Status Transaksi',
-        body: `Ref: ${refId}`,
+      await sendTextWithButtons(ctx, statusChanged ? `${text}\n\n🔄 Status diperbarui.` : text, {
         footer: config.bot.footer.replace('{name}', config.bot.name),
         buttons: [
           { id: `trx:refresh:${refId}`, text: '🔄 Refresh' },

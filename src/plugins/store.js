@@ -1,5 +1,5 @@
 import config from '../../config.js';
-import { formatRupiah, footerText, sendLongText, truncate } from '../helpers.js';
+import { formatRupiah, footerText, sendLongText, sendTextWithButtons, truncate } from '../helpers.js';
 import { getSession, setSession, updateSession, clearSession } from '../state.js';
 import { toUserMessage } from '../errors.js';
 import {
@@ -1422,10 +1422,7 @@ async function finalizeSuccess(ctx, key, order, result) {
     terminal: isOrderTerminal(result)
   });
 
-  await sendLongText(ctx, formatTransaction(result));
-  await ctx.sendButtons({
-    title: 'Pesanan Diproses',
-    body: `Ref: ${refId}`,
+  await sendTextWithButtons(ctx, formatTransaction(result), {
     footer: footerText(),
     buttons: [
       { id: `trx:detail:${refId}`, text: '🔎 Cek Status' },

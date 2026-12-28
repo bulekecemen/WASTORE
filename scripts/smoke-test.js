@@ -429,7 +429,8 @@ async function press(ctx, id) {
 
 const last = () => sent[sent.length - 1];
 const textsSince = (index) => sent.slice(index).map((entry) => JSON.stringify(entry.payload)).join('\n');
-const allTextSince = (index) => sent.slice(index).map((entry) => entry.payload?.text || '').join('\n');
+const payloadText = (entry) => String(entry.payload?.text || entry.payload?.interactive?.body?.text || entry.payload?.interactive?.body || '');
+const allTextSince = (index) => sent.slice(index).map(payloadText).join('\n');
 const lastBody = () => {
   const payload = last()?.payload || {};
   return String(payload.text || payload.interactive?.body || '');
@@ -951,8 +952,8 @@ await test('auto order (unlimited stock): no lock, completes, saved to history',
   await press(userA, 'buy:1001');
   assert.deepEqual(lastButtonIds(), ['pay:auto', 'pay:manual', 'order:cancel']);
   await payAutoWithQris(userA);
-  assert.ok(sent.some((entry) => String(entry.payload?.text || '').includes('user@mail.com|secret')));
-  assert.ok(sent.some((entry) => String(entry.payload?.text || '').includes('Jangan ganti password.')));
+  assert.ok(sent.some((entry) => payloadText(entry).includes('user@mail.com|secret')));
+  assert.ok(sent.some((entry) => payloadText(entry).includes('Jangan ganti password.')));
 
   const requests = mock.requests.slice(start);
   assert.ok(!requests.some((request) => request.path === '/v1/item/lock'));
@@ -1501,7 +1502,7 @@ await test('customer_topup: invoice QRIS, poll paid, order dibuat otomatis', asy
     assert.equal(create.body.carts[0].item_id, 1001);
     assert.notEqual(create.body.ref_id, refTopup, 'ref order beda dari ref top up');
     assert.match(create.body.ref_id, /^WA-/);
-    assert.ok(sent.some((entry) => String(entry.payload?.text || '').includes('user@mail.com|secret')));
+    assert.ok(sent.some((entry) => payloadText(entry).includes('user@mail.com|secret')));
     const orders = db.listUserOrders(u.jid);
     assert.equal(orders.length, 1);
     assert.equal(db.getPendingPurchase(refTopup), null);
@@ -1546,7 +1547,7 @@ await test('pembayaran otomatis tetap buat QR walau saldo cukup, lalu lanjutkan 
     await pollPendingPayments({ force: true, api, sock });
     const create = mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').pop();
     assert.equal(create.body.carts[0].item_id, 1001);
-    assert.ok(sent.some((entry) => String(entry.payload?.text || '').includes('user@mail.com|secret')));
+    assert.ok(sent.some((entry) => payloadText(entry).includes('user@mail.com|secret')));
   } finally {
     mock.balance = 250000;
   }
@@ -1645,7 +1646,7 @@ await test('owner !checkpayment mengecek tagihan dan melanjutkan order saat luna
     await sendText(owner, `!checkpayment ${ref}`);
     const create = mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').pop();
     assert.equal(create.body.carts[0].item_id, 1001);
-    assert.ok(sent.some((entry) => entry.to === u.jid && String(entry.payload?.text || '').includes('user@mail.com|secret')));
+    assert.ok(sent.some((entry) => entry.to === u.jid && payloadText(entry).includes('user@mail.com|secret')));
     assert.match(allTextSince(0), /lunas/i);
   } finally {
     config.payment.auto.strategy = originalStrategy;
@@ -1688,7 +1689,7 @@ await test('manual payment: bukti dikirim, owner dapat Approve/Reject, approve m
   assert.equal(create.body.ref_id, refId);
   assert.equal(db.getManualOrder(refId).status, 'approved');
   assert.ok(db.getOrder(refId), 'order tersimpan');
-  assert.ok(sent.some((entry) => entry.to === u.jid && String(entry.payload?.text || '').includes('user@mail.com|secret')));
+  assert.ok(sent.some((entry) => entry.to === u.jid && payloadText(entry).includes('user@mail.com|secret')));
   assert.equal(getSession(`order:${u.jid}`), null);
 });
 
@@ -1710,7 +1711,7 @@ await test('manual payment: reject tidak memotong saldo dan user diberi tahu', a
   assert.equal(mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').length, trxBefore);
   assert.equal(db.getManualOrder(refId).status, 'rejected');
   assert.equal(db.getOrder(refId), null);
-  assert.ok(sent.some((entry) => entry.to === u.jid && /ditolak/i.test(String(entry.payload?.text || ''))));
+  assert.ok(sent.some((entry) => entry.to === u.jid && /ditolak/i.test(payloadText(entry))));
   assert.equal(getSession(`order:${u.jid}`), null);
 });
 
@@ -1734,7 +1735,7 @@ await test('manual payment: deductAfterApproval=false hanya mencatat approval', 
     await press(owner, `admin:approve:${refId}`);
     assert.equal(mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/trx').length, trxBefore);
     assert.equal(db.getManualOrder(refId).status, 'approved');
-    assert.ok(sent.some((entry) => entry.to === u.jid && /dikonfirmasi/i.test(String(entry.payload?.text || ''))));
+    assert.ok(sent.some((entry) => entry.to === u.jid && /dikonfirmasi/i.test(payloadText(entry))));
   } finally {
     config.payment.manual.deductAfterApproval = original;
   }

@@ -315,6 +315,18 @@ export async function sendLongText(ctx, text) {
   }
 }
 
+// Kirim teks dan tombol dalam satu pesan agar tidak terpisah jadi dua pesan.
+// Jika teks lebih dari batas body tombol (1024), teks dikirim dulu lalu tombol.
+export async function sendTextWithButtons(ctx, text, { title, footer, buttons = [] } = {}) {
+  const content = String(text ?? '');
+  if (content.length > 1024) {
+    await sendLongText(ctx, content);
+    await ctx.sendButtons({ title, footer, buttons });
+    return;
+  }
+  await ctx.sendButtons({ title, body: content, footer, buttons });
+}
+
 // ---------- Grup (akszyn) ----------
 const CONTEXT_CONTENT_KEYS = [
   'extendedTextMessage',

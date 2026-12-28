@@ -7,7 +7,7 @@ import {
   makeRefId,
   sendButtons,
   sendList,
-  sendLongText,
+  sendTextWithButtons,
   truncate
 } from '../helpers.js';
 import { unwrapData, isNotFoundError } from '../sekalipay.js';
@@ -989,10 +989,7 @@ export async function notifyOrderSuccess(ctx, order, result) {
     terminal: isOrderTerminal(result)
   });
 
-  await sendLongText(ctx, formatTransaction(result));
-  await ctx.sendButtons({
-    title: 'Pesanan Diproses',
-    body: `Ref: ${refId}`,
+  await sendTextWithButtons(ctx, formatTransaction(result), {
     footer: footerText(),
     buttons: [
       { id: `trx:detail:${refId}`, text: '🔎 Cek Status' },
