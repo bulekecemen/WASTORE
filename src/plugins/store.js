@@ -654,6 +654,22 @@ async function showRegions(ctx, gameName, page = 0) {
   }
 }
 
+// Urutkan daftar produk dari harga termurah ke termahal. Produk SMM tidak diubah urutannya.
+function sortEntriesByPrice(entries = []) {
+  const priceOf = (row) => {
+    const value = Number(row?.price);
+    return Number.isFinite(value) ? value : Number.MAX_SAFE_INTEGER;
+  };
+  const nonSmm = [];
+  const smm = [];
+  for (const entry of entries) {
+    if (getItemCategory(entry.row) === 'smm') smm.push(entry);
+    else nonSmm.push(entry);
+  }
+  nonSmm.sort((a, b) => priceOf(a.row) - priceOf(b.row) || String(a.label || '').localeCompare(String(b.label || '')));
+  return [...nonSmm, ...smm];
+}
+
 async function showProducts(ctx, { category = '', keyword = '', game = '', region = '', group = '', service = '', page = 0 } = {}) {
   try {
     const items = await ctx.api.items();
@@ -751,6 +767,8 @@ async function showProducts(ctx, { category = '', keyword = '', game = '', regio
       pageId = (number) => `catalog:cat:${encodeURIComponent(category)}:${number}`;
       emptyText = 'Kategori ini belum punya produk.';
     }
+
+    entries = sortEntriesByPrice(entries);
 
     if (!entries.length) {
       await ctx.sendButtons({
