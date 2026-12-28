@@ -12,8 +12,8 @@ import {
   getAfk,
   getGroupSettings,
   listWarns,
-  participantCandidates,
   participantJid,
+  resolveMember,
   resetWarn,
   setAfk,
   updateGroupSettings,
@@ -34,13 +34,25 @@ function pickTarget(ctx) {
   return null;
 }
 
+function senderOf(ctx) {
+  const member =
+    ctx.senderMember ||
+    resolveMember(ctx.participants, [ctx.sender, ctx.senderActionJid, ...(ctx.senderIds || [])].filter(Boolean));
+  return {
+    member,
+    mentionJid: member?.mentionJid || ctx.sender,
+    actionJid: member?.actionJid || ctx.senderActionJid || ctx.sender
+  };
+}
+
 function tag(jid) {
   return `@${userPart(jid)}`;
 }
 
 async function deleteAndWarn(ctx, reason, { silent = false } = {}) {
   const settings = getGroupSettings(ctx.jid);
-  const senderJid = ctx.sender || participantJid(findParticipant(ctx.participants, ctx.senderIds)) || ctx.sender;
+  const sender = senderOf(ctx);
+  const senderJid = sender.mentionJid;
   try {
     await ctx.sock.sendMessage(ctx.jid, { delete: ctx.message.key });
   } catch (error) {
@@ -49,8 +61,7 @@ async function deleteAndWarn(ctx, reason, { silent = false } = {}) {
 
   const result = addWarn(ctx.jid, senderJid, reason);
   if (result.kick && ctx.botIsAdmin) {
-    const participant = findParticipant(ctx.participants, ctx.senderIds);
-    const targetId = participant?.id || participant?.jid || senderJid;
+    const targetId = sender.actionJid || senderJid;
     try {
       await ctx.sock.groupParticipantsUpdate(ctx.jid, [targetId], 'remove');
       await ctx.reply(
@@ -144,11 +155,16 @@ export default {
         return true;
       }
       const reason = args.filter((item) => !/\d{6,}/.test(item)).join(' ') || rest.replace(/@\S+/g, '').trim() || 'Tanpa alasan';
-      const participant = findParticipant(ctx.participants, [target]);
-      const targetJid = participantJid(participant) || target;
+      const targetMember = resolveMember(ctx.participants, [target]);
+      if (!targetMember) {
+        // Target di luar grup: tolak agar warning tidak nyasar.
+        await ctx.reply('❌ Target tidak ditemukan di grup ini.');
+        return true;
+      }
+      const targetJid = targetMember?.mentionJid || target;
       const result = addWarn(ctx.jid, targetJid, reason || 'Tanpa alasan');
       if (result.kick && ctx.botIsAdmin) {
-        const targetId = participant?.id || participant?.jid || target;
+        const targetId = targetMember?.actionJid || targetJid;
         try {
           await ctx.sock.groupParticipantsUpdate(ctx.jid, [targetId], 'remove');
           await ctx.reply(`🚫 ${tag(targetJid)} mencapai ${result.count}/${result.max} warning dan dikeluarkan dari grup.`, {
@@ -186,9 +202,11 @@ export default {
         await ctx.reply(`Gunakan: *${prefix}resetwarn @user*`);
         return true;
       }
-      const removed = resetWarn(ctx.jid, target);
-      await ctx.reply(removed ? `✅ Warning ${tag(target)} direset.` : `ℹ️ ${tag(target)} tidak punya warning.`, {
-        mentions: [target]
+      const targetMember = resolveMember(ctx.participants, [target]);
+      const targetJid = targetMember?.mentionJid || target;
+      const removed = resetWarn(ctx.jid, targetJid);
+      await ctx.reply(removed ? `✅ Warning ${tag(targetJid)} direset.` : `ℹ️ ${tag(targetJid)} tidak punya warning.`, {
+        mentions: [targetJid]
       });
       return true;
     }
@@ -269,10 +287,11 @@ export default {
       }
     }
 
+    if (ctx.senderIsBot) return false;
     if (ctx.isAdmin || ctx.isOwner) return false;
 
     const content = ctx.message?.message || {};
-    const senderJid = ctx.sender;
+    const senderJid = senderOf(ctx).mentionJid;
 
     if (settings.antilink && raw && containsLink(raw)) {
       await deleteAndWarn(ctx, 'Mengirim link', { silent: true });

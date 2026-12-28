@@ -3,6 +3,7 @@ import { footerText, truncate } from '../helpers.js';
 import {
   getGroupSettings,
   participantJid,
+  resolveMember,
   updateGroupSettings,
   userPart
 } from '../services/groupStore.js';
@@ -115,7 +116,12 @@ export default {
     if (!settings[kind]?.enabled) return;
     const subject = groupMetadata?.subject || 'Grup';
     const desc = groupMetadata?.desc || '';
-    const targets = participants.map((p) => participantJid(p)).filter(Boolean);
+    const targets = participants
+      .map((p) => {
+        const raw = participantJid(p);
+        return resolveMember([p], [raw])?.mentionJid || raw;
+      })
+      .filter(Boolean);
     if (!targets.length) return;
 
     for (const target of targets) {

@@ -1,7 +1,14 @@
 import config from '../../config.js';
 import { downloadMediaMessage } from 'baileys';
 import { footerText, formatDateTimeLoose, truncate } from '../helpers.js';
-import { digitsOf, findParticipant, participantCandidates, participantJid, isParticipantAdmin } from '../services/groupStore.js';
+import {
+  collectBotIds,
+  isParticipantAdmin,
+  participantJid,
+  resolveMember,
+  sameMember,
+  sameUser
+} from '../services/groupStore.js';
 
 /**
  * Perintah admin grup (akszyn).
@@ -44,11 +51,10 @@ function resolveTarget(ctx) {
   return null;
 }
 
-function targetIdInGroup(ctx, targetJid) {
-  const participant = findParticipant(ctx.participants, [targetJid]);
-  if (!participant) return null;
-  const candidates = participantCandidates(participant);
-  return participant.jid || participant.id || candidates[0] || null;
+function mentionJidsOf(participants = []) {
+  return participants
+    .map((participant) => resolveMember([participant], [participantJid(participant)])?.mentionJid || participantJid(participant))
+    .filter(Boolean);
 }
 
 function mentionTag(jid) {
@@ -103,7 +109,9 @@ export default {
         await ctx.reply('❌ Tidak ada member di grup ini.');
         return true;
       }
-      const mentions = participants.map((p) => participantJid(p)).filter(Boolean);
+      const mentions = mentionJidsOf(participants);
+      const senderMember =
+        ctx.senderMember || resolveMember(participants, [ctx.sender, ctx.senderActionJid, ...ctx.senderIds].filter(Boolean));
       const caption = rest || 'Tag All Members';
 
       if (cmd === 'hidetag') {
@@ -154,9 +162,9 @@ export default {
       }
 
       const lines = participants
-        .filter((p) => !participantCandidates(p).some((id) => ctx.senderIds.some((s) => digitsOf(s) === digitsOf(id) && digitsOf(s))))
-        .map((p) => mentionTag(participantJid(p)));
-      const list = (lines.length ? lines : participants.map((p) => mentionTag(participantJid(p)))).join('\n');
+        .filter((p) => !senderMember || p !== senderMember.participant)
+        .map((p) => mentionTag(resolveMember([p], [participantJid(p)])?.mentionJid || participantJid(p)));
+      const list = (lines.length ? lines : participants.map((p) => mentionTag(resolveMember([p], [participantJid(p)])?.mentionJid || participantJid(p)))).join('\n');
       await ctx.sock.sendMessage(ctx.jid, {
         text: `*Pesan:* ${caption}\n\n━━━ ${participants.length} MEMBER ━━━\n${list}`,
         mentions
@@ -184,7 +192,7 @@ export default {
     }
 
     if (cmd === 'listadmin') {
-      const admins = (meta.participants || []).filter(isParticipantAdmin).map((p) => participantJid(p));
+      const admins = mentionJidsOf((meta.participants || []).filter(isParticipantAdmin));
       if (!admins.length) {
         await ctx.reply('Tidak ada admin di grup ini.');
         return true;
@@ -330,29 +338,33 @@ export default {
         await ctx.reply(`❌ Target tidak ditemukan. Reply pesan user, mention, atau tulis nomor.\nContoh: *${prefix}${cmd} @user*`);
         return true;
       }
-      const targetParticipant = findParticipant(ctx.participants, [target]);
-      if (!targetParticipant) {
+      const targetMember = resolveMember(ctx.participants, [target]);
+      if (!targetMember) {
         await ctx.reply('❌ User tidak ditemukan di grup ini.');
         return true;
       }
-      const targetJid = targetIdInGroup(ctx, target);
-      const botIds = [ctx.sock?.user?.id, ctx.sock?.user?.lid].filter(Boolean);
-      const targetAllIds = [target, ...participantCandidates(targetParticipant)];
-      if (ctx.senderIds.some((id) => targetAllIds.some((tid) => digitsOf(id) === digitsOf(tid) && digitsOf(id)))) {
+      const senderMember =
+        ctx.senderMember || resolveMember(ctx.participants, [ctx.sender, ctx.senderActionJid, ...ctx.senderIds].filter(Boolean));
+      const targetMention = targetMember.mentionJid || target;
+      const targetActionId = targetMember.actionJid || target;
+      const targetIsBot =
+        collectBotIds(ctx.sock).some((botId) => targetMember.candidates.some((candidate) => sameUser(botId, candidate))) ||
+        collectBotIds(ctx.sock).some((botId) => sameUser(botId, target));
+      if ((senderMember && sameMember(senderMember, targetMember)) || (!senderMember && sameUser(ctx.sender, targetMention))) {
         await ctx.reply('❌ Tidak bisa menargetkan diri sendiri.');
         return true;
       }
-      if (botIds.some((id) => targetAllIds.some((tid) => digitsOf(id) === digitsOf(tid) && digitsOf(id)))) {
+      if (targetIsBot) {
         await ctx.reply('❌ Tidak bisa menargetkan bot sendiri.');
         return true;
       }
-      if (cmd === 'kick' && isParticipantAdmin(targetParticipant)) {
+      if (cmd === 'kick' && isParticipantAdmin(targetMember.participant)) {
         await ctx.reply('❌ Tidak bisa kick admin grup.');
         return true;
       }
       try {
         const action = cmd === 'kick' ? 'remove' : cmd === 'promote' ? 'promote' : 'demote';
-        const result = await ctx.sock.groupParticipantsUpdate(ctx.jid, [targetJid || target], action);
+        const result = await ctx.sock.groupParticipantsUpdate(ctx.jid, [targetActionId], action);
         const failed = Array.isArray(result) && result.some((item) => Number(item?.status) >= 400);
         if (failed) throw new Error('WhatsApp menolak permintaan');
         const labels = {
@@ -360,8 +372,8 @@ export default {
           promote: 'dijadikan admin',
           demote: 'diturunkan dari admin'
         };
-        await ctx.reply(`✅ ${mentionTag(participantJid(targetParticipant))} ${labels[cmd]}.`, {
-          mentions: [participantJid(targetParticipant)]
+        await ctx.reply(`✅ ${mentionTag(targetMention)} ${labels[cmd]}.`, {
+          mentions: [targetMention]
         });
       } catch (error) {
         await ctx.reply(`❌ Gagal ${cmd}: ${error.message}`);

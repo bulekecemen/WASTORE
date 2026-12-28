@@ -70,6 +70,26 @@ export function digitsOf(jid = '') {
   return userPart(jid).replace(/\D/g, '');
 }
 
+/**
+ * Normalisasi JID: buang suffix perangkat (:12) dan samakan @c.us ke @s.whatsapp.net.
+ * Nomor polos dianggap JID telepon. Grup (@g.us) dan LID (@lid) dipertahankan.
+ */
+export function normalizeJid(value = '') {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const [left, domainRaw] = raw.split('@');
+  const user = left.split(':')[0];
+  if (!user) return '';
+  if (!domainRaw) return /^\d+$/.test(user) ? `${user}@s.whatsapp.net` : '';
+  const domain = domainRaw.toLowerCase();
+  if (domain === 'c.us') return `${user}@s.whatsapp.net`;
+  return `${user}@${domain}`;
+}
+
+export function isGroupJid(jid = '') {
+  return normalizeJid(jid).endsWith('@g.us');
+}
+
 export function participantCandidates(participant) {
   if (!participant) return [];
   if (typeof participant === 'string') return [participant];
@@ -93,11 +113,60 @@ export function isParticipantAdmin(participant) {
 }
 
 export function sameUser(a, b) {
+  const na = normalizeJid(a);
+  const nb = normalizeJid(b);
+  if (!na || !nb) return false;
+  // JID telepon hanya cocok dengan JID telepon; LID hanya cocok dengan LID.
+  // Jangan bandingkan angka saja, karena LID dan nomor telepon bisa salah dianggap sama.
+  return na === nb;
+}
+
+/**
+ * Ubah daftar ID menjadi satu anggota grup yang terdaftar.
+ * mentionJid dipakai untuk @mention dan kunci warning/AFK (utamakan nomor telepon),
+ * actionJid dipakai untuk groupParticipantsUpdate (utamakan id peserta, bisa LID).
+ */
+export function resolveMember(participants = [], ids = []) {
+  const list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
+  const participant = findParticipant(participants, list);
+  if (!participant) return null;
+  const candidates = participantCandidates(participant);
+  const mentionJid = participant.jid || participant.phoneNumber || participant.id || participant.lid || candidates[0] || null;
+  const actionJid = participant.id || participant.lid || participant.jid || participant.phoneNumber || candidates[0] || null;
+  const key = userPart(mentionJid) || userPart(actionJid);
+  return {
+    participant,
+    candidates,
+    mentionJid,
+    actionJid,
+    key,
+    isAdmin: isParticipantAdmin(participant)
+  };
+}
+
+export function sameMember(a, b) {
   if (!a || !b) return false;
-  if (a === b) return true;
-  const da = digitsOf(a);
-  const db_ = digitsOf(b);
-  return Boolean(da && db_ && da === db_);
+  if (a.participant && b.participant) return a.participant === b.participant;
+  if (a.actionJid && b.actionJid && sameUser(a.actionJid, b.actionJid)) return true;
+  return (a.candidates || []).some((x) => (b.candidates || []).some((y) => sameUser(x, y)));
+}
+
+/** Kumpulkan semua ID milik bot (nomor telepon dan LID, termasuk dari creds). */
+export function collectBotIds(sock) {
+  const ids = [
+    sock?.user?.id,
+    sock?.user?.lid,
+    sock?.authState?.creds?.me?.id,
+    sock?.authState?.creds?.me?.lid,
+    sock?.creds?.me?.id,
+    sock?.creds?.me?.lid
+  ].filter(Boolean);
+  return [...new Set(ids.map(normalizeJid).filter(Boolean))];
+}
+
+export function isBotIdentity(sock, ids = []) {
+  const botIds = collectBotIds(sock);
+  return (Array.isArray(ids) ? ids : [ids]).filter(Boolean).some((id) => botIds.some((botId) => sameUser(botId, id)));
 }
 
 export function findParticipant(participants = [], ids = []) {
@@ -117,13 +186,25 @@ export function isGroupAdmin(participants = [], ids = []) {
 }
 
 export function isBotGroupAdmin(participants = [], botIds = []) {
-  return isGroupAdmin(participants, botIds);
+  return botIds.some((id) => {
+    const botId = normalizeJid(id);
+    if (!botId) return false;
+    const member = resolveMember(participants, [botId]);
+    return Boolean(member?.isAdmin);
+  });
 }
 
 // ---------- Warning ----------
+function warnKey(userJid) {
+  const key = userPart(userJid);
+  if (!key) return String(userJid || '');
+  // Kunci warning selalu nomor pengguna (bukan digit LID) bila tersedia.
+  return key;
+}
+
 export function addWarn(jid, userJid, reason = '') {
   const settings = getGroupSettings(jid);
-  const key = userPart(userJid) || String(userJid);
+  const key = warnKey(userJid);
   const current = settings.warns[key] || { count: 0, reasons: [] };
   const next = {
     count: current.count + 1,
@@ -137,7 +218,7 @@ export function addWarn(jid, userJid, reason = '') {
 
 export function resetWarn(jid, userJid) {
   const settings = getGroupSettings(jid);
-  const key = userPart(userJid) || String(userJid);
+  const key = warnKey(userJid);
   if (!settings.warns[key]) return false;
   const warns = { ...settings.warns };
   delete warns[key];
@@ -154,7 +235,7 @@ export function listWarns(jid) {
 
 export function warnCount(jid, userJid) {
   const settings = getGroupSettings(jid);
-  const key = userPart(userJid) || String(userJid);
+  const key = warnKey(userJid);
   return Number(settings.warns[key]?.count || 0);
 }
 
@@ -187,7 +268,7 @@ export function checkSlowmode({ jid, userId, isCommand = false, isAdmin = false 
   if (mode === 'onlycommand' && !isCommand) return null;
 
   const delay = Math.max(1, Number(sm.delay) || 30);
-  const key = `${jid}:${userPart(userId)}`;
+  const key = `${jid}:${normalizeJid(userId) || userPart(userId)}`;
   const now = Date.now();
   const last = slowmodeLast.get(key) || 0;
   const elapsed = (now - last) / 1000;

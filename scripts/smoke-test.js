@@ -2390,6 +2390,121 @@ await test('groupWelcome saves template and greets new member on group-participa
   db.deleteGroup(GROUP_JID);
 });
 
+await test('group identity maps LID and phone JID to one member with correct mention and action JID', () => {
+  const LID = '91784088678556@lid';
+  const participants = [
+    { id: LID, jid: GROUP_MEMBER, admin: null },
+    { id: GROUP_ADMIN, jid: GROUP_ADMIN, admin: 'superadmin' },
+    { id: GROUP_BOT, jid: GROUP_BOT, admin: 'admin' }
+  ];
+  // LID tidak boleh dianggap sama dengan nomor telepon atau grup.
+  assert.equal(groupStore.sameUser(LID, GROUP_MEMBER), false);
+  assert.equal(groupStore.sameUser(GROUP_MEMBER, '628900000002:9@s.whatsapp.net'), true);
+  assert.equal(groupStore.sameUser(GROUP_JID, GROUP_ADMIN), false);
+  assert.equal(groupStore.normalizeJid('628900000002:12@c.us'), GROUP_MEMBER);
+
+  const member = groupStore.resolveMember(participants, [LID]);
+  assert.equal(member.mentionJid, GROUP_MEMBER);
+  assert.equal(member.actionJid, LID);
+  const fromPhone = groupStore.resolveMember(participants, [GROUP_MEMBER]);
+  assert.equal(fromPhone.mentionJid, GROUP_MEMBER);
+  assert.equal(fromPhone.actionJid, LID);
+  assert.equal(groupStore.sameMember(member, fromPhone), true);
+});
+
+await test('groupGuard stores warnings for LID senders under phone JID and skips bot own messages', async () => {
+  db.setGroup(GROUP_JID, {});
+  groupStore.clearGroupCache();
+  const LID = '91784088678557@lid';
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  await plugins.groupGuard.onMessage(adminCtx, { text: '!antilink on', message: adminCtx.message });
+
+  const lidCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+  lidCtx.participants = [
+    ...lidCtx.participants.filter((p) => p.id !== GROUP_MEMBER),
+    { id: LID, jid: GROUP_MEMBER, admin: null }
+  ];
+  lidCtx.groupMetadata.participants = lidCtx.participants;
+  lidCtx.sender = GROUP_MEMBER;
+  lidCtx.senderActionJid = LID;
+  lidCtx.senderIds = [LID, GROUP_MEMBER];
+  lidCtx.senderMember = groupStore.resolveMember(lidCtx.participants, [LID]);
+  lidCtx.senderIsBot = false;
+  lidCtx.message = {
+    key: { remoteJid: GROUP_JID, id: 'LID-1', participant: LID },
+    message: { extendedTextMessage: { text: 'join https://contoh.com' } }
+  };
+  sent.length = 0;
+  assert.equal(await plugins.groupGuard.onMessage(lidCtx, { text: 'join https://contoh.com', message: lidCtx.message }), true);
+  assert.equal(groupStore.warnCount(GROUP_JID, GROUP_MEMBER), 1);
+  assert.equal(groupStore.warnCount(GROUP_JID, LID), 0);
+  const warnReply = sent.find((entry) => /warning/i.test(entry.payload?.text || ''));
+  assert.ok(warnReply);
+  assert.deepEqual(warnReply.payload.mentions, [GROUP_MEMBER]);
+  assert.match(warnReply.payload.text, /@628900000002/);
+
+  // Pesan dari nomor bot sendiri tidak boleh dihukum.
+  const botCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+  botCtx.senderIsBot = true;
+  botCtx.message = {
+    key: { remoteJid: GROUP_JID, id: 'LID-2', participant: LID },
+    message: { extendedTextMessage: { text: 'https://contoh.com' } }
+  };
+  assert.equal(await plugins.groupGuard.onMessage(botCtx, { text: 'https://contoh.com', message: botCtx.message }), false);
+  assert.equal(groupStore.warnCount(GROUP_JID, GROUP_MEMBER), 1);
+  db.deleteGroup(GROUP_JID);
+});
+
+await test('groupAdmin kick uses LID participant id and phone JID for mention, and refuses to kick bot', async () => {
+  db.setGroup(GROUP_JID, {});
+  groupStore.clearGroupCache();
+  const LID = '91784088678558@lid';
+  const calls = [];
+  const originalUpdate = sock.groupParticipantsUpdate;
+  const originalUser = sock.user;
+  sock.user = { id: `${GROUP_BOT.split('@')[0]}:5@s.whatsapp.net` };
+  sock.groupParticipantsUpdate = async (jid, targets, action) => {
+    calls.push({ jid, targets, action });
+    return targets.map(() => ({ status: '200' }));
+  };
+  try {
+    const kickCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+    kickCtx.participants = [
+      ...kickCtx.participants.filter((p) => p.id !== GROUP_MEMBER),
+      { id: LID, jid: GROUP_MEMBER, admin: null }
+    ];
+    kickCtx.groupMetadata.participants = kickCtx.participants;
+    kickCtx.mentionedJids = [LID];
+    sent.length = 0;
+    assert.equal(await plugins.groupAdmin.onMessage(kickCtx, { text: '!kick @91784088678558', message: kickCtx.message }), true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].action, 'remove');
+    assert.deepEqual(calls[0].targets, [LID]);
+    assert.deepEqual(last().payload.mentions, [GROUP_MEMBER]);
+    assert.match(lastBody(), /@628900000002/);
+
+    // Tidak boleh kick bot sendiri walaupun disebut lewat JID telepon atau LID.
+    calls.length = 0;
+    const botLid = '99887766554433@lid';
+    sock.user = { id: `${GROUP_BOT.split('@')[0]}:5@s.whatsapp.net`, lid: botLid };
+    const botKickCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+    botKickCtx.participants = botKickCtx.participants.map((p) =>
+      p.id === GROUP_BOT ? { id: botLid, jid: GROUP_BOT, admin: 'admin' } : p
+    );
+    botKickCtx.groupMetadata.participants = botKickCtx.participants;
+    botKickCtx.mentionedJids = [GROUP_BOT];
+    sent.length = 0;
+    assert.equal(await plugins.groupAdmin.onMessage(botKickCtx, { text: '!kick @628900000003', message: botKickCtx.message }), true);
+    assert.equal(calls.length, 0);
+    assert.match(lastBody(), /tidak bisa menargetkan bot/i);
+  } finally {
+    sock.groupParticipantsUpdate = originalUpdate;
+    sock.user = originalUser;
+  }
+  db.deleteGroup(GROUP_JID);
+  groupStore.clearGroupCache();
+});
+
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {

@@ -29,7 +29,13 @@ import {
   sendButtons,
   sendList
 } from './helpers.js';
-import { isBotGroupAdmin, isGroupAdmin } from './services/groupStore.js';
+import {
+  collectBotIds,
+  isBotGroupAdmin,
+  isBotIdentity,
+  normalizeJid,
+  resolveMember
+} from './services/groupStore.js';
 import { buildMenuText, buildMenuSections } from './plugins/menu.js';
 import { handleWebhook } from './services/paymentGateway.js';
 import http from 'node:http';
@@ -385,13 +391,15 @@ async function handleMessage(message, socket) {
     return;
   }
 
-  const senderIds = [
-    jid,
-    message.key.senderPn,
-    message.key.remoteJidAlt,
-    message.key.participant,
-    message.key.participantAlt
-  ].filter(Boolean);
+  const senderIds = isGroup
+    ? [message.key.participant, message.key.participantAlt, message.key.senderPn]
+        .map(normalizeJid)
+        .filter(Boolean)
+        .filter((id, index, list) => list.indexOf(id) === index)
+    : [jid, message.key.senderPn, message.key.remoteJidAlt, message.key.participant, message.key.participantAlt]
+        .map(normalizeJid)
+        .filter(Boolean)
+        .filter((id, index, list) => list.indexOf(id) === index);
 
   const groupMetadata = isGroup ? await getGroupMetadata(socket, jid) : null;
   const ctx = createContext(jid, message, senderIds, { isGroup, groupMetadata });
@@ -458,12 +466,25 @@ async function routeInteraction(ctx, interaction) {
 }
 
 function createContext(jid, message, senderIds, { isGroup = false, groupMetadata = null } = {}) {
-  const pnId = senderIds.find((id) => isPnUser(id)) || jid;
-  const sender = isGroup ? message.key.participant || message.key.participantAlt || jid : jid;
+  const pnId = senderIds.find((id) => isPnUser(id)) || (isGroup ? senderIds[0] : jid) || jid;
   const participants = groupMetadata?.participants || [];
-  const owner = isOwner(senderIds);
-  const senderAdmin = isGroup && participants.length ? owner || isGroupAdmin(participants, senderIds) : owner;
-  const botIds = [sock?.user?.id, sock?.user?.lid].filter(Boolean);
+  const rawSender = isGroup ? message.key.participant || message.key.participantAlt || jid : jid;
+  // Satu anggota grup bisa datang sebagai LID atau nomor telepon. Selalu petakan
+  // ke data peserta grup agar mention, warning, dan aksi memakai ID yang benar.
+  const senderMember = isGroup
+    ? resolveMember(participants, [rawSender, message.key.participantAlt, message.key.senderPn, ...senderIds])
+    : null;
+  const sender = senderMember?.mentionJid || rawSender;
+  const senderActionJid = senderMember?.actionJid || rawSender;
+  const allSenderIds = isGroup
+    ? [...new Set([...senderIds, ...(senderMember?.candidates || []), rawSender].map(normalizeJid).filter(Boolean))]
+    : senderIds;
+  const owner = isOwner(allSenderIds);
+  const senderIsBot = isGroup && isBotIdentity(sock, allSenderIds);
+  const senderAdmin = isGroup
+    ? owner || Boolean(senderMember?.isAdmin) || senderIsBot
+    : owner;
+  const botIds = collectBotIds(sock);
   const prefix = config.bot.prefix || '!';
   const trimmedText = String(textSafe(message) || '').trim();
   const isCommand = isGroup
@@ -482,13 +503,16 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
     config,
     logger,
     plugins: pluginMap,
-    senderIds,
+    senderIds: allSenderIds,
     senderNumber: getSenderNumber(pnId),
     isOwner: owner,
     isGroup,
     groupMetadata,
     participants,
     sender,
+    senderActionJid,
+    senderMember,
+    senderIsBot,
     isAdmin: senderAdmin,
     botIsAdmin: isGroup && participants.length ? isBotGroupAdmin(participants, botIds) : false,
     mentionedJids: getMentionedJids(message),
