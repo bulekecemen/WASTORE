@@ -210,6 +210,16 @@ export default {
         },
         'Gagal membuka pesan view once'
       );
+      const hasMediaSource = Boolean(
+        quotedInfo.media?.mediaKey && (quotedInfo.media?.url || quotedInfo.media?.directPath)
+      );
+      if (!cached && !hasMediaSource) {
+        // Sejak update WhatsApp, media view once ditahan dari perangkat tertaut.
+        await ctx.sendText(
+          '❌ Gagal membuka pesan view once: WhatsApp tidak mengirim media view once ke perangkat tertaut (bot). Media itu hanya ada di HP utama. Buka langsung di HP.'
+        );
+        return true;
+      }
       const cacheInfo = recentViewOnceIds(3)
         .map((item) => `${String(item.id).slice(-6)}:${item.type}${item.hasBuffer ? ':buffer' : ''}`)
         .join(', ');

@@ -2129,6 +2129,7 @@ await test('rvo command sends helpful error when media download fails', async ()
   sent.length = 0;
   assert.equal(await sendText(u, '!rvo'), 'rvo');
   assert.match(lastBody(), /Gagal membuka pesan view once/i);
+  assert.match(lastBody(), /perangkat tertaut/i);
 });
 
 await test('rvo rejects quoted media that is not view once', async () => {
