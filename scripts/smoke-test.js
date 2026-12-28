@@ -170,7 +170,7 @@ globalThis.fetch = async (input, options = {}) => {
     });
   }
 
-  if (method === 'GET' && path === '/v1/item') return json(200, catalogPayload);
+  if (method === 'GET' && (path === '/v1/item' || path === '/v1/item/')) return json(200, catalogPayload);
 
   if (method === 'GET' && path === '/v1/item/lock') {
     const active = [...mock.locks.values()].filter((lock) => !lock.released && !lock.used);
@@ -542,6 +542,8 @@ await test('sekali client uses last saved catalog when SekaliPay returns 503', a
     const first = await client.items({ force: true });
     assert.ok(first.length > 0);
     assert.ok(fs.existsSync(cacheFile));
+    // SekaliPay membalas 503 untuk /v1/item tanpa garis miring; bot harus pakai '/v1/item/'.
+    assert.equal(mock.requests.filter((r) => r.path === '/v1/item' || r.path === '/v1/item/').pop()?.path, '/v1/item/');
 
     // Server mati total: klien baru tetap bisa membuka katalog dari cache.
     globalThis.fetch = async () => new Response('<html>503 Service Temporarily Unavailable</html>', { status: 503 });

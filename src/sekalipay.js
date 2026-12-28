@@ -183,7 +183,9 @@ export class SekaliPayClient {
     }
 
     try {
-      const response = await this.request('/v1/item', { query: { per_page: 'all' } });
+      // Wajib pakai garis miring di akhir. Tanpa garis miring, nginx SekaliPay
+      // membalas 503 Service Temporarily Unavailable, bukan JSON API.
+      const response = await this.request('/v1/item/', { query: { per_page: 'all' } });
       const normalized = normalizeCatalog(response);
       if (normalized.length || !cached?.data?.length) {
         this.cache.set(cacheKey, { at: now, data: normalized });
