@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Boom } from '@hapi/boom';
 import {
   DisconnectReason,
+  downloadMediaMessage,
   isLidUser,
   isPnUser,
   makeWASocket,
@@ -259,11 +260,22 @@ function scheduleReconnect(statusCode) {
 // ---------- Message routing ----------
 async function handleMessage(message, socket) {
   const jid = message.key.remoteJid;
-  if (!jid || message.key.fromMe) return;
+  if (!jid) return;
   if (jid === 'status@broadcast' || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return;
 
   // Simpan pesan view once yang masuk agar bisa dibuka lagi lewat reply !rvo.
-  rememberViewOnce(message);
+  // Media langsung diunduh ke buffer agar tidak kedaluwarsa sebelum user reply.
+  rememberViewOnce(message, {
+    download: (target) =>
+      downloadMediaMessage(
+        target,
+        'buffer',
+        {},
+        { logger, reuploadRequest: socket.updateMediaMessage }
+      )
+  });
+
+  if (message.key.fromMe) return;
 
   if (config.bot.onlyDirectChat && !(isPnUser(jid) || isLidUser(jid))) {
     return;

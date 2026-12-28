@@ -35,7 +35,7 @@ const {
 const { SekaliPayBalanceGateway, handleWebhook } = await import('../src/services/paymentGateway.js');
 const { buildMenuSections, maskOwnerNumber } = await import('../src/plugins/menu.js');
 const { getQuotedMedia } = await import('../src/plugins/rvo.js');
-const { rememberViewOnce, getViewOnce, clearViewOnceCache } = await import('../src/services/viewOnceStore.js');
+const { rememberViewOnce, getViewOnce, findViewOnce, clearViewOnceCache } = await import('../src/services/viewOnceStore.js');
 
 // ---------- Mock SekaliPay server ----------
 const mock = {
@@ -1962,6 +1962,57 @@ await test('rvo prefers cached original view once when quoted message has no url
   assert.equal(calls[0]?.message?.viewOnceMessageV2 ? true : false, true);
   assert.equal(last().payload.image, buffer);
   assert.equal(last().payload.caption, 'quoted tanpa url');
+  clearViewOnceCache();
+});
+
+await test('view once store prefetches buffer and finds entry by mediaKey', async () => {
+  clearViewOnceCache();
+  const buffer = Buffer.from('prefetched');
+  let downloaded = 0;
+  rememberViewOnce(
+    {
+      key: { id: 'VO-PREFETCH' },
+      message: {
+        imageMessage: { viewOnce: true, url: 'https://mmg.whatsapp.net/pre', mediaKey: 'MK-123' }
+      }
+    },
+    {
+      download: async () => {
+        downloaded += 1;
+        return buffer;
+      }
+    }
+  );
+  const byId = findViewOnce({ id: 'VO-PREFETCH' });
+  assert.equal(await byId.pending, buffer);
+  assert.equal(byId.buffer, buffer);
+  assert.equal(downloaded, 1);
+  const byKey = findViewOnce({ id: 'BEDA-ID', mediaKey: 'MK-123' });
+  assert.equal(byKey?.buffer, buffer);
+
+  // Buffer hasil prefetch dipakai langsung oleh !rvo tanpa download ulang.
+  const u = makeCtx('14272727@s.whatsapp.net');
+  let downloadCalls = 0;
+  u.downloadMediaMessage = async () => {
+    downloadCalls += 1;
+    throw new Error('tidak boleh dipanggil');
+  };
+  u.message = {
+    key: { remoteJid: u.jid, id: 'RVO-CMD-PREFETCH' },
+    message: {
+      extendedTextMessage: {
+        text: '!rvo',
+        contextInfo: {
+          stanzaId: 'VO-PREFETCH',
+          quotedMessage: { imageMessage: { viewOnce: true, mediaKey: 'MK-123', caption: 'prefetch' } }
+        }
+      }
+    }
+  };
+  sent.length = 0;
+  assert.equal(await sendText(u, '!rvo'), 'rvo');
+  assert.equal(downloadCalls, 0);
+  assert.equal(last().payload.image, buffer);
   clearViewOnceCache();
 });
 

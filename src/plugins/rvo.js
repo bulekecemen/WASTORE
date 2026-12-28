@@ -1,5 +1,5 @@
 import config from '../../config.js';
-import { getViewOnce } from '../services/viewOnceStore.js';
+import { findViewOnce } from '../services/viewOnceStore.js';
 
 /**
  * RVO (Read View Once): buka media view once dengan cara reply pesan view once
@@ -77,9 +77,14 @@ function isRvoCommand(text) {
 async function downloadQuotedMedia(ctx, message, quotedInfo) {
   // Quoted view once sering tidak punya url/directPath. Utamakan pesan asli yang
   // tersimpan di cache (saat pesan view once masuk), lalu coba quoted message.
-  const cached = quotedInfo.stanzaId ? getViewOnce(quotedInfo.stanzaId) : null;
+  const cached = findViewOnce({ id: quotedInfo.stanzaId, mediaKey: quotedInfo.media?.mediaKey });
+  if (cached?.buffer) return cached.buffer;
+  if (cached?.pending) {
+    const prefetched = await cached.pending;
+    if (prefetched) return prefetched;
+  }
   const candidates = [];
-  if (cached) candidates.push(cached);
+  if (cached?.message) candidates.push(cached.message);
   candidates.push({
     key: {
       ...(message?.key || {}),
@@ -172,8 +177,16 @@ export default {
       const payload = buildMediaPayload(quotedInfo, buffer);
       await ctx.sock.sendMessage(ctx.jid, payload, { quoted: sourceMessage });
     } catch (error) {
+      const cached = findViewOnce({ id: quotedInfo.stanzaId, mediaKey: quotedInfo.media?.mediaKey });
       ctx.logger?.warn?.(
-        { error: error.message, type: quotedInfo.type },
+        {
+          error: error.message,
+          type: quotedInfo.type,
+          stanzaId: quotedInfo.stanzaId,
+          hasCache: Boolean(cached),
+          hasMediaKey: Boolean(quotedInfo.media?.mediaKey),
+          hasUrl: Boolean(quotedInfo.media?.url || quotedInfo.media?.directPath)
+        },
         'Gagal membuka pesan view once'
       );
       await ctx.sendText(
