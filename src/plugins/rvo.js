@@ -37,7 +37,7 @@ function unwrapMessage(message) {
 
 /**
  * Ambil media dari pesan yang di-reply (quoted message).
- * Mengembalikan { type, media, quoted, stanzaId, participant, wrappedViewOnce } atau null.
+ * Mengembalikan { type, media, quoted, stanzaId, participant, wrappedViewOnce, isViewOnce } atau null.
  */
 export function getQuotedMedia(message) {
   const content = message?.message || {};
@@ -61,7 +61,8 @@ export function getQuotedMedia(message) {
         quoted,
         stanzaId: contextInfo.stanzaId || null,
         participant: contextInfo.participant || null,
-        wrappedViewOnce
+        wrappedViewOnce,
+        isViewOnce: wrappedViewOnce || media.viewOnce === true
       };
     }
   }
@@ -99,31 +100,31 @@ async function downloadQuotedMedia(ctx, message, quotedInfo) {
     message: { [quotedInfo.type]: quotedInfo.media }
   });
 
-  if (typeof ctx.downloadMediaMessage === 'function') {
-    let lastError = null;
-    for (const target of candidates) {
-      try {
-        return await ctx.downloadMediaMessage({ message: target, quoted: quotedInfo });
-      } catch (error) {
-        lastError = error;
-      }
+  const runDownload = async (target) => {
+    if (typeof ctx.downloadMediaMessage === 'function') {
+      return ctx.downloadMediaMessage({ message: target, quoted: quotedInfo });
     }
-    throw lastError || new Error('Media view once tidak ditemukan');
-  }
+    const baileys = await import('baileys');
+    return baileys.downloadMediaMessage(
+      target,
+      'buffer',
+      {},
+      { logger: ctx.logger, reuploadRequest: ctx.sock?.updateMediaMessage }
+    );
+  };
 
-  const baileys = await import('baileys');
   let lastError = null;
   for (const target of candidates) {
     try {
-      return await baileys.downloadMediaMessage(
-        target,
-        'buffer',
-        {},
-        { logger: ctx.logger, reuploadRequest: ctx.sock?.updateMediaMessage }
-      );
+      return await runDownload(target);
     } catch (error) {
       lastError = error;
     }
+  }
+  if (lastError && /media key/i.test(lastError.message || '')) {
+    throw new Error(
+      'Kunci media hangus dan tidak ada di memori. Pastikan pesan view once dikirim *setelah* bot menyala.'
+    );
   }
   throw lastError || new Error('Media view once tidak ditemukan');
 }
@@ -131,19 +132,20 @@ async function downloadQuotedMedia(ctx, message, quotedInfo) {
 function buildMediaPayload(quotedInfo, buffer) {
   const { type, media } = quotedInfo;
   const caption = media.caption ? String(media.caption) : '';
+  const tag = `🔓 *RVO Terbuka!*${caption ? `\n\n📝 Keterangan: ${caption}` : ''}`;
 
   if (type === 'imageMessage') {
     return {
       image: buffer,
       mimetype: media.mimetype || 'image/jpeg',
-      caption
+      caption: tag
     };
   }
   if (type === 'videoMessage') {
     return {
       video: buffer,
       mimetype: media.mimetype || 'video/mp4',
-      caption,
+      caption: tag,
       gifPlayback: Boolean(media.gifPlayback)
     };
   }
@@ -170,12 +172,18 @@ export default {
       return true;
     }
 
+    if (!quotedInfo.isViewOnce) {
+      await ctx.sendText(`❌ Pesan yang direply bukan View Once (1x lihat). (${quotedInfo.type})`);
+      return true;
+    }
+
     if (!ctx.sock || typeof ctx.sock.sendMessage !== 'function') {
       await ctx.sendText('Bot belum terhubung ke WhatsApp. Coba lagi sebentar.');
       return true;
     }
 
     try {
+      await ctx.sendText('⏳ Membuka segel privasi pesan...');
       const buffer = await downloadQuotedMedia(ctx, sourceMessage, quotedInfo);
       if (!buffer) throw new Error('Buffer media kosong');
       const payload = buildMediaPayload(quotedInfo, buffer);
@@ -198,9 +206,7 @@ export default {
         },
         'Gagal membuka pesan view once'
       );
-      await ctx.sendText(
-        'Gagal membuka pesan view once. Media mungkin sudah kedaluwarsa atau bukan media view once.'
-      );
+      await ctx.sendText(`❌ Gagal membuka pesan view once: ${error.message}`);
     }
     return true;
   }

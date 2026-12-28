@@ -1961,7 +1961,8 @@ await test('rvo prefers cached original view once when quoted message has no url
   assert.equal(calls[0]?.key?.id, 'VO-ORIG');
   assert.equal(calls[0]?.message?.viewOnceMessageV2 ? true : false, true);
   assert.equal(last().payload.image, buffer);
-  assert.equal(last().payload.caption, 'quoted tanpa url');
+  assert.match(last().payload.caption, /🔓 \*RVO Terbuka!\*/);
+  assert.match(last().payload.caption, /quoted tanpa url/);
   clearViewOnceCache();
 });
 
@@ -2042,7 +2043,8 @@ await test('rvo falls back to latest view once in the same chat when quoted id d
   sent.length = 0;
   assert.equal(await sendText(u, 'rvo'), 'rvo');
   assert.equal(last().payload.image, buffer);
-  assert.equal(last().payload.caption, 'quoted kosong');
+  assert.match(last().payload.caption, /🔓 \*RVO Terbuka!\*/);
+  assert.match(last().payload.caption, /quoted kosong/);
   clearViewOnceCache();
 });
 
@@ -2102,7 +2104,8 @@ await test('rvo command asks user to reply and resends view once media', async (
   sent.length = 0;
   assert.equal(await sendText(u, '!rvo'), 'rvo');
   assert.equal(last().payload.image, buffer);
-  assert.equal(last().payload.caption, 'ini fotonya');
+  assert.match(last().payload.caption, /🔓 \*RVO Terbuka!\*/);
+  assert.match(last().payload.caption, /ini fotonya/);
   assert.equal(last().payload.viewOnce, undefined);
 });
 
@@ -2126,6 +2129,31 @@ await test('rvo command sends helpful error when media download fails', async ()
   sent.length = 0;
   assert.equal(await sendText(u, '!rvo'), 'rvo');
   assert.match(lastBody(), /Gagal membuka pesan view once/i);
+});
+
+await test('rvo rejects quoted media that is not view once', async () => {
+  const u = makeCtx('14262627@s.whatsapp.net');
+  u.message = {
+    key: { remoteJid: u.jid, id: 'RVO-CMD-3' },
+    message: {
+      extendedTextMessage: {
+        text: '!rvo',
+        contextInfo: {
+          stanzaId: 'BIASA-1',
+          quotedMessage: { imageMessage: { caption: 'foto biasa' } }
+        }
+      }
+    }
+  };
+  let downloaded = 0;
+  u.downloadMediaMessage = async () => {
+    downloaded += 1;
+    return Buffer.from('x');
+  };
+  sent.length = 0;
+  assert.equal(await sendText(u, '!rvo'), 'rvo');
+  assert.match(lastBody(), /bukan View Once/i);
+  assert.equal(downloaded, 0);
 });
 
 // ---------- Summary ----------

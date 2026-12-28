@@ -225,7 +225,26 @@ async function startBot() {
     });
 
     socket.ev.on('messages.upsert', async ({ messages, type }) => {
-      if (type !== 'notify' || socket !== sock) return;
+      if (socket !== sock) return;
+
+      // Simpan pesan view once dari semua tipe upsert (notify/append), termasuk
+      // pesan dari perangkat sendiri, agar bisa dibuka lagi lewat reply !rvo.
+      for (const message of messages) {
+        const jid = message?.key?.remoteJid;
+        if (!jid || jid === 'status@broadcast' || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) continue;
+        rememberViewOnce(message, {
+          logger,
+          download: (target) =>
+            downloadMediaMessage(
+              target,
+              'buffer',
+              {},
+              { logger, reuploadRequest: socket.updateMediaMessage }
+            )
+        });
+      }
+
+      if (type !== 'notify') return;
 
       for (const message of messages) {
         try {
@@ -262,19 +281,6 @@ async function handleMessage(message, socket) {
   const jid = message.key.remoteJid;
   if (!jid) return;
   if (jid === 'status@broadcast' || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return;
-
-  // Simpan pesan view once yang masuk agar bisa dibuka lagi lewat reply !rvo.
-  // Media langsung diunduh ke buffer agar tidak kedaluwarsa sebelum user reply.
-  rememberViewOnce(message, {
-    logger,
-    download: (target) =>
-      downloadMediaMessage(
-        target,
-        'buffer',
-        {},
-        { logger, reuploadRequest: socket.updateMediaMessage }
-      )
-  });
 
   if (message.key.fromMe) return;
 
