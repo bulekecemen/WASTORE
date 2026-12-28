@@ -6,6 +6,7 @@ import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { Boom } from '@hapi/boom';
 import {
+  Browsers,
   DisconnectReason,
   downloadMediaMessage,
   fetchLatestWaWebVersion,
@@ -204,6 +205,11 @@ async function startBot() {
         logger.warn('PAIRING_CODE harus tepat 8 karakter; memakai kode acak.');
         customCode = '';
       }
+      const maskedPhone = `${phoneNumber.slice(0, 4)}****${phoneNumber.slice(-3)}`;
+      logger.info(
+        { nomorPairing: maskedPhone, kodeCustom: Boolean(customCode), sessionDir: config.bot.sessionDir },
+        'Pairing dimulai. Pastikan nomor di HP SAMA dengan nomorPairing.'
+      );
     }
 
     const waVersion = await resolveWaWebVersion();
@@ -213,7 +219,9 @@ async function startBot() {
       auth: state,
       ...(waVersion ? { version: waVersion } : {}),
       logger,
-      browser: ['Ubuntu', 'Chrome', '120.0.0'],
+      // Default resmi Baileys: Chrome di macOS. Identitas ini dikenal server
+      // untuk alur pairing code (browser kustom bisa ditolak setelah kode dimasukkan).
+      browser: Browsers.macOS('Chrome'),
       markOnlineOnConnect: true,
       generateHighQualityLinkPreview: true
     });
@@ -246,8 +254,15 @@ async function startBot() {
         if (socket !== sock) return;
         pairingRequested = false;
         pairingFailed = true;
-        logger.error({ error: error.message }, 'Gagal membuat pairing code; mencoba QR sebagai fallback.');
-        showQr(qr);
+        logger.error(
+          {
+            error: error.message,
+            statusCode: error?.output?.statusCode,
+            detail: error?.data?.attrs || error?.data?.content || error?.data
+          },
+          'Gagal membuat pairing code; WhatsApp menolak permintaan.'
+        );
+        logger.error('Hentikan bot (Ctrl+C), hapus auth_info_baileys, lalu jalankan ulang.');
       }
     };
 
@@ -285,6 +300,22 @@ async function startBot() {
           logger.error('Session logout. Hapus folder auth lalu login ulang (pairing/QR).');
           sock = null;
           return;
+        }
+
+        logger.warn(
+          {
+            statusCode,
+            error: error?.message,
+            detail: error?.data?.attrs || error?.data?.content || error?.data,
+            registered: isRegistered,
+            pairingPhase: shouldUsePairing && !connected
+          },
+          'Koneksi ditutup.'
+        );
+        if (shouldUsePairing && !connected) {
+          logger.warn(
+            'Jika statusCode 401: WhatsApp menolak penautan. Cek nomorPairing di atas sama dengan nomor HP. Jika 516: akun (biasanya WhatsApp Business) menolak penautan dari Baileys.'
+          );
         }
 
         scheduleReconnect(statusCode);
