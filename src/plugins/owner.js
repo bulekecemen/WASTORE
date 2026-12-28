@@ -1,9 +1,15 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import config from '../../config.js';
 import { formatUptime, truncate } from '../helpers.js';
 import { groupCommandPrefixes } from '../services/groupStore.js';
 import AkszaynBuilder from '../lib/akszyn-builder.js';
 
-const { AIRich } = AkszaynBuilder;
+const { AIRich, Toolkit } = AkszaynBuilder;
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const OWNER_ANIMATION = path.resolve(__dirname, '../../assets/owner-card.mp4');
+const ANIMATION_DURATION = 5;
 
 const ALIASES = new Set(['owner', 'creator', 'dev', 'developer']);
 
@@ -22,6 +28,17 @@ const NOTES = [
 ];
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+let animationCache = { sock: null, url: null, size: 0 };
+
+async function uploadOwnerAnimation(sock) {
+  if (animationCache.sock === sock && animationCache.url) return animationCache;
+  const buffer = fs.readFileSync(OWNER_ANIMATION);
+  const url = await Toolkit.resolveMedia(sock, buffer, 'video');
+  if (!url) throw new Error('Gagal upload animasi owner');
+  animationCache = { sock, url, size: buffer.length };
+  return animationCache;
+}
 
 function parseOwnerCommand(text) {
   const raw = String(text || '').trim();
@@ -85,44 +102,47 @@ async function sendRichOwner(ctx) {
   const rawOwnerName = config.owner?.name || 'Owner';
 
   const ownerAvatar = await profilePic(ctx.sock, ownerJid);
-  const botJid = [ctx.sock?.user?.id, ctx.sock?.user?.lid].find(Boolean);
-  const botAvatar = (await profilePic(ctx.sock, botJid)) || ownerAvatar;
+  const media = await uploadOwnerAnimation(ctx.sock);
 
   const botRuntime = formatUptime(process.uptime());
   const footer = `© ${botName} • Dikembangkan dengan ❤️ oleh ${rawOwnerName}`;
+  const note = pick(NOTES);
 
   const infoText =
     `${pick(TITLES)}\n\n` +
     `▸ Nama — *[${rawOwnerName}](https://wa.me/${cleanNumber})*\n` +
+    `▸ Peran — *Lead Developer*\n` +
     `▸ Bot — *${botName}*\n` +
-    `▸ Status — ${pick(NOTES)}\n` +
+    `▸ Nomor — wa.me/${cleanNumber}\n` +
+    `▸ Status — ${note}\n` +
     `▸ Runtime — ${botRuntime}\n\n` +
     `_${pick(TAGS)}_\n\n` +
     footer;
-
-  const productOwner = {
-    title: rawOwnerName,
-    brand: 'Lead Developer',
-    price: 'Owner Contact',
-    sale_price: 'Available',
-    url: `https://wa.me/${cleanNumber}`
-  };
-  if (ownerAvatar) productOwner.image = ownerAvatar;
-
-  const productBot = {
-    title: botName,
-    brand: 'Official Bot',
-    price: 'Active System',
-    sale_price: `Node ${process.version}`,
-    url: 'https://whatsapp.com'
-  };
-  if (botAvatar) productBot.image = botAvatar;
 
   const rich = new AIRich(ctx.sock)
     .setTitle('👑 OWNER INFORMATION')
     .setSubtitle(`@${cleanNumber}`)
     .setFooter(botName)
-    .addProduct([productOwner, productBot])
+    .addVideo(
+      {
+        url: media.url,
+        mime_type: 'video/mp4',
+        file_length: media.size,
+        duration: ANIMATION_DURATION
+      },
+      { autoFill: false }
+    )
+    .addCompact({
+      title: rawOwnerName,
+      subtitle: `Lead Developer • ${botName}`,
+      secondary_subtitle: `${note} • Runtime ${botRuntime}`,
+      entity_id: cleanNumber,
+      entity_url: `https://wa.me/${cleanNumber}`,
+      entity_type: 'PERSON',
+      action_type: 'MESSAGE',
+      is_verified: true,
+      ...(ownerAvatar ? { image: ownerAvatar } : {})
+    })
     .addText(infoText)
     .addFooterAction({
       text: `💬 Chat Langsung ke ${rawOwnerName}`,
