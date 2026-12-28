@@ -388,7 +388,7 @@ const sock = {
     return {};
   },
   waUploadToServer: async () => ({
-    mediaUrl: 'https://mmg.whatsapp.net/owner-card.mp4',
+    mediaUrl: 'https://mmg.whatsapp.net/owner-card.gif',
     directPath: '/v/t62/owner-card'
   }),
   profilePictureUrl: async () => 'https://avatar.test/owner.jpg',
@@ -2719,8 +2719,13 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
     assert.match(decoded, /INFORMASI OWNER|KONTAK OWNER|OWNER BOT/);
     assert.match(decoded, /Lead Developer/);
     assert.match(decoded, /Akszayn/);
-    assert.match(decoded, /mmg\.whatsapp\.net\/owner-card\.mp4/);
-    assert.match(decoded, /video\/mp4/);
+    assert.match(decoded, /mmg\.whatsapp\.net\/owner-card\.gif/);
+    assert.match(decoded, /image\/gif/);
+    assert.doesNotMatch(decoded, /video\/mp4/);
+    // Link owner harus selalu ada di kartu (footer action, teks, dan compact entity).
+    assert.match(decoded, /CHAT OWNER/);
+    assert.match(decoded, /wa\.me\/\d+/);
+    assert.match(decoded, /entity_url/);
     assert.doesNotMatch(decoded, /ichigo/i);
   }
   // Nama "ichigo" tidak dipakai lagi.

@@ -1930,7 +1930,7 @@ class AIRich extends BaseBuilder {
 		});
 	}
 
-	addImage(imageUrl, { width, height, status = 3, update_text, resolveUrl = false, id, replace, insertAt } = {}) {
+	addImage(imageUrl, { width, height, status = 3, update_text, resolveUrl = false, mimeType = 'image/png', id, replace, insertAt } = {}) {
 		if (!(typeof imageUrl === 'string' || Buffer.isBuffer(imageUrl) || (Array.isArray(imageUrl) && imageUrl.every((v) => typeof v === 'string' || Buffer.isBuffer(v))))) {
 			throw new TypeError('imageUrl must be string | buffer | array of string/buffer');
 		}
@@ -1961,7 +1961,7 @@ class AIRich extends BaseBuilder {
 			AIRich.newLayout('Single', {
 				media: {
 					url: imagePreviewUrl,
-					mime_type: 'image/png',
+					mime_type: mimeType,
 					width,
 					height,
 				},

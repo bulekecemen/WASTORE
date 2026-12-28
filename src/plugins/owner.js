@@ -4,12 +4,14 @@ import { fileURLToPath } from 'node:url';
 import config from '../../config.js';
 import { formatUptime, truncate } from '../helpers.js';
 import { groupCommandPrefixes } from '../services/groupStore.js';
+import { prepareWAMessageMedia } from 'baileys';
 import AkszaynBuilder from '../lib/akszyn-builder.js';
 
 const { AIRich, Toolkit } = AkszaynBuilder;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const OWNER_ANIMATION = path.resolve(__dirname, '../../assets/owner-card.mp4');
-const ANIMATION_DURATION = 5;
+const OWNER_ANIMATION = path.resolve(__dirname, '../../assets/owner-card.gif');
+const ANIMATION_WIDTH = 480;
+const ANIMATION_HEIGHT = 270;
 
 const ALIASES = new Set(['owner', 'creator', 'dev', 'developer']);
 
@@ -47,8 +49,12 @@ let animationCache = { sock: null, url: null, size: 0 };
 async function uploadOwnerAnimation(sock) {
   if (animationCache.sock === sock && animationCache.url) return animationCache;
   const buffer = fs.readFileSync(OWNER_ANIMATION);
-  const url = await Toolkit.resolveMedia(sock, buffer, 'video');
-  if (!url) throw new Error('Gagal upload animasi owner');
+  const uploaded = await prepareWAMessageMedia(
+    { image: buffer, mimetype: 'image/gif' },
+    { upload: sock.waUploadToServer, jid: '\u0040\u006e\u0065\u0077\u0073\u006c\u0065\u0074\u0074\u0065\u0072' }
+  );
+  const url = uploaded?.imageMessage?.url || (await Toolkit.resolveMedia(sock, buffer, 'image'));
+  if (!url) throw new Error('Gagal upload GIF owner');
   animationCache = { sock, url, size: buffer.length };
   return animationCache;
 }
@@ -161,7 +167,7 @@ function ownerView(session, tick = 0) {
     `▸ Nama — *[${rawOwnerName}](https://wa.me/${cleanNumber})*\n` +
     `▸ Peran — *Lead Developer*\n` +
     `▸ Bot — *${botName}*\n` +
-    `▸ Nomor — wa.me/${cleanNumber}\n` +
+    `▸ Nomor — [wa.me/${cleanNumber}](https://wa.me/${cleanNumber})\n` +
     `▸ Status — ${note}\n` +
     `▸ Runtime — ${runtimeLong}`;
 
@@ -197,35 +203,36 @@ export function createOwnerRich(sock, session) {
     .setTitle('👑 OWNER INFORMATION')
     .setSubtitle(`@${cleanNumber}`)
     .setFooter(botName)
-    .addVideo(
-      {
-        url: media.url,
-        mime_type: 'video/mp4',
-        file_length: media.size,
-        duration: ANIMATION_DURATION
-      },
-      { autoFill: false, id: 'owner-video' }
-    )
+    .addImage(media.url, {
+      width: ANIMATION_WIDTH,
+      height: ANIMATION_HEIGHT,
+      mimeType: 'image/gif',
+      id: 'owner-gif'
+    })
     .addText(view.infoText, { id: 'owner-info' })
     .addTable(view.table, { id: 'owner-table' })
     .addText(view.clockText, { id: 'owner-clock' })
     .addText(view.tipText, { id: 'owner-tip' })
     .addText(view.footerText, { id: 'owner-footer' })
-    .addFooterAction({ text: '☰ BUKA MENU', url: view.menuUrl }, { id: 'owner-action' });
+    .addFooterAction(
+      [
+        { text: '💬 CHAT OWNER', url: `https://wa.me/${cleanNumber}` },
+        { text: '☰ BUKA MENU', url: view.menuUrl }
+      ],
+      { id: 'owner-action' }
+    );
 
-  if (ownerAvatar) {
-    rich.addCompact({
-      title: rawOwnerName,
-      subtitle: `Lead Developer • ${botName}`,
-      secondary_subtitle: `${note} • Runtime ${view.runtime}`,
-      entity_id: cleanNumber,
-      entity_url: `https://wa.me/${cleanNumber}`,
-      entity_type: 'PERSON',
-      action_type: 'MESSAGE',
-      is_verified: true,
-      image: ownerAvatar
-    }, { id: 'owner-compact' });
-  }
+  rich.addCompact({
+    title: rawOwnerName,
+    subtitle: `Lead Developer • ${botName}`,
+    secondary_subtitle: `${note} • Runtime ${view.runtime}`,
+    entity_id: cleanNumber,
+    entity_url: `https://wa.me/${cleanNumber}`,
+    entity_type: 'PERSON',
+    action_type: 'MESSAGE',
+    is_verified: true,
+    ...(ownerAvatar ? { image: ownerAvatar } : {})
+  }, { id: 'owner-compact' });
 
   rich.addSuggest(['menu', 'ping', 'script', 'donasi'], { id: 'owner-suggest' });
   return rich;
