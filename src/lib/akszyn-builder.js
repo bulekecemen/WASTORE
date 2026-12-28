@@ -78,45 +78,47 @@ const createEnum = (values) => {
 const KEY = 0x5a;
 const decode = (b64) => Buffer.from([...Buffer.from(b64, 'base64')].map((b) => b ^ KEY)).toString('utf8');
 
+// Nama typename asli WhatsApp. Versi ini sebelumnya memakai nama ber-watermark
+// (MBNixel... + karakter tak terlihat) sehingga kartu rich tidak dikenali klien.
 const Typenames = {
-	INLINE_LINK: decode('FxgUMyI/NhM0NjM0P7jb+rja17Xi3bjb+LXi0Ljb+7ja0RYzNDE='),
-	SEARCH_CITATION: decode('FxgUMyI/Ngk/Oyg5MhkzLju42/614ta42te14tG42ta14tO14tK42/suMzU0'),
-	LATEX: decode('FxgUMyI/NhY7teLQteLcuNv7teLcteLUteLeteLeLj8i'),
-	TEXT: decode('FxgUMyI/teLbteHlteLduNv6teLbteLcteLYNg4/Ii4='),
-	FOA_TEXT: decode('FxgUMyI/NhwVGw642/m14tS42/q14ti42tG14tW14eW42/g/Ii4='),
-	CODE: decode('FxgUM7Xi3Ljb+LXi2LXi2bjb+7Xi0Ljb+SI/Nhk1Pj8='),
-	TABLE: decode('FxgUMyI/Ng47uNrWuNv+uNv6uNv+teLZteLateLTODY/'),
-	SEARCH_RESULT: decode('FxgUMyK14ty14t+42/m14t+14te14ta14tw/Ngk/Oyg5Mgg/KS82Lg=='),
-	SEARCH_RESULTV2: decode('FxgUMyI/Ngk/teLTteHluNv5teLZuNrRuNrXuNv7teLdOyg5Mgg/KS82Lgxo'),
-	REEL: decode('FxgUMyI/NrXi2LXi3bXi3Ljb+rjb+7Xh5bXi3Qg/PzY='),
-	POST: decode('FxgUMyI/Nrjb+rja17ja1rXi0LXi17Xi2Ao1KS4='),
-	IMAGE: decode('FxgUM7Xi0rja17Xi27Xi0LXi3Ljb/rXi3iI/NhM3Oz0/'),
-	IMAGINE: decode('FxgUMyI/NhM3Oz0zNLXi2bXi07Xi3Ljb+bXi07Xi1rjb+j8='),
-	COMPACT: decode('FxgUMyI/Nhk1Nyo7Objb+bXi2bXi07Xi17ja0bjb+bXi17ja1i4='),
-	PRODUCT: decode('FxgUMyI/NgooNT4vObXi27Xi1rXh5bXi3rjb/rXi0rXi1S4='),
-	METADATA_TEXT: decode('FxgUMyI/Nhe42/m14eW14tq42/u14tW14tO14tE/Ljs+Oy47Dj8iLg=='),
-	'3PEXTWIDGET': decode('FxgUMyI/NmkKteLateLSuNv4teLQteLWuNv+teLYHyIuDTM+PT8u'),
-	'3PEXTWIDGET_HEADER': decode('FxgUMyI/NmkKHyK14tm14ty42ta42/m14ty14tm42/suDTM+PT8uEj87Pj8o'),
-	'3PEXTWIDGET_EVENT_LIST': decode('F7Xi1LXi3LXi0LXi3Lja0bXi3bja17Xi1hgUMyI/NmkKHyIuDTM+PT8uHyw/NC4WMyku'),
-	'3PEXTWIDGET_DATE_SECTION': decode('FxgUMyI/NmkKHyIuDTO42ta14tG14tu42tG42te42/614eU+PT8uHjsuPwk/OS4zNTQ='),
-	'3PEXTWIDGET_EVENT_ITEM': decode('FxgUMyI/NmkKHyIuDTO42ta14tG14tu42tG42te42/614eU+PT8uHyw/NC4TLj83'),
-	'3PEXTWIDGET_ATTENDEE': decode('FxgUMyI/teLYuNv6teLQuNrRteLQuNrWteLWNmkKHyIuDTM+PT8uGy4uPzQ+Pz8='),
-	'3PEXTWIDGET_CTA': decode('FxgUMyI/NmkKHyIuDTM+PbXi0LXi17Xi3Lja1rXi27Xi1LXi2z8uGQ4b'),
-	'3PEXTWIDGET_TOAST': decode('FxgUMyI/NmkKHyIuDTM+PT+42/u42/u42/u14eW42/u14tS14tAuDjU7KS4='),
-	FOOTER_ACTION: decode('FxgUMyI/Nhw1NS4/KBs5teLateLeteLbteLYuNrRuNv6teLRteLVLjM1NA=='),
-	SUGGESTION_PILL: decode('FxgUMyI/NgkvPT0/KS4zNTS42/u42/i14t614tC42tG42te14tW14toKMzY2'),
-	HTML: decode('FxgUMyI/NhIuN7Xi3LXi17Xi1Lja0bjb+LXi0rjb+DY='),
-	TASK: decode('FxgUMyI/Ng614eW42ta42te14te14tq14tK14tM7KTE='),
-	PROFESSIONAL_CONSENT: decode('F7jb+rjb+rXh5bjb/rja0bXi2rjb+bXi2xgUMyI/NgooNTw/KSkzNTQ7Nhk1NCk/NC4='),
-	FILE: decode('FxgUMyI/NhwzuNv7teLRteLeteLVteLSuNrXteLcNj8='),
-	FILE_LINK: decode('FxgUMyI/NhwzNj8WMzS14ta42/u14t614ty14tG14t+14tMx'),
-	QUOTA_UPSELL: decode('FxgUMyI/NrXi1rXi37ja17Xi0bja1rja17jb+rja1gsvNS47DyopPzY2'),
-	BOT_PROGESS_STATUS: decode('FxgUMyI/Nhg1LgooNT0/KSkJLjsuteLSteLbteLYteHluNrRteLbuNv7teLTLyk='),
-	BOT_THINKING_STATUS: decode('FxgUMyI/Nhg1Lg4yM7Xi07jb+rXi27Xi07ja0bjb+rXh5bXi1TQxMzQ9CS47Li8p'),
-	FOA_EMBEDDED_SCREEN: decode('FxgUM7Xh5bXi3bXi1rja1rja0bjb+7Xi3Ljb+iI/NhwVGx83OD8+Pj8+CTkoPz80'),
-	MAP: decode('FxgUMyI/NrXi17Xi1bja0bXi0bXi0rjb+7Xi2Rc7Kg=='),
-	SPORTS_WIDGET: decode('FxgUMyI/NgkqNSguKbXi17ja1rXi0LXi17ja1rjb/rXi0bja0Q0zPj0/Lg=='),
-	SPORTS_WIDGET_CONTENT: decode('FxgUMyI/NgkqNSguKQ242/u42/i14tW42/q42/614tS42tczPj0/Lhk1NC4/NC4='),
+	INLINE_LINK: 'GenAIInlineLinkItem',
+	SEARCH_CITATION: 'GenAISearchCitationItem',
+	LATEX: 'GenAILatexItem',
+	TEXT: 'GenAIMarkdownTextUXPrimitive',
+	FOA_TEXT: 'FOATextPrimitive',
+	CODE: 'GenAICodeUXPrimitive',
+	TABLE: 'GenATableUXPrimitive',
+	SEARCH_RESULT: 'GenAISearchResultPrimitive',
+	SEARCH_RESULTV2: 'GenAISearchResultV2Primitive',
+	REEL: 'GenAIReelPrimitive',
+	POST: 'GenAIPostPrimitive',
+	IMAGE: 'GenAIImaginePrimitive',
+	IMAGINE: 'GenAIImaginePrimitive',
+	COMPACT: 'GenAICompactEntityPrimitive',
+	PRODUCT: 'GenAIProductItemCardPrimitive',
+	METADATA_TEXT: 'GenAIMetadataTextPrimitive',
+	'3PEXTWIDGET': 'GenAI3PExtWidgetPrimitive',
+	'3PEXTWIDGET_HEADER': 'GenAI3PExtWidgetStandardHeader',
+	'3PEXTWIDGET_EVENT_LIST': 'GenAI3PExtWidgetEventList',
+	'3PEXTWIDGET_DATE_SECTION': 'GenAI3PExtWidgetDateSection',
+	'3PEXTWIDGET_EVENT_ITEM': 'GenAI3PExtWidgetEventItem',
+	'3PEXTWIDGET_ATTENDEE': 'GenAI3PExtWidgetAttendee',
+	'3PEXTWIDGET_CTA': 'GenAI3PExtWidgetCTA',
+	'3PEXTWIDGET_TOAST': 'GenAI3PExtWidgetToast',
+	FOOTER_ACTION: 'GenAIFooterActionPrimitive',
+	SUGGESTION_PILL: 'GenAIFollowUpSuggestionPillPrimitive',
+	HTML: 'GenAIaeacdsnwHtmlPrimitive',
+	TASK: 'GenAITaskPrimitive',
+	PROFESSIONAL_CONSENT: 'GenAIProfessionalConsentPrimitive',
+	FILE: 'GenAIFilePrimitive',
+	FILE_LINK: 'GenAIFileLinkPrimitive',
+	QUOTA_UPSELL: 'GenAIMetaSubsQuotaUpsellPrimitive',
+	BOT_PROGESS_STATUS: 'GenAIBotProgressStatusPrimitive',
+	BOT_THINKING_STATUS: 'GenAIBotThinkingStatusPrimitive',
+	FOA_EMBEDDED_SCREEN: 'FOAEmbeddedScreenContent',
+	MAP: 'GenAIMapPrimitive',
+	SPORTS_WIDGET: 'GenAISportsWidgetPrimitive',
+	SPORTS_WIDGET_CONTENT: 'GenAISportsWidgetContent',
 };
 
 const Enums = Object.freeze({
@@ -2488,7 +2490,11 @@ class AIRich extends BaseBuilder {
 
 			cta_text: item.text ?? item.cta_text ?? '',
 
-			cta_type: Enums.CTA_TYPE.get(item.type ?? item.cta_type ?? 3),
+			cta_type: typeof (item.type ?? item.cta_type) === 'string'
+				? item.type ?? item.cta_type
+				: (item.type ?? item.cta_type) === 4
+					? 'OPEN_FULL_VIEW'
+					: 'OPEN_URL',
 
 			cta_url: item.url ?? item.cta_url ?? '',
 		}));
@@ -2587,7 +2593,7 @@ class AIRich extends BaseBuilder {
 
 	async build(
 		jid,
-		{ bypassDownload = true, forwarded = true, notification = false, includesUnifiedResponse = true, includesSubmessages = true, quoted, quotedParticipant, messageId, ...options } = {}
+		{ bypassDownload = true, forwarded = true, notification = false, verification = 'auto', includesUnifiedResponse = true, includesSubmessages = true, quoted, quotedParticipant, messageId, ...options } = {}
 	) {
 		// Kartu AI Rich hanya tampil kalau ditandai sebagai pesan bot AI.
 		// JID bot diambil dari socket sendiri bila berakhiran @bot; selain itu pakai
@@ -2600,6 +2606,7 @@ class AIRich extends BaseBuilder {
 					isForwarded: true,
 					forwardedAiBotMessageInfo: { botJid },
 					forwardOrigin: 4,
+					botMessageSharingInfo: { botEntryPointOrigin: 31, forwardScore: 1 },
 				}
 			: {};
 
@@ -2646,7 +2653,9 @@ class AIRich extends BaseBuilder {
 					botMetadata: {
 						messageDisclaimerText: this._title,
 						...notif,
-						verificationMetadata: AIRich.generateVerificationMetadata(),
+						// Bukti palsu membuat status verifikasi FAILED dan kartu disembunyikan
+						// (masked) di sebagian akun. Default: jangan kirim bukti sama sekali.
+						...(verification === 'placeholder' ? { verificationMetadata: AIRich.generateVerificationMetadata() } : {}),
 						botResponseId: this._botResponseId,
 					},
 				},
@@ -3519,14 +3528,13 @@ class AIRich extends BaseBuilder {
 			MultipleResponse: 'FxgUMyI/NhcvNi4zKjY/CD8pKjU0KT8WOyM1Ly614tq42/u42tG14te14ti14t242/k=',
 		};
 
-		const typename = layout[name] ? decode(layout[name]) : `GenAI${name}LayoutViewModel`;
+		void layout;
 
 		return {
-			__typename: Buffer.from('TUJOaXhlbEFobWFkUG9waW9v', 'base64').toString(),
 			...extra,
 			view_model: {
 				[Array.isArray(data) ? 'primitives' : 'primitive']: data,
-				__typename: typename,
+				__typename: `GenAI${name}LayoutViewModel`,
 			},
 		};
 	}

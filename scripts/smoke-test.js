@@ -3017,11 +3017,15 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
     const richEntry = sent.find((entry) => entry.payload?.rich === rich);
     const richMeta = rich.botForwardedMessage.message.richResponseMessage.contextInfo;
     assert.match(String(richMeta.forwardedAiBotMessageInfo?.botJid), /@bot$/);
-    assert.ok(rich.messageContextInfo?.botMetadata?.verificationMetadata?.proofs?.length, 'verificationMetadata harus ada');
+    assert.ok(!rich.messageContextInfo?.botMetadata?.verificationMetadata, 'bukti verifikasi palsu tidak boleh dikirim');
     const nodeTags = (richEntry.relayOptions?.additionalNodes || []).map((node) => node.tag);
     assert.ok(!nodeTags.includes('biz'), 'kartu rich tidak boleh memakai node biz');
     const sections = rich.botForwardedMessage.message.richResponseMessage.unifiedResponse.data;
     const decoded = Buffer.from(sections, 'base64').toString('utf8');
+    assert.doesNotMatch(decoded, /MBNixel/, 'typename harus nama asli WhatsApp');
+    assert.match(decoded, /GenAICompactEntityPrimitive/);
+    assert.match(decoded, /GenAIFooterActionPrimitive/);
+    assert.match(decoded, /OPEN_URL/);
     assert.match(decoded, /INFORMASI OWNER|KONTAK OWNER|OWNER BOT/);
     assert.match(decoded, /Lead Developer/);
     assert.match(decoded, /Akszayn/);
