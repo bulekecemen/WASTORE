@@ -330,7 +330,7 @@ export function buildMenuText({ owner = false, isGroup = false, groupName = '', 
   const labels = config.catalog?.categoryOrder?.map((key) =>
     config.catalog?.categoryLabels?.[key] || key
   ) || [];
-  const categoryInfo = truncate(labels.join(', '), 55);
+  const categoryInfo = truncate(labels.join(', '), 50);
 
   const lines = [
     `*╭─〔 🛍️ ${config.bot.name.toUpperCase()} 〕*`,
