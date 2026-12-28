@@ -2588,11 +2588,12 @@ class AIRich extends BaseBuilder {
 		jid,
 		{ bypassDownload = true, forwarded = true, notification = false, includesUnifiedResponse = true, includesSubmessages = true, quoted, quotedParticipant, messageId, ...options } = {}
 	) {
+		const selfJid = String(this.#client?.user?.id || '').split(':')[0];
 		const forward = forwarded
 			? {
 					forwardingScore: 1,
 					isForwarded: true,
-					forwardedAiBotMessageInfo: { botJid: '867051314767696@bot' },
+					...(selfJid.includes('@') ? { forwardedAiBotMessageInfo: { botJid: selfJid } } : {}),
 					forwardOrigin: 4,
 				}
 			: {};
@@ -2640,7 +2641,6 @@ class AIRich extends BaseBuilder {
 					botMetadata: {
 						messageDisclaimerText: this._title,
 						...notif,
-						verificationMetadata: AIRich.generateVerificationMetadata(),
 						botResponseId: this._botResponseId,
 					},
 				},
