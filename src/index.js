@@ -658,9 +658,15 @@ loadPlugins({ api, config, logger, getSock: () => (connected ? sock : null) })
       logger.warn('SEKALIPAY_API_KEY belum diisi. Fitur SekaliPay tidak akan berfungsi.');
     }
 
-    const publicIp = await getPublicIp();
-    if (publicIp) logger.info({ ip: publicIp }, `IP publik perangkat: ${publicIp} (whitelist IP ini di SekaliPay jika perlu)`);
-    else logger.warn('IP publik perangkat tidak bisa dideteksi. Cek koneksi internet.');
+    const publicIp = await getPublicIp({ force: true });
+    if (publicIp) {
+      console.log(`\n🌐 IP publik perangkat: ${publicIp}`);
+      console.log(`   Whitelist IP ini di dashboard SekaliPay (Menu > Whitelist IP).\n`);
+      logger.info({ ip: publicIp }, `IP publik perangkat: ${publicIp} (whitelist IP ini di SekaliPay jika perlu)`);
+    } else {
+      console.log('\n⚠️ IP publik perangkat tidak bisa dideteksi. Cek koneksi internet.\n');
+      logger.warn('IP publik perangkat tidak bisa dideteksi. Cek koneksi internet.');
+    }
 
     startWebhookServer();
     await startBot();
