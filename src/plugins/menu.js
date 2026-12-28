@@ -185,8 +185,7 @@ export function createMenuRich(sock, session = {}) {
     groupName = '',
     pushName = '',
     senderNumber = '',
-    botNumber = '',
-    image = null
+    botNumber = ''
   } = session;
   const prefix = config.bot.prefix;
   const botName = config.bot.name;
@@ -222,10 +221,9 @@ export function createMenuRich(sock, session = {}) {
     }
   }
 
+  // Sengaja tanpa addImage: banner gambar di kartu AIRich bikin menu tidak
+  // tampil di sebagian perangkat. Banner tetap dipakai di fallback list.
   const rich = new AIRich(sock, { dynamic: false });
-  if (Buffer.isBuffer(image)) {
-    rich.addImage(image, { id: 'menu-image' });
-  }
   rich
     .setTitle(config.menu.title || '🛍️ MENU UTAMA')
     .setSubtitle(botName)

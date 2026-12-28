@@ -575,8 +575,7 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
             groupName: groupMetadata?.subject || '',
             pushName: message.pushName || '',
             senderNumber: getSenderNumber(pnId),
-            botNumber,
-            image
+            botNumber
           },
           message
         );

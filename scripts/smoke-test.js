@@ -1909,13 +1909,12 @@ await test('menu sections use premium layout and owner admin row', () => {
   assert.match(maskOwnerNumber('6281234567890'), /^6281••••890$/);
 });
 
-await test('menu rich card shows banner, tables, command pills, and owner link', async () => {
+await test('menu rich card shows tables, command pills, and owner link', async () => {
   sent.length = 0;
   await sendRichMenu(sock, '628900000011@s.whatsapp.net', {
     owner: true,
     pushName: 'Tes',
-    senderNumber: '628900000011',
-    image: Buffer.from('fake-jpg')
+    senderNumber: '628900000011'
   });
   const entry = sent.find((item) => item.payload?.rich?.botForwardedMessage?.message?.richResponseMessage);
   assert.ok(entry, 'menu harus kirim kartu rich');
@@ -1928,7 +1927,8 @@ await test('menu rich card shows banner, tables, command pills, and owner link',
   assert.match(decoded, /CHAT OWNER/);
   assert.match(decoded, /wa\.me\/\d+/);
   assert.ok(JSON.parse(decoded).sections.length >= 5);
-  // createMenuRich tidak error tanpa banner.
+  // Tanpa addImage: kartu menu tidak memuat media gambar.
+  assert.doesNotMatch(decoded, /image\/png/);
   assert.ok(createMenuRich(sock, { owner: false, isGroup: true, groupName: 'Grup Tes' }));
 });
 
