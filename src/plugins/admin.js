@@ -21,15 +21,6 @@ export default {
       return true;
     }
 
-    if ([`${prefix}owner`, '/owner', 'owner'].includes(lower)) {
-      await ctx.sendText(
-        isOwner(ctx)
-          ? 'Kamu adalah owner bot.'
-          : `Hubungi admin${config.owner.numbers.length ? ` di wa.me/${config.owner.numbers[0]}` : ' melalui nomor yang tercantum di config.js'}.`
-      );
-      return true;
-    }
-
     // Panel admin: khusus owner. Nomor lain yang mengetik "admin" mendapat kontak admin.
     if ([`${prefix}admin`, '/admin', 'admin', `${prefix}panel`, '/panel'].includes(lower)) {
       if (!isOwner(ctx)) {

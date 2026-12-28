@@ -2731,6 +2731,17 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
     assert.match(card.body, /Akszayn/);
   }
   assert.equal(await plugins.owner.onMessage(ctx, { text: 'halo owner', message: ctx.message }), false);
+
+  // Perintah owner lewat routing penuh tidak boleh dicegat plugin admin.
+  for (const command of ['!owner', 'owner', '/owner']) {
+    sent.length = 0;
+    assert.equal(await sendText(ctx, command), 'owner', `${command} harus ke plugin owner`);
+    const rich = sent
+      .map((entry) => entry.payload?.rich)
+      .find((payload) => payload?.botForwardedMessage?.message?.richResponseMessage);
+    assert.ok(rich, `${command} harus kirim kartu rich`);
+    assert.ok(!sent.some((entry) => entry.payload?.text), `${command} tidak boleh kirim teks biasa`);
+  }
 });
 
 
