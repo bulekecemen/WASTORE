@@ -1,6 +1,7 @@
 import config from '../../config.js';
 import { footerText, truncate } from '../helpers.js';
 import { getBotMode, setBotMode } from '../services/botSettings.js';
+import { groupCommandPrefixes } from '../services/groupStore.js';
 
 /**
  * Alat owner (akszyn): mode bot (publik/pribadi), bio bot, daftar plugin.
@@ -12,7 +13,7 @@ const BIO_MAX = 139;
 
 function parseCommand(text) {
   const trimmed = String(text || '').trim();
-  const prefixes = [...new Set([config.bot.prefix || '!', '/'])];
+  const prefixes = groupCommandPrefixes();
   const used = prefixes.find((item) => trimmed.startsWith(item));
   if (!used) return null;
   const rest = trimmed.slice(used.length).trim();

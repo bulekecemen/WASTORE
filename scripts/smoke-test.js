@@ -33,7 +33,7 @@ const {
   popularRank
 } = await import('../src/services/catalogGroups.js');
 const { SekaliPayBalanceGateway, handleWebhook } = await import('../src/services/paymentGateway.js');
-const { buildMenuSections, buildMenuText, groupMenuText, maskOwnerNumber } = await import('../src/plugins/menu.js');
+const { buildMenuSections, buildMenuText, groupMenuText, ownerMenuText, maskOwnerNumber } = await import('../src/plugins/menu.js');
 const { buildOwnerCard } = await import('../src/plugins/owner.js');
 const { getQuotedMedia } = await import('../src/plugins/rvo.js');
 const { rememberViewOnce, getViewOnce, findViewOnce, clearViewOnceCache, isViewOnceContent } = await import('../src/services/viewOnceStore.js');
@@ -1433,6 +1433,11 @@ await test('help command shows help text (not menu)', async () => {
   assert.match(lastBody(), /tagihan QRIS\/e-wallet/i);
   assert.match(lastBody(), /pembayaran terverifikasi/i);
   assert.doesNotMatch(lastBody(), /saldo reseller dipotong langsung/i);
+  sent.length = 0;
+  assert.equal(await sendText(u, '.help'), 'menu', 'prefix . harus diterima di chat pribadi');
+  assert.match(lastBody(), /prefix \. \* \? ! \$ # \//);
+  sent.length = 0;
+  assert.equal(await sendText(u, '.menu'), 'menu', 'prefix . harus membuka menu');
 });
 
 await test('out of stock product disables Beli button', async () => {
@@ -1922,7 +1927,14 @@ await test('menu sections use premium layout and owner admin row', () => {
   const ownerRows = owner.flatMap((section) => section.rows);
   assert.ok(ownerRows.some((row) => row.id === 'menu:balance'));
   assert.ok(ownerRows.some((row) => row.id === 'admin:open'));
+  assert.ok(ownerRows.some((row) => row.id === 'menu:ownerhelp'), 'Fitur Owner tampil di menu owner');
   assert.ok(ownerRows.length <= 10);
+  assert.ok(!normalRows.some((row) => row.id === 'menu:ownerhelp'), 'Fitur Owner tidak tampil untuk non-owner');
+  const ownerHelp = ownerMenuText();
+  assert.match(ownerHelp, /chinfo/);
+  assert.match(ownerHelp, /jpmtag/);
+  assert.match(ownerHelp, /mode \[public\|self\]/);
+  assert.match(ownerHelp, /Prefix yang didukung: \. \* \? ! \$ # \//);
   assert.match(maskOwnerNumber('6281234567890'), /^6281••••890$/);
   // Label nomor owner (Bot Info) dan status owner (User Info) harus berbeda.
   const normalText = buildMenuText({ owner: false, senderNumber: '628111' });
@@ -1930,6 +1942,9 @@ await test('menu sections use premium layout and owner admin row', () => {
   assert.match(normalText, /◦ Owner : 6281••••890/);
   assert.match(normalText, /◦ Status Owner : ❌/);
   assert.match(ownerText, /◦ Status Owner : ✅/);
+  assert.match(ownerText, /Channel — ketik/);
+  assert.match(ownerText, /JPM — ketik/);
+  assert.match(ownerText, /Owner Tools — ketik/);
   assert.equal((normalText.match(/◦ Owner :/g) || []).length, 1);
 });
 
@@ -1946,6 +1961,9 @@ await test('group menu shows group section and accepts prefixes . * ? ! $ #', as
   const groupHelp = groupMenuText();
   assert.match(groupHelp, /\.kick/);
   assert.match(groupHelp, /\.tagall/);
+  assert.match(groupHelp, /open \[durasi\] \/ \.close \[durasi\]/);
+  assert.match(groupHelp, /channel/i);
+  assert.match(groupHelp, /\.jpm/);
   assert.doesNotMatch(buildMenuText({ isGroup: false }), /G R U P  M E N U/);
 });
 
@@ -3086,7 +3104,7 @@ await test('channel plugin: chinfo public, owner controls, saved channel', async
     sent.length = 0;
     assert.equal(
       await plugins.channel.onMessage(userCtx, {
-        text: '!chinfo https://whatsapp.com/channel/0029VaTest123',
+        text: '.chinfo https://whatsapp.com/channel/0029VaTest123',
         message: userCtx.message
       }),
       true
@@ -3159,7 +3177,7 @@ await test('ownerTools: mode, setbio, plugins only for owner', async () => {
     const ownerCtx = makeCtx('6281234567890@s.whatsapp.net');
     const userCtx = makeCtx('628900000030@s.whatsapp.net');
     sent.length = 0;
-    await plugins.ownerTools.onMessage(ownerCtx, { text: '!mode', message: ownerCtx.message });
+    await plugins.ownerTools.onMessage(ownerCtx, { text: '.mode', message: ownerCtx.message });
     assert.match(lastBody(), /Mode Bot/);
 
     await plugins.ownerTools.onMessage(userCtx, { text: '!mode self', message: userCtx.message });
@@ -3181,7 +3199,7 @@ await test('ownerTools: mode, setbio, plugins only for owner', async () => {
     assert.match(lastBody(), /Bio bot diperbarui/);
     assert.deepEqual(bioCalls, ['Toko digital cepat']);
 
-    await plugins.ownerTools.onMessage(ownerCtx, { text: '!plugins', message: ownerCtx.message });
+    await plugins.ownerTools.onMessage(ownerCtx, { text: '.plugins', message: ownerCtx.message });
     assert.match(lastBody(), /Plugin \(/);
     assert.match(lastBody(), /groupTools/);
     assert.match(lastBody(), /jpm/);
@@ -3211,7 +3229,7 @@ await test('jpm plugin: owner broadcasts to groups with tag option and stop', as
     const ownerCtx = makeCtx('6281234567890@s.whatsapp.net');
     sent.length = 0;
     assert.equal(
-      await plugins.jpm.onMessage(ownerCtx, { text: '!jpm Promo hari ini', message: ownerCtx.message }),
+      await plugins.jpm.onMessage(ownerCtx, { text: '.jpm Promo hari ini', message: ownerCtx.message }),
       true
     );
     const textSends = sent.filter((entry) => groupIds.includes(entry.to) && entry.payload?.text === 'Promo hari ini');

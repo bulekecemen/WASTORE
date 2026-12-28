@@ -1,6 +1,7 @@
 import config from '../../config.js';
 import db from '../db.js';
 import { footerText, formatDateTimeLoose, truncate } from '../helpers.js';
+import { groupCommandPrefixes } from '../services/groupStore.js';
 
 /**
  * Alat saluran WhatsApp (akszyn).
@@ -23,7 +24,7 @@ const SETTING_KEY = 'channel.current';
 
 function parseCommand(text) {
   const trimmed = String(text || '').trim();
-  const prefixes = [...new Set([config.bot.prefix || '!', '/'])];
+  const prefixes = groupCommandPrefixes();
   const used = prefixes.find((item) => trimmed.startsWith(item));
   if (!used) return null;
   const rest = trimmed.slice(used.length).trim();

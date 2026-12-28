@@ -7,7 +7,8 @@ Bot toko digital WhatsApp berbasis **Baileys 7.x** dengan menu tombol/list nativ
 ## Fitur
 
 **Katalog dan belanja**
-- Menu utama berupa card info (nama bot, mode, user, nomor, jumlah fitur, kategori) dengan list/section dari `config.menu.sections`: Belanja (Katalog, Favorit, Riwayat), Pembayaran (Top Up; Cek Saldo hanya untuk owner/admin), Bantuan (Bantuan, Admin untuk owner). Nomor owner disamarkan kecuali `MENU_SHOW_OWNER_NUMBER=true`.
+- Menu utama berupa card info (nama bot, mode, user, nomor, jumlah fitur, kategori) dengan list/section dari `config.menu.sections`: Belanja (Katalog, Favorit, Riwayat), Pembayaran (Top Up; Cek Saldo hanya untuk owner/admin), Bantuan (Bantuan, Menu Grup saat di grup, Fitur Owner dan Admin untuk owner). Baris **Fitur Owner** membuka daftar perintah channel, JPM, owner tools, dan admin. Nomor owner disamarkan kecuali `MENU_SHOW_OWNER_NUMBER=true`.
+- Semua perintah menerima prefix `. * ? ! $ # /` (termasuk di chat pribadi) dan prefix bot dari `BOT_PREFIX`.
 - Katalog: layar pertama menampilkan **daftar kategori** (Game, Pulsa, Paket Data, E-Wallet, Voucher, SMM, Tagihan/PLN, Lainnya). Kategori Game → daftar game populer dulu (PUBG Mobile, Mobile Legends, Free Fire, dll) lalu game lain alfabetis → **pilih region dulu** (selalu tampil jika game punya data region, hanya region yang punya produk yang ditampilkan, Indonesia di atas) → daftar produk khusus region itu. Region tanpa produk menampilkan pesan belum tersedia. Game tanpa data region langsung ke produk. Kategori lain → daftar layanan/produk → varian. Game populer hanya urutan; game yang tidak ada di API tidak ditampilkan. Alias kategori dan urutan diatur di `config.catalog` (`categoryOrder`, `categoryAliases`, `categoryLabels`, `popularGames`, `popularLimit`, `pageSize`). Ada halaman dan pencarian `!cari <kata>`.
 - Halaman detail produk: harga, stok, SKU, proses, dan catatan penjual.
 - Favorit per user (`⭐ Favorit`), tersimpan di penyimpanan lokal.

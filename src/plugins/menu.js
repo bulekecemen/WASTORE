@@ -5,7 +5,7 @@ import { clearSession } from '../state.js';
 import { groupCommandPrefixes } from '../services/groupStore.js';
 
 const commandList = (names, { prefix, isGroup = false } = {}) => {
-  const prefixes = isGroup ? groupCommandPrefixes(prefix) : [prefix, '/'];
+  const prefixes = groupCommandPrefixes(prefix);
   const list = [];
   for (const p of prefixes) {
     for (const name of names) list.push(`${p}${name}`);
@@ -77,6 +77,11 @@ export default {
       return true;
     }
 
+    if (id === 'menu:ownerhelp') {
+      await ctx.sendText(ownerMenuText());
+      return true;
+    }
+
     if (id === 'menu:topup') {
       await ctx.plugins.topup?.showChannels?.(ctx);
       return true;
@@ -143,8 +148,14 @@ export function buildMenuSections({ owner = false, isGroup = false } = {}) {
   if (owner) {
     const adminRow = { id: 'admin:open', title: 'Admin', description: 'Panel owner: saldo, statistik, locks' };
     const target = sections.find((section) => /bantuan/i.test(section.title)) || sections[sections.length - 1];
-    if (target) target.rows.push(adminRow);
-    else sections.push({ title: 'Bantuan', rows: [adminRow] });
+    if (target) {
+      if (!target.rows.some((row) => row.id === 'menu:ownerhelp')) {
+        target.rows.push({ id: 'menu:ownerhelp', title: 'Fitur Owner', description: 'Channel, JPM, mode, bio, plugin' });
+      }
+      target.rows.push(adminRow);
+    } else {
+      sections.push({ title: 'Bantuan', rows: [{ id: 'menu:ownerhelp', title: 'Fitur Owner', description: 'Channel, JPM, mode, bio, plugin' }, adminRow] });
+    }
   }
 
   let total = 0;
@@ -178,6 +189,8 @@ export function helpText() {
     `• ${p}checkpayment <ref_id> — cek tagihan dan lanjutkan order (owner)`,
     `• ${p}stop — berhenti menerima broadcast`,
     `• ${p}owner — kontak owner`,
+    '',
+    '_Semua perintah bisa memakai prefix . * ? ! $ # /_',
     '',
     '*Owner:*',
     `• ${p}mode [public|self] — mode layanan bot`,
@@ -230,7 +243,8 @@ export function groupMenuText() {
     `• ${p}kick / ${p}add / ${p}promote / ${p}demote — kelola member`,
     `• ${p}tagall / ${p}hidetag — tag semua member`,
     `• ${p}groupinfo / ${p}listadmin / ${p}linkgc / ${p}resetlinkgc`,
-    `• ${p}open [durasi] / ${p}close [durasi] / ${p}setnamegc / ${p}setdeskgc / ${p}setppgc / ${p}getppgc`,
+    `• ${p}open [durasi] / ${p}close [durasi] — otomatis balik setelah durasi`,
+    `• ${p}setnamegc / ${p}setdeskgc / ${p}setppgc / ${p}getppgc`,
     `• ${p}poll <tanya> | opsi1 | opsi2 — buat poll`,
     '',
     '*Penjaga grup:*',
@@ -253,7 +267,49 @@ export function groupMenuText() {
     '',
     '*Sambutan member:*',
     `• ${p}welcome / ${p}goodbye on/off/set <teks> — sambutan member`,
-    `• ${p}setrulesgrup / ${p}rulesgrup / ${p}resetrulesgrup`
+    `• ${p}setrulesgrup / ${p}rulesgrup / ${p}resetrulesgrup`,
+    '',
+    '*Owner bot:*',
+    `• ${p}mode [public|self] / ${p}setbio <teks> / ${p}plugins — alat owner`,
+    `• ${p}chinfo <link> / ${p}setch <link|off> / ${p}chfollow / ${p}chcreate <nama> — channel`,
+    `• ${p}jpm <teks> / ${p}jpmtag <teks> / ${p}jpmlist / ${p}jpmstop — broadcast grup`
+  ].join('\n');
+}
+
+// Daftar perintah owner, channel, JPM, dan admin untuk tombol menu Fitur Owner.
+export function ownerMenuText() {
+  const p = config.bot.prefix;
+  return [
+    `*${config.bot.name} — Fitur Owner*`,
+    '',
+    '_Prefix yang didukung: . * ? ! $ # /_',
+    '',
+    '*Owner tools:*',
+    `• ${p}mode [public|self] — mode layanan bot`,
+    `• ${p}setbio <teks> — ubah bio bot`,
+    `• ${p}plugins — daftar plugin aktif`,
+    `• ${p}owner — kontak owner`,
+    '',
+    '*Channel WhatsApp:*',
+    `• ${p}chinfo <link> — info saluran (semua user)`,
+    `• ${p}setch <link|off> — simpan/hapus saluran tujuan`,
+    `• ${p}chfollow / ${p}chunfollow — ikuti/berhenti ikuti saluran`,
+    `• ${p}chmute / ${p}chunmute — bisukan/aktifkan saluran`,
+    `• ${p}chcreate <nama> — buat saluran baru`,
+    `• ${p}chname [link] <nama> — ganti nama saluran`,
+    `• ${p}chdesc [link] <deskripsi> — ganti deskripsi saluran`,
+    '',
+    '*JPM (broadcast grup):*',
+    `• ${p}jpm <teks> — kirim ke semua grup (bisa reply media)`,
+    `• ${p}jpmtag <teks> — kirim sambil tag semua member`,
+    `• ${p}jpmlist — lihat grup dan jeda`,
+    `• ${p}jpmstop — hentikan JPM yang berjalan`,
+    '',
+    '*Admin:*',
+    `• ${p}admin — panel owner`,
+    `• ${p}saldo / ${p}mutasi / ${p}stats / ${p}locks / ${p}leaderboard`,
+    `• ${p}checkpayment <ref_id> / ${p}settings / ${p}broadcast confirm <pesan>`,
+    `• ${p}ip — IP publik untuk whitelist SekaliPay`
   ].join('\n');
 }
 
@@ -297,7 +353,13 @@ export function buildMenuText({ owner = false, isGroup = false, groupName = '', 
     `┃ └ ◦ 💳 Top Up — ketik ${prefix}topup`,
     `┃ └ ◦ 📜 Riwayat — ketik ${prefix}riwayat`,
     ...(owner
-      ? [`┃ └ ◦ 💰 Cek Saldo — ketik ${prefix}saldo`, `┃ └ ◦ 🛠️ Panel Admin — ketik ${prefix}admin`]
+      ? [
+          `┃ └ ◦ 💰 Cek Saldo — ketik ${prefix}saldo`,
+          `┃ └ ◦ 🛠️ Panel Admin — ketik ${prefix}admin`,
+          `┃ └ ◦ 📢 Channel — ketik ${prefix}chinfo`,
+          `┃ └ ◦ 📣 JPM — ketik ${prefix}jpmlist`,
+          `┃ └ ◦ ⚙️ Owner Tools — ketik ${prefix}plugins`
+        ]
       : []),
     ...(isGroup
       ? [

@@ -31,6 +31,7 @@ import {
 } from './helpers.js';
 import {
   collectBotIds,
+  groupCommandPrefixes,
   hasGroupCommandPrefix,
   isBotGroupAdmin,
   isBotIdentity,
@@ -388,7 +389,7 @@ async function handleMessage(message, socket) {
     return;
   }
 
-  const text = getText(message);
+  const text = normalizeCommandPrefix(getText(message));
   const interaction = extractInteraction(message);
   const hasMedia = Boolean(message.message?.imageMessage || message.message?.documentMessage);
   if (!text && !interaction && !hasMedia && !isGroup) return;
@@ -586,6 +587,17 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
       );
     }
   };
+}
+
+// Semua perintah menerima prefix . * ? ! $ # dan /, termasuk di chat pribadi.
+// Prefix yang dipakai disamakan ke prefix bot agar semua plugin mengenalinya.
+function normalizeCommandPrefix(rawText) {
+  const raw = String(rawText || '');
+  const prefix = config.bot.prefix || '!';
+  if (!raw || raw.startsWith(prefix)) return raw;
+  const matched = groupCommandPrefixes(prefix).find((item) => raw.startsWith(item));
+  if (!matched) return raw;
+  return `${prefix}${raw.slice(matched.length)}`;
 }
 
 function textSafe(message) {
