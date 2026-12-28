@@ -33,7 +33,7 @@ const {
   popularRank
 } = await import('../src/services/catalogGroups.js');
 const { SekaliPayBalanceGateway, handleWebhook } = await import('../src/services/paymentGateway.js');
-const { buildMenuSections, maskOwnerNumber } = await import('../src/plugins/menu.js');
+const { buildMenuSections, buildMenuText, groupMenuText, maskOwnerNumber } = await import('../src/plugins/menu.js');
 const { getQuotedMedia } = await import('../src/plugins/rvo.js');
 const { rememberViewOnce, getViewOnce, findViewOnce, clearViewOnceCache, isViewOnceContent } = await import('../src/services/viewOnceStore.js');
 const groupStore = await import('../src/services/groupStore.js');
@@ -1899,6 +1899,22 @@ await test('menu sections use premium layout and owner admin row', () => {
   assert.match(maskOwnerNumber('6281234567890'), /^6281••••890$/);
 });
 
+await test('group menu shows group section and accepts prefixes . * ? ! $ #', async () => {
+  const sections = buildMenuSections({ isGroup: true });
+  const rows = sections.flatMap((section) => section.rows);
+  assert.ok(rows.some((row) => row.id === 'menu:grouphelp'));
+  assert.ok(rows.length <= 10);
+  const text = buildMenuText({ isGroup: true, groupName: 'Grup Tes' });
+  assert.match(text, /Chat : 👥 Grup/);
+  assert.match(text, /G R U P  M E N U/);
+  assert.match(text, /Prefix : \. \* \? ! \$ #/);
+  assert.match(text, /Grup Tes/);
+  const groupHelp = groupMenuText();
+  assert.match(groupHelp, /\.kick/);
+  assert.match(groupHelp, /\.tagall/);
+  assert.doesNotMatch(buildMenuText({ isGroup: false }), /G R U P  M E N U/);
+});
+
 await test('channel response normalization supports all API shapes', () => {
   const raw = {
     service: 'QRIS',
@@ -2657,8 +2673,15 @@ await test('group commands follow configured bot prefix and reply when group met
     sent.length = 0;
     assert.equal(await plugins.groupGuard.onMessage(adminCtx, { text: '.antilink on', message: adminCtx.message }), true);
     assert.match(lastBody(), /on|diaktifkan/i);
-    // Prefix lama tidak dikenali.
-    assert.equal(await plugins.groupGuard.onMessage(adminCtx, { text: '!antilink off', message: adminCtx.message }), false);
+    // Semua prefix grup . * ? ! $ # diterima.
+    for (const p of ['.', '*', '?', '!', '$', '#']) {
+      assert.equal(
+        await plugins.groupGuard.onMessage(adminCtx, { text: `${p}antilink off`, message: adminCtx.message }),
+        true,
+        `prefix ${p} harus dikenali`
+      );
+    }
+    assert.equal(await plugins.groupGuard.onMessage(adminCtx, { text: 'tanpa prefix antilink off', message: adminCtx.message }), false);
 
     // Metadata grup gagal diambil: perintah tetap dijawab dengan pesan jelas.
     const noMetaCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });

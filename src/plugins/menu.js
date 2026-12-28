@@ -2,22 +2,27 @@ import config from '../../config.js';
 import { fillTemplate, formatUptime, truncate } from '../helpers.js';
 import db from '../db.js';
 import { clearSession } from '../state.js';
+import { groupCommandPrefixes } from '../services/groupStore.js';
 
-const MENU_COMMANDS = (prefix) => [
-  `${prefix}menu`,
-  `${prefix}start`,
-  '/menu',
-  '/start',
+const commandList = (names, { prefix, isGroup = false } = {}) => {
+  const prefixes = isGroup ? groupCommandPrefixes(prefix) : [prefix, '/'];
+  const list = [];
+  for (const p of prefixes) {
+    for (const name of names) list.push(`${p}${name}`);
+  }
+  if (isGroup) list.push(...names);
+  return [...new Set(list)];
+};
+
+const MENU_COMMANDS = (prefix, isGroup = false) => [
+  ...commandList(['menu', 'start'], { prefix, isGroup }),
   'menu',
   'start',
   'mulai'
 ];
 
-const HELP_COMMANDS = (prefix) => [
-  `${prefix}help`,
-  `${prefix}bantuan`,
-  '/help',
-  '/bantuan',
+const HELP_COMMANDS = (prefix, isGroup = false) => [
+  ...commandList(['help', 'bantuan'], { prefix, isGroup }),
   'help',
   'bantuan'
 ];
@@ -30,7 +35,7 @@ export default {
     const command = text.trim().toLowerCase();
     const prefix = config.bot.prefix;
 
-    if (MENU_COMMANDS(prefix).includes(command)) {
+    if (MENU_COMMANDS(prefix, ctx.isGroup).includes(command)) {
       // Menu selalu menghentikan flow yang sedang menunggu input.
       clearSession(`validate:${ctx.jid}`);
       clearSession(`topup:${ctx.jid}`);
@@ -40,7 +45,7 @@ export default {
       return true;
     }
 
-    if (HELP_COMMANDS(prefix).includes(command)) {
+    if (HELP_COMMANDS(prefix, ctx.isGroup).includes(command)) {
       await ctx.sendText(helpText());
       return true;
     }
@@ -64,6 +69,11 @@ export default {
 
     if (id === 'menu:help') {
       await ctx.sendText(helpText());
+      return true;
+    }
+
+    if (id === 'menu:grouphelp') {
+      await ctx.sendText(groupMenuText());
       return true;
     }
 
@@ -110,7 +120,7 @@ export function maskOwnerNumber(number = '') {
  * Susun section menu utama dari config.menu.sections. Baris Admin ditambah untuk owner.
  * Total baris selalu <= 10 agar list tidak terpotong.
  */
-export function buildMenuSections({ owner = false } = {}) {
+export function buildMenuSections({ owner = false, isGroup = false } = {}) {
   const maxRows = 10;
   const sections = (config.menu.sections || []).map((section) => ({
     title: truncate(section.title || 'Menu', 24),
@@ -122,6 +132,13 @@ export function buildMenuSections({ owner = false } = {}) {
         description: truncate(row.description || '', 72)
       }))
   }));
+
+  if (isGroup) {
+    const groupRow = { id: 'menu:grouphelp', title: 'Menu Grup', description: 'Perintah grup: kick, tagall, antilink, dll' };
+    const bantuan = sections.find((section) => /bantuan/i.test(section.title));
+    if (bantuan) bantuan.rows.push(groupRow);
+    else sections.push({ title: 'Grup', rows: [groupRow] });
+  }
 
   if (owner) {
     const adminRow = { id: 'admin:open', title: 'Admin', description: 'Panel owner: saldo, statistik, locks' };
@@ -181,12 +198,40 @@ export function helpText() {
   ].join('\n');
 }
 
+// Daftar perintah grup untuk chat grup. Prefix grup: . * ? ! $ #
+export function groupMenuText() {
+  const p = '.';
+  return [
+    `*${config.bot.name} — Menu Grup*`,
+    '',
+    'Prefix grup: . * ? ! $ # (dan /)',
+    'Contoh: *.kick @user*, *!tagall Halo*, *#antilink on*',
+    '',
+    '*Admin grup:*',
+    `• ${p}kick / ${p}add / ${p}promote / ${p}demote — kelola member`,
+    `• ${p}tagall / ${p}hidetag — tag semua member`,
+    `• ${p}groupinfo / ${p}listadmin / ${p}linkgc / ${p}resetlinkgc`,
+    `• ${p}open / ${p}close / ${p}setnamegc / ${p}setdeskgc / ${p}setppgc / ${p}getppgc`,
+    `• ${p}poll <tanya> | opsi1 | opsi2 — buat poll`,
+    '',
+    '*Penjaga grup:*',
+    `• ${p}antilink ${p}antitoxic ${p}antisticker ${p}antidocument ${p}antimedia on/off`,
+    `• ${p}warn ${p}listwarn ${p}resetwarn ${p}setmaxwarn — sistem warning`,
+    `• ${p}slowmode on 30 | onlycommand 30 | off`,
+    `• ${p}afk <alasan> — status AFK`,
+    '',
+    '*Sambutan member:*',
+    `• ${p}welcome / ${p}goodbye on/off/set <teks> — sambutan member`,
+    `• ${p}setrulesgrup / ${p}rulesgrup / ${p}resetrulesgrup`
+  ].join('\n');
+}
+
 export function welcomeText() {
   return fillTemplate(config.bot.welcome, { name: config.bot.name });
 }
 
 // Teks menu utama bergaya kartu info seperti bot premium.
-export function buildMenuText({ owner = false, pushName = '', senderNumber = '' } = {}) {
+export function buildMenuText({ owner = false, isGroup = false, groupName = '', pushName = '', senderNumber = '' } = {}) {
   const prefix = config.bot.prefix;
   const ownerNumber = config.owner.numbers[0];
   const featureCount = Object.values(config.features).filter(Boolean).length;
@@ -212,7 +257,7 @@ export function buildMenuText({ owner = false, pushName = '', senderNumber = '' 
     `┃ └ ◦ Nama : ${name}`,
     `┃ └ ◦ Owner : ${owner ? '✅' : '❌'}`,
     `┃ └ ◦ Nomor : ${number}`,
-    '┃ └ ◦ Chat : 👤 Privat',
+    `┃ └ ◦ Chat : ${isGroup ? `👥 Grup${groupName ? ` — ${truncate(groupName, 20)}` : ''}` : '👤 Privat'}`,
     '┃',
     '┃ *╭─ 乂 K A T E G O R I*',
     `┃ └ ◦ 🗂️ Kategori : ${categoryInfo || '-'}`,
@@ -222,6 +267,18 @@ export function buildMenuText({ owner = false, pushName = '', senderNumber = '' 
     `┃ └ ◦ 📜 Riwayat — ketik ${prefix}riwayat`,
     ...(owner
       ? [`┃ └ ◦ 💰 Cek Saldo — ketik ${prefix}saldo`, `┃ └ ◦ 🛠️ Panel Admin — ketik ${prefix}admin`]
+      : []),
+    ...(isGroup
+      ? [
+          '┃',
+          '┃ *╭─ 乂 G R U P  M E N U*',
+          '┃ └ ◦ Prefix : . * ? ! $ #',
+          '┃ └ ◦ 🛡️ Admin — .kick .add .promote .demote',
+          '┃ └ ◦ 📢 Tag — .tagall .hidetag',
+          '┃ └ ◦ ⚙️ Penjaga — .antilink .antitoxic .slowmode',
+          '┃ └ ◦ 👋 Sambutan — .welcome .goodbye .rulesgrup',
+          '┃ └ ◦ ℹ️ Info — .groupinfo .listadmin .linkgc'
+        ]
       : []),
     '┃',
     `*╰─〔 ${prefix}menu • ${config.bot.name} 〕*`

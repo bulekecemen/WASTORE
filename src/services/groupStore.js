@@ -317,13 +317,32 @@ export function escapeRegex(value = '') {
 }
 
 /**
- * Uraikan perintah grup memakai prefix bot (config.bot.prefix) atau '/'.
+ * Prefix perintah grup. Perintah grup menerima salah satu prefix ini,
+ * ditambah prefix bot (config.bot.prefix) dan '/'.
+ */
+export const GROUP_PREFIXES = ['.', '*', '?', '!', '$', '#'];
+
+export function groupCommandPrefixes(prefix = config.bot.prefix || '!') {
+  return [...new Set([prefix || '!', '/', ...GROUP_PREFIXES].filter(Boolean))].sort(
+    (a, b) => b.length - a.length
+  );
+}
+
+export function hasGroupCommandPrefix(text = '') {
+  const raw = String(text || '').trim();
+  if (!raw) return false;
+  return groupCommandPrefixes().some((prefix) => raw.startsWith(prefix));
+}
+
+/**
+ * Uraikan perintah grup memakai prefix bot, '/', atau prefix grup . * ? ! $ #.
  * Mengembalikan { cmd, rest, args } atau null bila teks bukan perintah.
  */
 export function parseGroupCommand(text, prefix = config.bot.prefix || '!') {
   const raw = String(text || '').trim();
   if (!raw) return null;
-  const pattern = new RegExp(`^(?:${escapeRegex(prefix)}|/)([a-z0-9]+)(?:\\s+([\\s\\S]*))?$`, 'i');
+  const alternatives = groupCommandPrefixes(prefix).map(escapeRegex).join('|');
+  const pattern = new RegExp(`^(?:${alternatives})([a-z0-9]+)(?:\\s+([\\s\\S]*))?$`, 'i');
   const match = raw.match(pattern);
   if (!match) return null;
   const rest = (match[2] || '').trim();

@@ -31,6 +31,7 @@ import {
 } from './helpers.js';
 import {
   collectBotIds,
+  hasGroupCommandPrefix,
   isBotGroupAdmin,
   isBotIdentity,
   normalizeJid,
@@ -489,10 +490,10 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
   const prefix = config.bot.prefix || '!';
   const trimmedText = String(textSafe(message) || '').trim();
   const isCommand = isGroup
-    ? trimmedText.startsWith(prefix) || trimmedText.startsWith('/')
+    ? hasGroupCommandPrefix(trimmedText)
     : trimmedText.startsWith(prefix) || trimmedText.startsWith('/');
   const firstToken = trimmedText.split(/\s+/)[0] || '';
-  const command = isCommand ? firstToken.replace(/^[/!.#]/, '').toLowerCase() : '';
+  const command = isCommand ? firstToken.replace(/^[.*?!$#\/]/, '').toLowerCase() : '';
   const restText = isCommand ? trimmedText.slice(firstToken.length).trim() : trimmedText;
   const args = restText ? restText.split(/\s+/) : [];
 
@@ -554,11 +555,13 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
       const owner = isOwner(senderIds);
       const body = buildMenuText({
         owner,
+        isGroup,
+        groupName: groupMetadata?.subject || '',
         pushName: message.pushName || '',
         senderNumber: getSenderNumber(pnId)
       });
       const image = loadMenuImage();
-      const sections = buildMenuSections({ owner });
+      const sections = buildMenuSections({ owner, isGroup });
 
       // Menu utama memakai list/section dari config.menu.sections + card info.
       return sendList(
