@@ -36,7 +36,9 @@ Bot toko digital WhatsApp berbasis **Baileys 7.x** dengan menu tombol/list nativ
 
 **Fitur tambahan**
 - RVO (Read View Once): reply pesan view once (foto, video, atau audio) lalu ketik `!rvo` (atau `rvo`). Bot mengunduh media itu dan mengirim ulang sebagai media biasa tanpa flag view once. Bisa dinonaktifkan lewat `features.rvo = false`.
-  - Catatan: sejak update WhatsApp (November 2026), media view once ditahan server dari perangkat tertaut (bot). Bot hanya menerima penanda kosong (`key.isViewOnce`), jadi media tidak bisa diunduh dan `!rvo` akan memberi tahu bahwa media hanya ada di HP utama. RVO tetap jalan bila pesan view once tiba lengkap dengan media (misalnya dari arsip lama).
+  - Cara kerja: sebelum konek, bot menambal `proto.ClientPayload.encode` agar terlihat sebagai klien Android (tanpa `webInfo`). Dengan begitu WhatsApp mengirim media view once ke bot, lalu bot menyimpannya ke cache dan bisa membukanya lewat `!rvo`.
+  - Setelah update kode ini, restart bot. Bila login atau pesan gagal, hapus folder session lalu pair ulang.
+  - Bila WhatsApp tetap menahan media (bot hanya menerima penanda kosong `key.isViewOnce`), `!rvo` akan memberi tahu bahwa media hanya ada di HP utama.
 
 **Admin (owner)**
 - `!settings`, `!stats`, `!locks`, `!leaderboard`, dan `!saldo`.

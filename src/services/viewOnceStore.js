@@ -212,3 +212,33 @@ export function recentViewOnceIds(limit = 5) {
 export function clearViewOnceCache() {
   cache.clear();
 }
+
+/**
+ * Patch proto.ClientPayload.encode agar bot terlihat sebagai klien Android.
+ * WhatsApp menahan media view once dari perangkat tertaut berplatform web.
+ * Dengan platform ANDROID dan tanpa webInfo, isi view once ikut dikirim ke bot.
+ * Harus dipanggil sebelum makeWASocket. Butuh restart penuh; bila login gagal,
+ * hapus folder session lalu pair ulang.
+ */
+export function patchClientPayloadForViewOnce(proto) {
+  const CP = proto?.ClientPayload;
+  if (!CP || typeof CP.encode !== 'function') return false;
+  if (globalThis.__akszynRvoClientPatch) return true;
+
+  const androidPlatform = CP.UserAgent?.Platform?.ANDROID ?? 0;
+  const originalEncode = CP.encode;
+  CP.encode = function encodeWithAndroidUserAgent(message, writer) {
+    try {
+      if (message?.userAgent && typeof message.userAgent === 'object') {
+        message.userAgent.platform = androidPlatform;
+        message.userAgent.osVersion = '13';
+      }
+      if (message && 'webInfo' in message) delete message.webInfo;
+    } catch {
+      // Jangan ganggu proses encode bila bentuk objek berbeda.
+    }
+    return originalEncode.call(this, message, writer);
+  };
+  globalThis.__akszynRvoClientPatch = true;
+  return true;
+}

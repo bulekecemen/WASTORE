@@ -11,6 +11,7 @@ import {
   isLidUser,
   isPnUser,
   makeWASocket,
+  proto,
   useMultiFileAuthState
 } from 'baileys';
 
@@ -33,7 +34,11 @@ import { loadPlugins } from './pluginLoader.js';
 import { cleanupSessions } from './state.js';
 import db, { flushDatabase } from './db.js';
 import { createNotifier } from './notifier.js';
-import { rememberViewOnce, noteIncoming } from './services/viewOnceStore.js';
+import {
+  noteIncoming,
+  patchClientPayloadForViewOnce,
+  rememberViewOnce
+} from './services/viewOnceStore.js';
 import { welcomeText } from './plugins/menu.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -128,6 +133,11 @@ async function startBot() {
   starting = true;
 
   try {
+    if (config.features.rvo) {
+      const patched = patchClientPayloadForViewOnce(proto);
+      if (!patched) logger.warn('RVO: patch ClientPayload tidak terpasang (proto tidak tersedia).');
+    }
+
     const { state, saveCreds } = await useMultiFileAuthState(config.bot.sessionDir);
     const isRegistered = Boolean(state.creds.registered);
     const shouldUsePairing =

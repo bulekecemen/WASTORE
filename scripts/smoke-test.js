@@ -2165,6 +2165,34 @@ try {
   // abaikan
 }
 
+await test('rvo client payload patch forces android user agent and drops webInfo', async () => {
+  const { patchClientPayloadForViewOnce } = await import('../src/services/viewOnceStore.js');
+  globalThis.__akszynRvoClientPatch = false;
+  let captured = null;
+  const fakeProto = {
+    ClientPayload: {
+      UserAgent: { Platform: { ANDROID: 0 } },
+      encode(message) {
+        captured = { ...message, userAgent: { ...message.userAgent } };
+        return { finish: () => Buffer.from('ok') };
+      }
+    }
+  };
+  assert.equal(patchClientPayloadForViewOnce(fakeProto), true);
+  const input = {
+    userAgent: { platform: 14, osVersion: '0.1', device: 'Desktop' },
+    webInfo: { webSubPlatform: 0 },
+    pushName: 'tester'
+  };
+  fakeProto.ClientPayload.encode(input).finish();
+  assert.equal(captured.userAgent.platform, 0);
+  assert.equal(captured.userAgent.osVersion, '13');
+  assert.equal('webInfo' in input, false);
+  assert.equal(patchClientPayloadForViewOnce(fakeProto), true);
+  assert.equal(patchClientPayloadForViewOnce(null), false);
+  globalThis.__akszynRvoClientPatch = false;
+});
+
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {
