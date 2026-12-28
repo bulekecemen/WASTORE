@@ -1,5 +1,9 @@
 import config from '../../config.js';
-import { findViewOnce, recentViewOnceIds } from '../services/viewOnceStore.js';
+import {
+  findViewOnce,
+  recentViewOnceIds,
+  recentIncomingMessages
+} from '../services/viewOnceStore.js';
 
 /**
  * RVO (Read View Once): buka media view once dengan cara reply pesan view once
@@ -209,9 +213,16 @@ export default {
       const cacheInfo = recentViewOnceIds(3)
         .map((item) => `${String(item.id).slice(-6)}:${item.type}${item.hasBuffer ? ':buffer' : ''}`)
         .join(', ');
+      const incomingInfo = recentIncomingMessages(5)
+        .map(
+          (item) =>
+            `${String(item.id || '').slice(-6)}:${item.upsertType || '?'}:${item.fromMe ? 'me' : 'in'}:${(item.keys || []).join('+')}`
+        )
+        .join(' | ');
       await ctx.sendText(
         `❌ Gagal membuka pesan view once: ${error.message}\n` +
-          `Info: cache=${cached ? 'ada' : 'tidak ada'}, cache terakhir=${cacheInfo || 'kosong'}`
+          `Info: cache=${cached ? 'ada' : 'tidak ada'}, cache terakhir=${cacheInfo || 'kosong'}\n` +
+          `Pesan masuk terakhir: ${incomingInfo || 'kosong'}`
       );
     }
     return true;

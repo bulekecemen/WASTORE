@@ -174,6 +174,27 @@ export function findViewOnce({ id, mediaKey, jid, maxAgeMs = 15 * 60 * 1000 } = 
   return entry || null;
 }
 
+// Catatan singkat semua pesan masuk terakhir untuk diagnosa RVO.
+const MAX_RECENT_INCOMING = 20;
+const recentIncoming = [];
+
+export function noteIncoming(message, meta = {}) {
+  const content = message?.message;
+  recentIncoming.push({
+    at: Date.now(),
+    id: message?.key?.id ? String(message.key.id) : null,
+    jid: message?.key?.remoteJid || null,
+    fromMe: Boolean(message?.key?.fromMe),
+    upsertType: meta.type || null,
+    keys: content && typeof content === 'object' ? Object.keys(content).slice(0, 6) : []
+  });
+  if (recentIncoming.length > MAX_RECENT_INCOMING) recentIncoming.shift();
+}
+
+export function recentIncomingMessages(limit = 5) {
+  return recentIncoming.slice(-limit);
+}
+
 export function recentViewOnceIds(limit = 5) {
   return [...cache.entries()]
     .slice(-limit)

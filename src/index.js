@@ -33,7 +33,7 @@ import { loadPlugins } from './pluginLoader.js';
 import { cleanupSessions } from './state.js';
 import db, { flushDatabase } from './db.js';
 import { createNotifier } from './notifier.js';
-import { rememberViewOnce } from './services/viewOnceStore.js';
+import { rememberViewOnce, noteIncoming } from './services/viewOnceStore.js';
 import { welcomeText } from './plugins/menu.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -232,6 +232,7 @@ async function startBot() {
       for (const message of messages) {
         const jid = message?.key?.remoteJid;
         if (!jid || jid === 'status@broadcast' || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) continue;
+        noteIncoming(message, { type });
         const remembered = rememberViewOnce(message, {
           logger,
           download: (target) =>
