@@ -90,7 +90,19 @@ const config = {
     groupAdmin: true,
     groupGuard: true,
     groupTools: true,
-    groupWelcome: true
+    groupWelcome: true,
+    channel: true,
+    ownerTools: true,
+    jpm: true
+  },
+
+  // Broadcast owner ke semua grup (JPM). Jeda menjaga agar akun tidak cepat diblokir.
+  broadcast: {
+    jpm: {
+      delayMs: Math.min(60000, Math.max(1500, toNumber(process.env.JPM_DELAY_MS, 4000))),
+      maxGroups: Math.min(1000, Math.max(1, toNumber(process.env.JPM_MAX_GROUPS, 200))),
+      maxTagMembers: Math.min(2000, Math.max(1, toNumber(process.env.JPM_MAX_TAG_MEMBERS, 1000)))
+    }
   },
 
   // Fitur grup (akszyn). Semua fitur grup nonaktif per grup sampai diaktifkan admin.

@@ -1,15 +1,17 @@
 import config from '../../config.js';
 import { downloadMediaMessage } from 'baileys';
-import { footerText, formatDateTimeLoose, truncate } from '../helpers.js';
+import { footerText, formatDateTimeLoose, formatUptime, truncate } from '../helpers.js';
 import {
   collectBotIds,
   isParticipantAdmin,
+  parseDurationMs,
   parseGroupCommand,
   participantJid,
   resolveMember,
   sameMember,
   sameUser
 } from '../services/groupStore.js';
+import { MAX_GC_TIMER_MS, clearGroupTimer, setGroupTimer } from '../services/groupTimer.js';
 
 /**
  * Perintah admin grup (akszyn).
@@ -232,9 +234,37 @@ export default {
 
     if (cmd === 'open' || cmd === 'close') {
       if (!ctx.botIsAdmin) return denyBot();
+      let durationMs = null;
+      if (rest) {
+        durationMs = parseDurationMs(rest);
+        if (!durationMs) {
+          await ctx.reply(
+            `Durasi tidak valid. Contoh: *${prefix}${cmd} 30m* (s = detik, m = menit, h = jam, d = hari, maks 7 hari).`
+          );
+          return true;
+        }
+        if (durationMs > MAX_GC_TIMER_MS) {
+          await ctx.reply('❌ Durasi maksimal 7 hari.');
+          return true;
+        }
+      }
       try {
         await ctx.sock.groupSettingUpdate(ctx.jid, cmd === 'open' ? 'not_announcement' : 'announcement');
-        await ctx.reply(cmd === 'open' ? '✅ Grup dibuka. Semua member bisa mengirim pesan.' : '✅ Grup ditutup. Hanya admin yang bisa mengirim pesan.');
+        if (durationMs) {
+          const next = cmd === 'open' ? 'close' : 'open';
+          setGroupTimer(ctx.jid, next, Date.now() + durationMs);
+          await ctx.reply(
+            `${cmd === 'open' ? '🔓 Grup dibuka' : '🔒 Grup ditutup'} selama ${formatUptime(durationMs / 1000)}.\n` +
+              `Otomatis ${next === 'open' ? 'dibuka' : 'ditutup'} lagi nanti.`
+          );
+        } else {
+          clearGroupTimer(ctx.jid);
+          await ctx.reply(
+            cmd === 'open'
+              ? '✅ Grup dibuka. Semua member bisa mengirim pesan.'
+              : '✅ Grup ditutup. Hanya admin yang bisa mengirim pesan.'
+          );
+        }
       } catch (error) {
         await ctx.reply(`❌ Gagal ubah pengaturan grup: ${error.message}`);
       }

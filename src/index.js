@@ -52,6 +52,7 @@ import {
   rememberViewOnce
 } from './services/viewOnceStore.js';
 import { welcomeText } from './plugins/menu.js';
+import { getBotMode, isSelfMode } from './services/botSettings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -377,7 +378,11 @@ async function handleMessage(message, socket) {
 
   const isGroup = jid.endsWith('@g.us');
   if (isGroup) {
-    const groupFeatures = config.features.groupAdmin || config.features.groupGuard || config.features.groupWelcome;
+    const groupFeatures =
+      config.features.groupAdmin ||
+      config.features.groupGuard ||
+      config.features.groupTools ||
+      config.features.groupWelcome;
     if (!groupFeatures) return;
   } else if (config.bot.onlyDirectChat && !(isPnUser(jid) || isLidUser(jid))) {
     return;
@@ -405,6 +410,8 @@ async function handleMessage(message, socket) {
 
   const groupMetadata = isGroup ? await getGroupMetadata(socket, jid) : null;
   const ctx = createContext(jid, message, senderIds, { isGroup, groupMetadata });
+  // Mode pribadi: hanya nomor owner yang dilayani.
+  if (!ctx.isOwner && isSelfMode()) return;
   db.touchUser(jid);
 
   await socket.readMessages([message.key]).catch(() => {});
@@ -650,6 +657,9 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     process.exit(0);
   });
 }
+
+// Pulihkan mode bot yang tersimpan (owner bisa ubah lewat !mode).
+config.bot.mode = getBotMode();
 
 loadPlugins({ api, config, logger, getSock: () => (connected ? sock : null) })
   .then(async (loadedPlugins) => {

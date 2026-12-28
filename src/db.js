@@ -7,7 +7,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const filePath = path.resolve(ROOT, config.database.file);
 
-const emptyData = () => ({ users: {}, orders: {}, topups: {}, manualOrders: {}, pendingPurchases: {}, webhookEvents: {}, groups: {} });
+const emptyData = () => ({
+  users: {},
+  orders: {},
+  topups: {},
+  manualOrders: {},
+  pendingPurchases: {},
+  webhookEvents: {},
+  groups: {},
+  settings: {}
+});
 
 function load() {
   try {
@@ -22,7 +31,8 @@ function load() {
         parsed.pendingPurchases && typeof parsed.pendingPurchases === 'object' ? parsed.pendingPurchases : {},
       webhookEvents:
         parsed.webhookEvents && typeof parsed.webhookEvents === 'object' ? parsed.webhookEvents : {},
-      groups: parsed.groups && typeof parsed.groups === 'object' ? parsed.groups : {}
+      groups: parsed.groups && typeof parsed.groups === 'object' ? parsed.groups : {},
+      settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {}
     };
   } catch (error) {
     console.error(`Gagal membaca database (${filePath}): ${error.message}. Mulai dengan data kosong.`);
@@ -337,6 +347,23 @@ const db = {
     delete data.groups[id];
     scheduleSave();
     return true;
+  },
+
+  listGroups() {
+    return data.groups;
+  },
+
+  // ---------- Setelan bot (akszyn) ----------
+  getSetting(key) {
+    return data.settings[String(key)] ?? null;
+  },
+
+  setSetting(key, value) {
+    const name = String(key);
+    if (value === null || value === undefined) delete data.settings[name];
+    else data.settings[name] = value;
+    scheduleSave();
+    return value;
   },
 
   // ---------- Stats ----------

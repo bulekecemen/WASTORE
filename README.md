@@ -45,17 +45,20 @@ Bot toko digital WhatsApp berbasis **Baileys 7.x** dengan menu tombol/list nativ
 Bot sekarang memproses pesan grup. Setelan disimpan per grup di `data/db.json` (bagian `groups`).
 Semua fitur penjaga dan welcome/goodbye nonaktif sampai admin grup mengaktifkannya.
 
-- **groupAdmin** (`features.groupAdmin`): `!kick`, `!add`, `!promote`, `!demote`, `!tagall`, `!hidetag`/`!ht`, `!linkgc`, `!resetlinkgc`, `!open`, `!close`, `!groupinfo`, `!listadmin`, `!setnamegc`, `!setdeskgc`, `!setppgc`, `!getppgc`, `!poll <tanya> | opsi1 | opsi2`.
+- **groupAdmin** (`features.groupAdmin`): `!kick`, `!add`, `!promote`, `!demote`, `!tagall`, `!hidetag`/`!ht`, `!linkgc`, `!resetlinkgc`, `!open [durasi]`, `!close [durasi]`, `!groupinfo`, `!listadmin`, `!setnamegc`, `!setdeskgc`, `!setppgc`, `!getppgc`, `!poll <tanya> | opsi1 | opsi2`. Timer `!open 30m` / `!close 1h` membuka/menutup grup lalu otomatis kembali setelah durasi (maks 7 hari). Timer disimpan di database dan dipulihkan setelah bot restart.
 - **groupGuard** (`features.groupGuard`): `!antilink`, `!antitoxic`, `!antisticker`, `!antidocument`, `!antimedia` (on/off), `!addtoxic`, `!deltoxic`, `!listtoxic`, `!warn`, `!listwarn`, `!resetwarn`, `!setmaxwarn`, `!slowmode on 30|onlycommand 30|off`, `!afk <alasan>`. Pelanggaran dihapus, diberi warning, dan di-kick saat mencapai batas warning (bila bot admin).
 - **groupWelcome** (`features.groupWelcome`): `!welcome on|off|set <teks>|reset`, `!goodbye on|off|set <teks>|reset`, `!setrulesgrup`, `!rulesgrup`, `!resetrulesgrup`. Placeholder: `{name}`, `{group}`, `{desc}`.
-- **groupTools** (`features.groupTools`): `!addnote <nama> <isi>`, `!note <nama>`, `!delnote <nama>`, `!listnote`, `!mute @user [durasi]`, `!unmute @user`, `!listmute`, `!antidelete on/off`, `!antiedit on/off`, `!tagadmin <pesan>`, `!ephemeral off|1d|7d|90d`, `!pin`/`!unpin` (reply pesan), `!listreq`, `!acc <nomor|all>`, `!tolakreq <nomor|all>`, `!giveaway <hadiah> | <durasi> | [pemenang]`, `!ikut`, `!gapeserta`, `!gaend`, `!gabatal`, `!absen [keterangan]`, `!listabsen`, `!resetabsen`. Durasi: `30s`, `10m`, `2h`, `1d`. Mute member dihapus otomatis pesannya oleh `groupGuard`. Fitur ephemeral, pin, dan permintaan gabung butuh bot admin grup.
+- **groupTools** (`features.groupTools`): `!addcmd <nama> <isi>`, `!delcmd <nama>`, `!listcmd` (perintah buatan grup, maks 30, dipicu dengan prefix + nama), `!addnote <nama> <isi>`, `!note <nama>`, `!delnote <nama>`, `!listnote`, `!mute @user [durasi]`, `!unmute @user`, `!listmute`, `!antidelete on/off`, `!antiedit on/off`, `!tagadmin <pesan>`, `!ephemeral off|1d|7d|90d`, `!pin`/`!unpin` (reply pesan), `!listreq`, `!acc <nomor|all>`, `!tolakreq <nomor|all>`, `!giveaway <hadiah> | <durasi> | [pemenang]`, `!ikut`, `!gapeserta`, `!gaend`, `!gabatal`, `!absen [keterangan]`, `!listabsen`, `!resetabsen`. Durasi: `30s`, `10m`, `2h`, `1d`. Mute member dihapus otomatis pesannya oleh `groupGuard`. Fitur ephemeral, pin, dan permintaan gabung butuh bot admin grup.
 - Batas warning default `GROUP_MAX_WARN` (3). Slowmode 5-600 detik. Admin grup dan owner tidak terkena filter/slowmode.
-- Prefix perintah grup harus `!` (atau `/`). Bot harus admin grup untuk kick/add/promote/demote/link/ubah info grup.
+- Prefix perintah grup: `. * ? ! $ #` (dan `/`). Bot harus admin grup untuk kick/add/promote/demote/link/ubah info grup.
 
 **Admin (owner)**
 - `!settings`, `!stats`, `!locks`, `!leaderboard`, dan `!saldo`.
 - `!broadcast confirm <pesan>`: kirim ke user yang tidak opt-out, dengan jeda antar pesan.
 - `!stop` untuk berhenti menerima broadcast.
+- **ownerTools** (`features.ownerTools`): `!mode [public|self]` (mode Pribadi hanya melayani owner, disimpan di database), `!setbio <teks>`, `!plugins` (daftar plugin aktif).
+- **jpm** (`features.jpm`): `!jpm <teks>` atau reply media dengan `!jpm <caption>` untuk kirim ke semua grup, `!jpmtag <teks>` untuk menandai semua member, `!jpmlist` untuk melihat grup dan jeda, `!jpmstop` untuk berhenti. Jeda default 4000 ms (`JPM_DELAY_MS`, min 1500 ms), batas grup `JPM_MAX_GROUPS` (200), batas tag `JPM_MAX_TAG_MEMBERS` (1000), media maks 16 MB. Hanya owner.
+- **channel** (`features.channel`): `!chinfo <link saluran>` (semua user), `!setch <link|off>` untuk menyimpan saluran tujuan, `!chfollow`, `!chunfollow`, `!chmute`, `!chunmute`, `!chcreate <nama>`, `!chname [link] <nama baru>`, `!chdesc [link] <deskripsi>` (khusus owner). Memakai API newsletter Baileys 7.3.1.
 
 **Keandalan**
 - Login pairing code 8 digit atau QR, reconnect otomatis dengan backoff, dan deteksi sesi logout.
@@ -148,6 +151,14 @@ Tekan `Ctrl+C` untuk berhenti.
 | `!locks` | Stok lock aktif (owner) |
 | `!leaderboard` | Top 10 reseller, data disensor (owner) |
 | `!broadcast confirm <pesan>` | Broadcast dengan opt-out (owner) |
+| `!mode [public\|self]` | Mode Publik/Pribadi, disimpan di database (owner) |
+| `!setbio <teks>` | Ubah bio bot (owner) |
+| `!plugins` | Daftar plugin yang dimuat (owner) |
+| `!jpmlist` / `!jpm <teks>` / `!jpmtag <teks>` / `!jpmstop` | Broadcast ke semua grup dengan jeda (owner) |
+| `!chinfo <link>` | Info saluran WhatsApp (semua user) |
+| `!setch <link\|off>` | Simpan/hapus saluran tujuan (owner) |
+| `!chfollow` / `!chunfollow` / `!chmute` / `!chunmute` | Kelola saluran tujuan (owner) |
+| `!chcreate <nama>` / `!chname [link] <nama>` / `!chdesc [link] <deskripsi>` | Buat/ubah saluran WhatsApp (owner) |
 
 ## Tombol dan ID
 
@@ -216,7 +227,10 @@ ID tombol tidak bergantung pada teks tampilan dan stabil untuk routing.
     │   ├── orderService.js
     │   ├── paymentGateway.js
     │   ├── paymentService.js
-    │   └── manualOrderService.js
+    │   ├── manualOrderService.js
+    │   ├── groupStore.js
+    │   ├── groupTimer.js
+    │   └── botSettings.js
     └── plugins/
         ├── menu.js
         ├── store.js
@@ -227,6 +241,13 @@ ID tombol tidak bergantung pada teks tampilan dan stabil untuk routing.
         ├── transactions.js
         ├── balance.js
         ├── admin.js
+        ├── ownerTools.js
+        ├── jpm.js
+        ├── channel.js
+        ├── groupAdmin.js
+        ├── groupGuard.js
+        ├── groupTools.js
+        ├── groupWelcome.js
         ├── rvo.js
         └── example.js
 ```
@@ -324,13 +345,13 @@ Payload order memakai `carts[]` (default). Jika akun memakai payload lama, set `
 
 ```bash
 npm run check   # cek sintaks semua file JS
-npm run smoke   # 61 test alur dengan server SekaliPay tiruan (tanpa WhatsApp/jaringan)
+npm run smoke   # 103 test alur dengan server SekaliPay tiruan (tanpa WhatsApp/jaringan)
 node scripts/catalog-preview.js   # cek pengelompokan katalog SekaliPay asli tanpa WhatsApp
 ```
 
 `catalog-preview.js` membaca katalog dari `.env` Anda lalu menampilkan kategori, kategori yang masuk Lainnya (alias belum cocok), urutan game populer, region, dan layanan non-game. Tidak menampilkan API key.
 
-Smoke test mencakup: normalisasi katalog, batas tombol/list, kategori lebih dulu → game populer/alfabetis → region (termasuk game dengan satu region) → produk sesuai region, pesan region kosong, pilihan game/region tersimpan di sesi order, alias kategori, pagination aman (Kembali tidak terpotong), menu section premium, normalisasi channel, gateway webhook, rekonsiliasi cancel invoice, pencarian, favorit, detail produk, order auto, validasi ID + prefill, open denom (lock + JSON note + price refresh), SMM JSON note, form dinamis (field opsional/wajib), retry validasi, ubah qty, recovery timeout dengan `ref_id` sama, cancel melepas lock, order manual + notifier, channel top up on/off, validasi nominal, top up recovery, riwayat dan hak akses, saldo owner-only, broadcast opt-out, perintah admin, pembayaran otomatis QRIS + polling + order setelah lunas (tanpa order sebelum bayar), `paid_but_insufficient` + tagihan tambahan, tagihan kedaluwarsa, `!checkpayment`, pembayaran manual approve/reject/`deductAfterApproval=false`, postpaid inquiry + `inquiry_token`, dan `!menu` di tengah flow.
+Smoke test mencakup: normalisasi katalog, batas tombol/list, kategori lebih dulu → game populer/alfabetis → region (termasuk game dengan satu region) → produk sesuai region, pesan region kosong, pilihan game/region tersimpan di sesi order, alias kategori, pagination aman (Kembali tidak terpotong), menu section premium, normalisasi channel, gateway webhook, rekonsiliasi cancel invoice, pencarian, favorit, detail produk, order auto, validasi ID + prefill, open denom (lock + JSON note + price refresh), SMM JSON note, form dinamis (field opsional/wajib), retry validasi, ubah qty, recovery timeout dengan `ref_id` sama, cancel melepas lock, order manual + notifier, channel top up on/off, validasi nominal, top up recovery, riwayat dan hak akses, saldo owner-only, broadcast opt-out, perintah admin, pembayaran otomatis QRIS + polling + order setelah lunas (tanpa order sebelum bayar), `paid_but_insufficient` + tagihan tambahan, tagihan kedaluwarsa, `!checkpayment`, pembayaran manual approve/reject/`deductAfterApproval=false`, postpaid inquiry + `inquiry_token`, `!menu` di tengah flow, fitur grup (guard, admin, welcome, catatan, mute, antidelete/antiedit, giveaway, absen, perintah buatan, timer buka/tutup grup), saluran WhatsApp, mode/setbio/plugins owner, dan JPM ke grup.
 
 ## Keamanan dan Batasan Produksi
 
@@ -338,7 +359,8 @@ Smoke test mencakup: normalisasi katalog, batas tombol/list, kategori lebih dulu
 2. Saldo reseller, settings, broadcast, statistik, lock, dan leaderboard dibatasi untuk owner. Nomor owner dicocokkan juga lewat ID telepon alternatif (`senderPn`/`remoteJidAlt`) agar tetap bekerja pada chat ber-LID.
 3. API key tidak pernah ditampilkan; error pengguna memakai pesan yang sudah dipetakan.
 4. `!broadcast` hanya dikirim ke user yang pernah menghubungi bot dan belum memilih `!stop`.
-5. Untuk volume tinggi, broadcast massal, atau kepatuhan bisnis, pindahkan pengiriman ke WhatsApp Cloud API resmi.
+5. `!jpm`/`!jpmtag` hanya untuk owner, memakai jeda aman, batas grup, dan bisa dihentikan dengan `!jpmstop`. Jangan kirim broadcast tanpa persetujuan pemilik grup.
+6. Untuk volume tinggi, broadcast massal, atau kepatuhan bisnis, pindahkan pengiriman ke WhatsApp Cloud API resmi.
 
 ## Referensi
 

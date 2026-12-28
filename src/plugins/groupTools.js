@@ -22,6 +22,7 @@ import {
   userPart,
   wibDateKey
 } from '../services/groupStore.js';
+import { restoreGcTimers, setGcSockProvider } from '../services/groupTimer.js';
 
 /**
  * Fitur grup tambahan (akszyn): catatan, mute member, anti-hapus/edit,
@@ -52,8 +53,73 @@ const COMMANDS = new Set([
   'gabatal',
   'absen',
   'listabsen',
-  'resetabsen'
+  'resetabsen',
+  'addcmd',
+  'delcmd',
+  'listcmd'
 ]);
+
+// Nama yang tidak boleh dipakai perintah buatan (bentrok dengan perintah bawaan).
+const RESERVED_CUSTOM = new Set([
+  ...COMMANDS,
+  'kick',
+  'remove',
+  'tendang',
+  'add',
+  'addmember',
+  'promote',
+  'demote',
+  'tagall',
+  'all',
+  'hidetag',
+  'ht',
+  'linkgc',
+  'resetlinkgc',
+  'open',
+  'close',
+  'groupinfo',
+  'infogc',
+  'setnamegc',
+  'setdeskgc',
+  'setppgc',
+  'getppgc',
+  'poll',
+  'listadmin',
+  'afk',
+  'antilink',
+  'antitoxic',
+  'antisticker',
+  'antidocument',
+  'antimedia',
+  'slowmode',
+  'warn',
+  'listwarn',
+  'resetwarn',
+  'setmaxwarn',
+  'addtoxic',
+  'deltoxic',
+  'listtoxic',
+  'welcome',
+  'goodbye',
+  'setwelcome',
+  'setgoodbye',
+  'rulesgrup',
+  'setrulesgrup',
+  'resetrulesgrup',
+  'menu',
+  'help',
+  'bantuan',
+  'owner',
+  'katalog',
+  'topup',
+  'riwayat',
+  'saldo',
+  'admin',
+  'stop'
+]);
+const MAX_CUSTOM_CMDS = 30;
+const MAX_CUSTOM_TEXT = 1000;
+const CUSTOM_NAME_RE = /^[a-z0-9_-]{1,20}$/;
 
 const MAX_MUTE_MS = 30 * 86_400_000;
 const MAX_GIVEAWAY_MS = 7 * 86_400_000;
@@ -128,7 +194,12 @@ async function finishGiveaway(ctx, giveaway) {
 export default {
   name: 'groupTools',
   description:
-    'Fitur grup tambahan: catatan, mute member, antidelete/antiedit, tagadmin, ephemeral, pin, permintaan gabung, giveaway, absen.',
+    'Fitur grup tambahan: catatan, mute member, antidelete/antiedit, tagadmin, ephemeral, pin, permintaan gabung, giveaway, absen, perintah buatan.',
+
+  init(ctx = {}) {
+    if (typeof ctx.getSock === 'function') setGcSockProvider(ctx.getSock);
+    restoreGcTimers();
+  },
 
   async onMessage(ctx, { text }) {
     if (!ctx.isGroup) return false;
@@ -157,6 +228,13 @@ export default {
       settings = getGroupSettings(ctx.jid);
     }
 
+    // Perintah buatan grup: dipicu saat member mengetik prefix + nama perintah.
+    const custom = parsed && cmd && settings.customCmds?.[cmd] ? settings.customCmds[cmd] : null;
+    if (custom && !COMMANDS.has(cmd)) {
+      await ctx.reply(truncate(custom.text, MAX_CUSTOM_TEXT));
+      return true;
+    }
+
     if (!parsed || !COMMANDS.has(cmd)) return false;
 
     const requireAdmin = async () => {
@@ -167,6 +245,71 @@ export default {
       await ctx.reply('❌ Bot harus jadi admin grup untuk perintah ini.');
       return true;
     };
+
+    // ---------- Perintah buatan grup ----------
+    if (cmd === 'addcmd') {
+      if (!ctx.isAdmin) return requireAdmin();
+      const name = String(args[0] || '').toLowerCase();
+      const content = rest.slice(String(args[0] || '').length).trim();
+      if (!name || !content) {
+        await ctx.reply(`Gunakan: *${prefix}addcmd <nama> <isi>*\nContoh: *${prefix}addcmd sapa Halo dari bot*`);
+        return true;
+      }
+      if (!CUSTOM_NAME_RE.test(name)) {
+        await ctx.reply('❌ Nama perintah: huruf kecil, angka, _ atau - (maks 20 karakter).');
+        return true;
+      }
+      if (RESERVED_CUSTOM.has(name)) {
+        await ctx.reply(`❌ Nama *${name}* sudah dipakai perintah bawaan. Pilih nama lain.`);
+        return true;
+      }
+      if (content.length > MAX_CUSTOM_TEXT) {
+        await ctx.reply(`❌ Isi perintah terlalu panjang (${content.length}/${MAX_CUSTOM_TEXT} karakter).`);
+        return true;
+      }
+      const customCmds = { ...(settings.customCmds || {}) };
+      if (!customCmds[name] && Object.keys(customCmds).length >= MAX_CUSTOM_CMDS) {
+        await ctx.reply(`❌ Perintah buatan sudah penuh (maksimal ${MAX_CUSTOM_CMDS}). Hapus yang lain dulu.`);
+        return true;
+      }
+      const existed = Boolean(customCmds[name]);
+      const sender = senderOf(ctx);
+      customCmds[name] = { text: content, by: sender.mentionJid, at: Date.now() };
+      updateGroupSettings(ctx.jid, { customCmds });
+      settings = getGroupSettings(ctx.jid);
+      await ctx.reply(
+        `✅ Perintah *${prefix}${name}* ${existed ? 'diperbarui' : 'ditambahkan'}.\nCoba ketik *${prefix}${name}* untuk memicu.`
+      );
+      return true;
+    }
+
+    if (cmd === 'delcmd') {
+      if (!ctx.isAdmin) return requireAdmin();
+      const name = String(args[0] || '').toLowerCase();
+      const customCmds = { ...(settings.customCmds || {}) };
+      if (!name || !customCmds[name]) {
+        await ctx.reply(`Gunakan: *${prefix}delcmd <nama>*\nLihat daftar: *${prefix}listcmd*`);
+        return true;
+      }
+      delete customCmds[name];
+      updateGroupSettings(ctx.jid, { customCmds });
+      settings = getGroupSettings(ctx.jid);
+      await ctx.reply(`🗑️ Perintah *${prefix}${name}* dihapus.`);
+      return true;
+    }
+
+    if (cmd === 'listcmd') {
+      const names = Object.keys(settings.customCmds || {}).sort();
+      if (!names.length) {
+        await ctx.reply(`Belum ada perintah buatan. Admin bisa menambah dengan *${prefix}addcmd <nama> <isi>*.`);
+        return true;
+      }
+      const lines = names.map(
+        (name, index) => `${index + 1}. *${prefix}${name}* — ${truncate(settings.customCmds[name].text.replace(/\s+/g, ' '), 50)}`
+      );
+      await ctx.reply(`⌨️ *Perintah Buatan (${names.length})*\n\n${lines.join('\n')}`);
+      return true;
+    }
 
     // ---------- Anti-hapus & anti-edit ----------
     if (cmd === 'antidelete' || cmd === 'antiedit') {

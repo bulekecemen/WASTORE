@@ -38,6 +38,8 @@ const { buildOwnerCard } = await import('../src/plugins/owner.js');
 const { getQuotedMedia } = await import('../src/plugins/rvo.js');
 const { rememberViewOnce, getViewOnce, findViewOnce, clearViewOnceCache, isViewOnceContent } = await import('../src/services/viewOnceStore.js');
 const groupStore = await import('../src/services/groupStore.js');
+const groupTimer = await import('../src/services/groupTimer.js');
+const botSettings = await import('../src/services/botSettings.js');
 
 // ---------- Mock SekaliPay server ----------
 const mock = {
@@ -3070,6 +3072,289 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
   }
 });
 
+
+await test('channel plugin: chinfo public, owner controls, saved channel', async () => {
+  const calls = [];
+  const addedKeys = [
+    'newsletterMetadata',
+    'newsletterFollow',
+    'newsletterUnfollow',
+    'newsletterMute',
+    'newsletterUnmute',
+    'newsletterUpdateName',
+    'newsletterUpdateDescription',
+    'newsletterCreate'
+  ];
+  sock.newsletterMetadata = async (type, key) => {
+    calls.push(['metadata', type, key]);
+    if (key === 'tidakada') return null;
+    return {
+      id: '1203639999999@newsletter',
+      thread_metadata: {
+        name: { text: 'Saluran Tes' },
+        description: { text: 'Deskripsi saluran' },
+        invite: key,
+        subscribers_count: 1500,
+        verification: 'verified',
+        creation_time: 1700000000
+      },
+      viewer_metadata: { role: 'OWNER' }
+    };
+  };
+  sock.newsletterFollow = async (jid) => calls.push(['follow', jid]);
+  sock.newsletterUnfollow = async (jid) => calls.push(['unfollow', jid]);
+  sock.newsletterMute = async (jid) => calls.push(['mute', jid]);
+  sock.newsletterUnmute = async (jid) => calls.push(['unmute', jid]);
+  sock.newsletterUpdateName = async (jid, name) => calls.push(['name', jid, name]);
+  sock.newsletterUpdateDescription = async (jid, desc) => calls.push(['desc', jid, desc]);
+  sock.newsletterCreate = async (name) => ({
+    id: '1203638888888@newsletter',
+    name,
+    invite: 'ABC123',
+    subscribers: 0,
+    viewer_metadata: { role: 'OWNER' }
+  });
+  try {
+    db.setSetting('channel.current', null);
+    const userCtx = makeCtx('628900000020@s.whatsapp.net');
+    const ownerCtx = makeCtx('6281234567890@s.whatsapp.net');
+    sent.length = 0;
+    assert.equal(
+      await plugins.channel.onMessage(userCtx, {
+        text: '!chinfo https://whatsapp.com/channel/0029VaTest123',
+        message: userCtx.message
+      }),
+      true
+    );
+    assert.match(lastBody(), /Saluran Tes/);
+    assert.match(lastBody(), /1\.500/);
+
+    sent.length = 0;
+    await plugins.channel.onMessage(userCtx, {
+      text: '!chfollow https://whatsapp.com/channel/0029VaTest123',
+      message: userCtx.message
+    });
+    assert.match(lastBody(), /khusus owner/i);
+    assert.equal(calls.filter((item) => item[0] === 'follow').length, 0);
+
+    sent.length = 0;
+    await plugins.channel.onMessage(ownerCtx, {
+      text: '!setch https://whatsapp.com/channel/0029VaTest123',
+      message: ownerCtx.message
+    });
+    assert.match(lastBody(), /Saluran tujuan/);
+    assert.equal(db.getSetting('channel.current').id, '1203639999999@newsletter');
+
+    for (const command of ['!chfollow', '!chunfollow', '!chmute', '!chunmute']) {
+      assert.equal(
+        await plugins.channel.onMessage(ownerCtx, { text: command, message: ownerCtx.message }),
+        true
+      );
+    }
+    for (const kind of ['follow', 'unfollow', 'mute', 'unmute']) {
+      assert.deepEqual(
+        calls.find((item) => item[0] === kind),
+        [kind, '1203639999999@newsletter']
+      );
+    }
+
+    await plugins.channel.onMessage(ownerCtx, { text: '!chname Saluran Baru', message: ownerCtx.message });
+    assert.match(lastBody(), /Nama saluran diubah/);
+    assert.deepEqual(calls.find((item) => item[0] === 'name'), [
+      'name',
+      '1203639999999@newsletter',
+      'Saluran Baru'
+    ]);
+    await plugins.channel.onMessage(ownerCtx, { text: '!chdesc Deskripsi Baru', message: ownerCtx.message });
+    assert.match(lastBody(), /Deskripsi saluran/);
+    assert.deepEqual(calls.find((item) => item[0] === 'desc'), [
+      'desc',
+      '1203639999999@newsletter',
+      'Deskripsi Baru'
+    ]);
+
+    await plugins.channel.onMessage(ownerCtx, { text: '!chcreate Saluran Kedua', message: ownerCtx.message });
+    assert.match(lastBody(), /1203638888888@newsletter/);
+    assert.equal(db.getSetting('channel.current').id, '1203638888888@newsletter');
+
+    sent.length = 0;
+    await plugins.channel.onMessage(ownerCtx, { text: '!setch off', message: ownerCtx.message });
+    assert.equal(db.getSetting('channel.current'), null);
+    assert.equal(await plugins.channel.onMessage(ownerCtx, { text: '!halo', message: ownerCtx.message }), false);
+  } finally {
+    for (const key of addedKeys) delete sock[key];
+    db.setSetting('channel.current', null);
+  }
+});
+
+await test('ownerTools: mode, setbio, plugins only for owner', async () => {
+  const bioCalls = [];
+  sock.updateProfileStatus = async (text) => bioCalls.push(text);
+  try {
+    const ownerCtx = makeCtx('6281234567890@s.whatsapp.net');
+    const userCtx = makeCtx('628900000030@s.whatsapp.net');
+    sent.length = 0;
+    await plugins.ownerTools.onMessage(ownerCtx, { text: '!mode', message: ownerCtx.message });
+    assert.match(lastBody(), /Mode Bot/);
+
+    await plugins.ownerTools.onMessage(userCtx, { text: '!mode self', message: userCtx.message });
+    assert.match(lastBody(), /khusus owner/i);
+    assert.equal(botSettings.getBotMode(), 'Publik');
+
+    await plugins.ownerTools.onMessage(ownerCtx, { text: '!mode self', message: ownerCtx.message });
+    assert.match(lastBody(), /Pribadi/);
+    assert.equal(db.getSetting('bot.mode'), 'Pribadi');
+    assert.equal(botSettings.isSelfMode(), true);
+    assert.equal(config.bot.mode, 'Pribadi');
+
+    await plugins.ownerTools.onMessage(ownerCtx, { text: '!mode public', message: ownerCtx.message });
+    assert.match(lastBody(), /Publik/);
+    assert.equal(db.getSetting('bot.mode'), 'Publik');
+    assert.equal(botSettings.isSelfMode(), false);
+
+    await plugins.ownerTools.onMessage(ownerCtx, { text: '!setbio Toko digital cepat', message: ownerCtx.message });
+    assert.match(lastBody(), /Bio bot diperbarui/);
+    assert.deepEqual(bioCalls, ['Toko digital cepat']);
+
+    await plugins.ownerTools.onMessage(ownerCtx, { text: '!plugins', message: ownerCtx.message });
+    assert.match(lastBody(), /Plugin \(/);
+    assert.match(lastBody(), /groupTools/);
+    assert.match(lastBody(), /jpm/);
+    assert.equal(await plugins.ownerTools.onMessage(ownerCtx, { text: '!halo', message: ownerCtx.message }), false);
+  } finally {
+    delete sock.updateProfileStatus;
+    botSettings.setBotMode('Publik');
+    db.setSetting('bot.mode', null);
+    config.bot.mode = 'Publik';
+  }
+});
+
+await test('jpm plugin: owner broadcasts to groups with tag option and stop', async () => {
+  const groupIds = ['1203630000101@g.us', '1203630000102@g.us'];
+  sock.groupFetchAllParticipating = async () =>
+    Object.fromEntries(groupIds.map((id) => [id, { id, subject: `Grup ${id}` }]));
+  sock.groupMetadata = async (jid) => ({
+    id: jid,
+    participants: [
+      { id: GROUP_ADMIN, admin: 'admin' },
+      { id: GROUP_MEMBER, admin: null }
+    ]
+  });
+  const previousDelay = config.broadcast.jpm.delayMs;
+  config.broadcast.jpm.delayMs = 0;
+  try {
+    const ownerCtx = makeCtx('6281234567890@s.whatsapp.net');
+    sent.length = 0;
+    assert.equal(
+      await plugins.jpm.onMessage(ownerCtx, { text: '!jpm Promo hari ini', message: ownerCtx.message }),
+      true
+    );
+    const textSends = sent.filter((entry) => groupIds.includes(entry.to) && entry.payload?.text === 'Promo hari ini');
+    assert.equal(textSends.length, 2);
+    assert.match(lastBody(), /SELESAI/);
+    assert.match(lastBody(), /Berhasil : 2 grup/);
+
+    sent.length = 0;
+    await plugins.jpm.onMessage(ownerCtx, { text: '!jpmtag Halo semua', message: ownerCtx.message });
+    const tagged = sent.filter((entry) => groupIds.includes(entry.to));
+    assert.equal(tagged.length, 2);
+    assert.ok(tagged[0].payload.mentions.includes(GROUP_MEMBER));
+    assert.match(tagged[0].payload.text, /@628900000002/);
+    assert.match(tagged[0].payload.text, /Halo semua/);
+
+    sent.length = 0;
+    await plugins.jpm.onMessage(ownerCtx, { text: '!jpmlist', message: ownerCtx.message });
+    assert.match(lastBody(), /Grup Bot \(2\)/);
+
+    sent.length = 0;
+    const memberCtx = makeCtx('628900000040@s.whatsapp.net');
+    await plugins.jpm.onMessage(memberCtx, { text: '!jpm spam', message: memberCtx.message });
+    assert.match(lastBody(), /khusus owner/i);
+    assert.equal(sent.filter((entry) => groupIds.includes(entry.to)).length, 0);
+
+    sent.length = 0;
+    await plugins.jpm.onMessage(ownerCtx, { text: '!jpmstop', message: ownerCtx.message });
+    assert.match(lastBody(), /Tidak ada JPM/);
+  } finally {
+    delete sock.groupFetchAllParticipating;
+    delete sock.groupMetadata;
+    config.broadcast.jpm.delayMs = previousDelay;
+  }
+});
+
+await test('groupTools custom commands: admin manage, member trigger replies', async () => {
+  db.setGroup(GROUP_JID, {});
+  groupStore.clearGroupCache();
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  const memberCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+
+  await plugins.groupTools.onMessage(memberCtx, { text: '!addcmd sapa Halo', message: memberCtx.message });
+  assert.match(lastBody(), /khusus admin grup/i);
+
+  await plugins.groupTools.onMessage(adminCtx, { text: '!addcmd sapa Halo dari bot', message: adminCtx.message });
+  assert.match(lastBody(), /ditambahkan/);
+  await plugins.groupTools.onMessage(adminCtx, { text: '!addcmd kick coba', message: adminCtx.message });
+  assert.match(lastBody(), /bawaan/);
+  await plugins.groupTools.onMessage(adminCtx, { text: '!addcmd nama! salah', message: adminCtx.message });
+  assert.match(lastBody(), /Nama perintah/);
+  await plugins.groupTools.onMessage(
+    adminCtx,
+    { text: `!addcmd sapa ${'a'.repeat(1001)}`, message: adminCtx.message }
+  );
+  assert.match(lastBody(), /terlalu panjang/);
+
+  await plugins.groupTools.onMessage(memberCtx, { text: '!sapa', message: memberCtx.message });
+  assert.match(lastBody(), /Halo dari bot/);
+  await plugins.groupTools.onMessage(memberCtx, { text: '!listcmd', message: memberCtx.message });
+  assert.match(lastBody(), /Perintah Buatan \(1\)/);
+  assert.match(lastBody(), /sapa/);
+
+  await plugins.groupTools.onMessage(adminCtx, { text: '!delcmd sapa', message: adminCtx.message });
+  assert.match(lastBody(), /dihapus/);
+  assert.equal(await plugins.groupTools.onMessage(memberCtx, { text: '!sapa', message: memberCtx.message }), false);
+  db.deleteGroup(GROUP_JID);
+  groupStore.clearGroupCache();
+});
+
+await test('groupAdmin open/close with duration schedules automatic toggle', async () => {
+  db.setGroup(GROUP_JID, {});
+  groupStore.clearGroupCache();
+  const calls = [];
+  sock.groupSettingUpdate = async (jid, action) => calls.push([jid, action]);
+  groupTimer.setGcSockProvider(() => sock);
+  try {
+    const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+    sent.length = 0;
+    await plugins.groupAdmin.onMessage(adminCtx, { text: '!close 1s', message: adminCtx.message });
+    assert.match(lastBody(), /Grup ditutup/i);
+    assert.deepEqual(calls[0], [GROUP_JID, 'announcement']);
+    assert.equal(groupStore.getGroupSettings(GROUP_JID).gcTimer.action, 'open');
+
+    sent.length = 0;
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    assert.ok(calls.some((item) => item[1] === 'not_announcement'), 'grup harus dibuka otomatis');
+    assert.match(textsSince(0), /dibuka otomatis/);
+    assert.equal(groupStore.getGroupSettings(GROUP_JID).gcTimer, null);
+
+    await plugins.groupAdmin.onMessage(adminCtx, { text: '!open 99d', message: adminCtx.message });
+    assert.match(lastBody(), /maksimal 7 hari/i);
+    await plugins.groupAdmin.onMessage(adminCtx, { text: '!open salah', message: adminCtx.message });
+    assert.match(lastBody(), /Durasi tidak valid/i);
+
+    sent.length = 0;
+    await plugins.groupAdmin.onMessage(adminCtx, { text: '!open 5m', message: adminCtx.message });
+    assert.match(lastBody(), /Otomatis ditutup lagi/);
+    assert.equal(groupStore.getGroupSettings(GROUP_JID).gcTimer.action, 'close');
+    await plugins.groupAdmin.onMessage(adminCtx, { text: '!open', message: adminCtx.message });
+    assert.equal(groupStore.getGroupSettings(GROUP_JID).gcTimer, null);
+  } finally {
+    groupTimer.clearGroupTimer(GROUP_JID);
+    groupTimer.setGcSockProvider(() => null);
+    delete sock.groupSettingUpdate;
+    db.deleteGroup(GROUP_JID);
+    groupStore.clearGroupCache();
+  }
+});
 
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {

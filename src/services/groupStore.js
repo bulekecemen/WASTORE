@@ -43,7 +43,9 @@ export function defaultGroupSettings() {
     notes: {},
     mutes: {},
     giveaway: null,
-    absen: { date: '', users: {} }
+    absen: { date: '', users: {} },
+    customCmds: {},
+    gcTimer: null
   };
 }
 
@@ -69,7 +71,9 @@ export function getGroupSettings(jid) {
     absen: {
       date: typeof saved.absen?.date === 'string' ? saved.absen.date : '',
       users: isPlainObject(saved.absen?.users) ? saved.absen.users : {}
-    }
+    },
+    customCmds: isPlainObject(saved.customCmds) ? saved.customCmds : {},
+    gcTimer: isPlainObject(saved.gcTimer) ? saved.gcTimer : null
   };
 }
 
