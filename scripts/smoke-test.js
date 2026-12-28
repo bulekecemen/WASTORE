@@ -3119,6 +3119,13 @@ await test('menu rich card shows all features in private chat', async () => {
   assert.match(decoded, /Owner Tools/);
   assert.match(decoded, /Grup/);
   assert.match(decoded, /CHAT OWNER/);
+  // Kartu rich harus membawa node biz/native_flow agar tampil di WhatsApp.
+  const relay = sent.find((entry) => entry.payload?.rich?.botForwardedMessage);
+  const nodes = relay?.relayOptions?.additionalNodes || [];
+  const biz = nodes.find((node) => node.tag === 'biz');
+  assert.ok(biz, 'kartu rich harus menyertakan node biz');
+  assert.ok(biz.content.some((n) => n.tag === 'interactive' && n.attrs?.type === 'native_flow'), 'biz harus berisi interactive native_flow');
+  assert.ok(JSON.stringify(biz).includes('"name":"mixed"'), 'native_flow harus name mixed');
 });
 
 await test('channel plugin: chinfo public, owner controls, saved channel', async () => {

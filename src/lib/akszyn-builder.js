@@ -2711,16 +2711,34 @@ class AIRich extends BaseBuilder {
 			...options,
 		});
 
+		// Kartu AI Rich butuh node biz/native_flow; relayMessage tidak menambahkannya otomatis.
+		const bizNodes = [
+			{
+				tag: 'biz',
+				attrs: {},
+				content: [
+					{
+						tag: 'interactive',
+						attrs: { type: 'native_flow', v: '1' },
+						content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }],
+					},
+				],
+			},
+		];
+
 		await this.#client.relayMessage(msg.key.remoteJid, msg.message, {
 			messageId: msg.key.id,
-			additionalNodes,
+			additionalNodes: [...bizNodes, ...additionalNodes],
 			...options,
 		});
 
 		if (includesUnifiedResponse && bypassDownload) {
-			await this.sendEdit(jid, msg.key.id, {
-				msg: msg.message,
-			});
+			// Edit hanya pemicu unduh media; kalau gagal, kartu tetap terkirim.
+			try {
+				await this.sendEdit(jid, msg.key.id, {
+					msg: msg.message,
+				});
+			} catch {}
 		}
 
 		this._lastMessageKey = msg.key;
