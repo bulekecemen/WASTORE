@@ -505,6 +505,60 @@ await test('catalog normalization handles flat rows and direct variants arrays',
   assert.equal(direct[0].productId, 5);
 });
 
+await test('sekali client retries GET catalog on 503 and does not retry POST', async () => {
+  const originalFetch = globalThis.fetch;
+  const cacheFile = `data/smoke-catalog-retry-${Date.now()}.json`;
+  let getCalls = 0;
+  let postCalls = 0;
+  globalThis.fetch = async (input, options = {}) => {
+    const method = (options.method || 'GET').toUpperCase();
+    if (method === 'POST') {
+      postCalls += 1;
+      return new Response('<html>503</html>', { status: 503 });
+    }
+    getCalls += 1;
+    if (getCalls < 3) return new Response('<html>503</html>', { status: 503 });
+    return json(200, catalogPayload);
+  };
+  const client = new SekaliPayClient({ cacheFile, retryDelayMs: 0 });
+  try {
+    const items = await client.items();
+    assert.equal(getCalls, 3);
+    assert.ok(items.length > 0);
+    await assert.rejects(client.createOrder({ itemId: 3342 }), (error) => error.code === 'HTTP_5XX');
+    assert.equal(postCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    fs.rmSync(cacheFile, { force: true });
+  }
+});
+
+await test('sekali client uses last saved catalog when SekaliPay returns 503', async () => {
+  const originalFetch = globalThis.fetch;
+  const cacheFile = `data/smoke-catalog-stale-${Date.now()}.json`;
+  const client = new SekaliPayClient({ cacheFile, retryDelayMs: 0 });
+  try {
+    // Ambil katalog sukses sekali agar tersimpan ke file cache.
+    const first = await client.items({ force: true });
+    assert.ok(first.length > 0);
+    assert.ok(fs.existsSync(cacheFile));
+
+    // Server mati total: klien baru tetap bisa membuka katalog dari cache.
+    globalThis.fetch = async () => new Response('<html>503 Service Temporarily Unavailable</html>', { status: 503 });
+    const failing = new SekaliPayClient({ cacheFile, retryDelayMs: 0 });
+    const items = await failing.items({ force: true });
+    assert.equal(items.length, first.length);
+    const u = makeCtx('14000001@s.whatsapp.net');
+    u.api = failing;
+    sent.length = 0;
+    await plugins.store.showCategories(u);
+    assert.ok(!sent.some((entry) => /Gagal memuat kategori/.test(entry.payload?.text || '')));
+  } finally {
+    globalThis.fetch = originalFetch;
+    fs.rmSync(cacheFile, { force: true });
+  }
+});
+
 await test('sendButtons caps quick replies to 3 and uses quick_reply type', async () => {
   sent.length = 0;
   await sendButtons(sock, '1@s.whatsapp.net', {

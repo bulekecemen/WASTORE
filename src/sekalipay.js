@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import config from '../config.js';
 import { makeRefId } from './helpers.js';
 
@@ -13,16 +15,56 @@ export class SekaliPayError extends Error {
 }
 
 const isCode = (value) => typeof value === 'string' && /^[A-Z][A-Z0-9_]*$/.test(value);
+const RETRYABLE_CODES = new Set([
+  'HTTP_5XX',
+  'HTTP_429',
+  'TIMEOUT',
+  'NETWORK_ERROR',
+  'INTERNAL_SERVER_ERROR'
+]);
+const DEFAULT_CATALOG_CACHE_FILE = 'data/catalog-cache.json';
 
 export class SekaliPayClient {
   constructor(options = {}) {
     this.baseUrl = String(options.baseUrl || config.sekalipay.baseUrl).replace(/\/$/, '');
     this.apiKey = options.apiKey ?? config.sekalipay.apiKey;
     this.timeoutMs = options.timeoutMs || config.sekalipay.timeoutMs;
+    this.retryDelayMs = options.retryDelayMs;
+    this.logger = options.logger || null;
+    this.cacheFile = options.cacheFile ?? config.sekalipay.catalogCacheFile ?? DEFAULT_CATALOG_CACHE_FILE;
+    this.diskLoaded = false;
+    this.diskCache = null;
     this.cache = new Map();
   }
 
-  async request(path, { method = 'GET', body, query = {}, headers = {}, timeoutMs } = {}) {
+  async request(path, { method = 'GET', body, query = {}, headers = {}, timeoutMs, retries, retryDelayMs } = {}) {
+    // Hanya method GET yang aman diulang otomatis. POST tidak diulang agar
+    // tidak membuat transaksi ganda.
+    const maxRetries = Number.isInteger(retries) ? retries : method === 'GET' ? 2 : 0;
+    let lastError = null;
+
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+      try {
+        return await this.requestOnce(path, { method, body, query, headers, timeoutMs });
+      } catch (error) {
+        lastError = error;
+        const retryable = error instanceof SekaliPayError && RETRYABLE_CODES.has(error.code);
+        if (!retryable || attempt >= maxRetries) throw error;
+        const delay = Number.isFinite(retryDelayMs)
+          ? retryDelayMs
+          : this.retryDelayMs ?? Math.min(2000, 400 * 2 ** attempt);
+        this.logger?.debug?.(
+          { path, method, attempt: attempt + 1, code: error.code, delay },
+          'SekaliPay sibuk; mencoba lagi'
+        );
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+
+    throw lastError;
+  }
+
+  async requestOnce(path, { method = 'GET', body, query = {}, headers = {}, timeoutMs } = {}) {
     if (!this.apiKey) {
       throw new SekaliPayError('SEKALIPAY_API_KEY belum diisi. Isi .env atau config.js.', {
         code: 'MISSING_API_KEY'
@@ -43,6 +85,7 @@ export class SekaliPayClient {
         signal: controller.signal,
         headers: {
           Accept: 'application/json',
+          'User-Agent': 'akszyn-store-bot/1.1',
           'X-APIKEY': this.apiKey,
           ...(body ? { 'Content-Type': 'application/json' } : {}),
           ...headers
@@ -103,8 +146,35 @@ export class SekaliPayClient {
   }
 
   // ---------- Catalog ----------
+  loadCatalogFromDisk() {
+    if (this.diskLoaded) return;
+    this.diskLoaded = true;
+    if (!this.cacheFile) return;
+    try {
+      const raw = fs.readFileSync(this.cacheFile, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.items) && parsed.items.length) {
+        // Hanya cadangan saat server gagal. Data segar tetap diambil dari API.
+        this.diskCache = { at: Number(parsed.at) || 0, data: parsed.items };
+      }
+    } catch {
+      // File cache belum ada atau rusak. Abaikan.
+    }
+  }
+
+  saveCatalogToDisk(data, at = Date.now()) {
+    if (!this.cacheFile) return;
+    try {
+      fs.mkdirSync(path.dirname(this.cacheFile), { recursive: true });
+      fs.writeFileSync(this.cacheFile, JSON.stringify({ at, items: data }));
+    } catch (error) {
+      this.logger?.debug?.({ error: error.message }, 'Gagal menyimpan cache katalog');
+    }
+  }
+
   async items({ force = false } = {}) {
     const cacheKey = 'items';
+    this.loadCatalogFromDisk();
     const cached = this.cache.get(cacheKey);
     const now = Date.now();
 
@@ -112,10 +182,29 @@ export class SekaliPayClient {
       return cached.data;
     }
 
-    const response = await this.request('/v1/item', { query: { per_page: 'all' } });
-    const normalized = normalizeCatalog(response);
-    this.cache.set(cacheKey, { at: now, data: normalized });
-    return normalized;
+    try {
+      const response = await this.request('/v1/item', { query: { per_page: 'all' } });
+      const normalized = normalizeCatalog(response);
+      if (normalized.length || !cached?.data?.length) {
+        this.cache.set(cacheKey, { at: now, data: normalized });
+        if (normalized.length) this.saveCatalogToDisk(normalized, now);
+      }
+      return normalized.length ? normalized : cached?.data || normalized;
+    } catch (error) {
+      // Server SekaliPay sedang gangguan (503/timeout/jaringan). Pakai katalog
+      // terakhir yang berhasil diambil agar toko tetap bisa dibuka.
+      const stale = cached?.data?.length ? cached : this.diskCache;
+      if (!stale) throw error;
+      this.logger?.warn?.(
+        {
+          code: error.code,
+          status: error.status,
+          ageMinutes: Math.round((now - stale.at) / 60000)
+        },
+        'Katalog SekaliPay gagal dimuat; memakai cache terakhir'
+      );
+      return stale.data;
+    }
   }
 
   async itemDetail(id, { quantity, providerQty } = {}) {

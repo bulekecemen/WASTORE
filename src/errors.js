@@ -37,6 +37,7 @@ const MESSAGES = {
   NETWORK_ERROR: 'Tidak bisa terhubung ke server. Periksa koneksi lalu coba lagi.',
   HTTP_401: 'Akses ke SekaliPay ditolak (401). Periksa API key dan whitelist IP di dashboard SekaliPay.',
   HTTP_403: 'Akses ke SekaliPay ditolak (403). Periksa izin akun atau whitelist IP di dashboard SekaliPay.',
+  HTTP_429: 'Terlalu banyak permintaan ke SekaliPay. Coba lagi beberapa saat.',
   HTTP_5XX: 'Server sedang mengalami gangguan. Coba lagi beberapa saat.',
   INTERNAL_SERVER_ERROR: 'Server sedang mengalami gangguan. Coba lagi beberapa saat.'
 };

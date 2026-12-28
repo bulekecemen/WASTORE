@@ -67,7 +67,7 @@ function loadMenuImage() {
 }
 
 const logger = pino({ level: config.logging.level });
-const api = new SekaliPayClient();
+const api = new SekaliPayClient({ logger });
 let plugins = [];
 let pluginMap = {};
 let sock = null;

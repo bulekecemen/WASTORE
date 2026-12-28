@@ -112,6 +112,11 @@ const config = {
     orderPayloadStyle: process.env.ORDER_PAYLOAD_STYLE || 'carts',
     defaultQuantity: toNumber(process.env.DEFAULT_QUANTITY, 1),
     catalogCacheTtlMs: toNumber(process.env.CATALOG_CACHE_TTL_MS, 60000),
+    // File cache katalog terakhir. Dipakai saat server SekaliPay gangguan (503).
+    catalogCacheFile: path.resolve(
+      __dirname,
+      process.env.CATALOG_CACHE_FILE || 'data/catalog-cache.json'
+    ),
     maxCatalogRows: 10,
     // Jumlah produk per halaman katalog di WhatsApp (sisakan ruang untuk tombol navigasi).
     pageSize: toNumber(process.env.CATALOG_PAGE_SIZE, 8)
