@@ -143,7 +143,14 @@ export function buildOwnerCard({ numbers = config.owner.numbers, name = config.o
 async function profilePic(sock, jid) {
   if (!sock || typeof sock.profilePictureUrl !== 'function' || !jid) return null;
   try {
-    return (await sock.profilePictureUrl(jid, 'image')) || null;
+    const url = await sock.profilePictureUrl(jid, 'image');
+    if (!url) return null;
+    // Unduh lalu kirim ulang lewat builder. URL foto WhatsApp asli sering
+    // gagal dimuat penerima, sehingga avatar tampil kosong/ hitam.
+    const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok) return url;
+    const buffer = Buffer.from(await response.arrayBuffer());
+    return buffer.length ? buffer : url;
   } catch {
     return null;
   }

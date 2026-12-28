@@ -391,7 +391,7 @@ const sock = {
     mediaUrl: 'https://mmg.whatsapp.net/owner-card.mp4',
     directPath: '/v/t62/owner-card'
   }),
-  profilePictureUrl: async () => 'https://avatar.test/owner.jpg',
+  profilePictureUrl: async () => 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==',
   readMessages: async () => {}
 };
 
@@ -2749,8 +2749,10 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
     assert.match(decoded, /CHAT OWNER/);
     assert.match(decoded, /wa\.me\/\d+/);
     assert.match(decoded, /entity_url/);
+    // Foto profil owner diunduh lalu diunggah ulang, bukan URL asli WA.
+    assert.match(JSON.stringify(JSON.parse(decoded).sections[0]), /"image":\{"url":"https:\/\/mmg\.whatsapp\.net\/owner-card\.mp4"/);
     // Kartu kontak owner tampil di atas video (urutan section pertama) dan bisa digeser.
-    assert.ok(decoded.indexOf('entity_url') < decoded.indexOf('owner-card.mp4'), 'kontak owner harus di atas');
+    assert.ok(decoded.indexOf('entity_url') < decoded.indexOf('video/mp4'), 'kontak owner harus di atas');
     const firstSection = JSON.parse(decoded).sections[0];
     // Layout HScroll memakai daftar primitives; Single memakai satu primitive.
     assert.ok(Array.isArray(firstSection.view_model.primitives), 'kontak owner harus layout HScroll');
