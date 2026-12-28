@@ -11,30 +11,31 @@ import {
  * media biasa tanpa flag view once.
  */
 
-const MEDIA_TYPES = ['imageMessage', 'videoMessage', 'audioMessage'];
+const MEDIA_TYPES = ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage'];
+const WRAPPER_KEYS = [
+  'viewOnceMessage',
+  'viewOnceMessageV2',
+  'viewOnceMessageV2Extension',
+  'ephemeralMessage',
+  'documentWithCaptionMessage',
+  'deviceSentMessage',
+  'editedMessage',
+  'associatedChildMessage'
+];
+const VIEW_ONCE_WRAPPERS = [
+  'viewOnceMessage',
+  'viewOnceMessageV2',
+  'viewOnceMessageV2Extension'
+];
 
 function unwrapMessage(message) {
   let current = message;
   let wrappedViewOnce = false;
   for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth += 1) {
-    const viewOnce =
-      current.viewOnceMessage?.message ||
-      current.viewOnceMessageV2?.message ||
-      current.viewOnceMessageV2Extension?.message;
-    if (viewOnce) {
-      wrappedViewOnce = true;
-      current = viewOnce;
-      continue;
-    }
-    if (current.ephemeralMessage?.message) {
-      current = current.ephemeralMessage.message;
-      continue;
-    }
-    if (current.documentWithCaptionMessage?.message) {
-      current = current.documentWithCaptionMessage.message;
-      continue;
-    }
-    break;
+    const key = WRAPPER_KEYS.find((wrapper) => current[wrapper]?.message);
+    if (!key) break;
+    if (VIEW_ONCE_WRAPPERS.includes(key)) wrappedViewOnce = true;
+    current = current[key].message;
   }
   return { message: current, wrappedViewOnce };
 }
@@ -151,6 +152,14 @@ function buildMediaPayload(quotedInfo, buffer) {
       mimetype: media.mimetype || 'video/mp4',
       caption: tag,
       gifPlayback: Boolean(media.gifPlayback)
+    };
+  }
+  if (type === 'documentMessage') {
+    return {
+      document: buffer,
+      mimetype: media.mimetype || 'application/pdf',
+      fileName: media.fileName || 'view-once',
+      caption: tag
     };
   }
   return {

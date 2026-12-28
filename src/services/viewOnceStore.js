@@ -15,10 +15,19 @@ const WRAPPER_KEYS = [
   'viewOnceMessageV2',
   'viewOnceMessageV2Extension',
   'ephemeralMessage',
-  'documentWithCaptionMessage'
+  'documentWithCaptionMessage',
+  'deviceSentMessage',
+  'editedMessage',
+  'associatedChildMessage'
 ];
 
-const MEDIA_TYPES = ['imageMessage', 'videoMessage', 'audioMessage'];
+const VIEW_ONCE_WRAPPERS = [
+  'viewOnceMessage',
+  'viewOnceMessageV2',
+  'viewOnceMessageV2Extension'
+];
+
+export const MEDIA_TYPES = ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage'];
 
 function unwrap(content) {
   let current = content;
@@ -26,11 +35,7 @@ function unwrap(content) {
   for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth += 1) {
     const next = WRAPPER_KEYS.map((key) => current[key]?.message).find(Boolean);
     if (!next) break;
-    if (
-      current.viewOnceMessage ||
-      current.viewOnceMessageV2 ||
-      current.viewOnceMessageV2Extension
-    ) {
+    if (VIEW_ONCE_WRAPPERS.some((key) => current[key])) {
       wrapped = true;
     }
     current = next;
@@ -47,6 +52,23 @@ function prune(now = Date.now()) {
     if (oldest === undefined) break;
     cache.delete(oldest);
   }
+}
+
+function findMedia(unwrapped) {
+  const type = MEDIA_TYPES.find((mediaType) => unwrapped?.[mediaType]);
+  return type ? { type, media: unwrapped[type] } : null;
+}
+
+/**
+ * True hanya bila pesan ini sendiri view once (bukan sekadar mengutip view once).
+ * Kutipan ada di contextInfo.quotedMessage dan tidak boleh ikut dianggap view once.
+ */
+export function isViewOnceContent(content) {
+  if (!content || typeof content !== 'object') return false;
+  const { content: unwrapped, wrapped } = unwrap(content);
+  const found = findMedia(unwrapped);
+  if (!found) return wrapped;
+  return wrapped || Boolean(found.media?.viewOnce);
 }
 
 function shouldPrefetch(media) {
@@ -66,9 +88,9 @@ export function rememberViewOnce(message, { download, logger } = {}) {
   if (!id || !content) return false;
 
   const { content: unwrapped, wrapped } = unwrap(content);
-  const type = MEDIA_TYPES.find((mediaType) => unwrapped?.[mediaType]);
-  if (!type) return false;
-  const media = unwrapped[type];
+  const found = findMedia(unwrapped);
+  if (!found) return false;
+  const { type, media } = found;
   const isViewOnce = wrapped || Boolean(media?.viewOnce);
   if (!isViewOnce) return false;
 

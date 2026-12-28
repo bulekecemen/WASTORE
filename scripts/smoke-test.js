@@ -35,7 +35,7 @@ const {
 const { SekaliPayBalanceGateway, handleWebhook } = await import('../src/services/paymentGateway.js');
 const { buildMenuSections, maskOwnerNumber } = await import('../src/plugins/menu.js');
 const { getQuotedMedia } = await import('../src/plugins/rvo.js');
-const { rememberViewOnce, getViewOnce, findViewOnce, clearViewOnceCache } = await import('../src/services/viewOnceStore.js');
+const { rememberViewOnce, getViewOnce, findViewOnce, clearViewOnceCache, isViewOnceContent } = await import('../src/services/viewOnceStore.js');
 const groupStore = await import('../src/services/groupStore.js');
 
 // ---------- Mock SekaliPay server ----------
@@ -1926,6 +1926,65 @@ await test('view once store caches incoming view once messages only', () => {
   assert.equal(rememberViewOnce({ key: { id: 'VO-3' }, message: { imageMessage: { caption: 'biasa' } } }), false);
   assert.equal(getViewOnce('VO-3'), null);
   clearViewOnceCache();
+});
+
+await test('view once store saves document view once and ignores quotes of view once', () => {
+  clearViewOnceCache();
+  assert.equal(
+    rememberViewOnce({
+      key: { id: 'VO-DOC' },
+      message: {
+        viewOnceMessageV2: {
+          message: { documentMessage: { viewOnce: true, url: 'https://mmg.whatsapp.net/doc', fileName: 'rahasia.pdf' } }
+        }
+      }
+    }),
+    true
+  );
+  assert.equal(getViewOnce('VO-DOC')?.message?.viewOnceMessageV2 ? true : false, true);
+  // Perintah !rvo yang mengutip view once bukan pesan view once.
+  const quote = {
+    extendedTextMessage: {
+      text: '!rvo',
+      contextInfo: {
+        stanzaId: 'VO-DOC',
+        quotedMessage: { viewOnceMessageV2: { message: { imageMessage: { viewOnce: true } } } }
+      }
+    },
+    messageContextInfo: { deviceListMetadataVersion: 2 }
+  };
+  assert.equal(isViewOnceContent(quote), false);
+  assert.equal(rememberViewOnce({ key: { id: 'VO-CMD' }, message: quote }), false);
+  assert.equal(isViewOnceContent({ viewOnceMessageV2: { message: { imageMessage: { viewOnce: true } } } }), true);
+  clearViewOnceCache();
+});
+
+await test('rvo resends view once document as normal document', async () => {
+  clearViewOnceCache();
+  const buffer = Buffer.from('doc-media');
+  const u = makeCtx('14282828@s.whatsapp.net');
+  u.message = {
+    key: { remoteJid: u.jid, id: 'RVO-CMD-DOC' },
+    message: {
+      extendedTextMessage: {
+        text: '!rvo',
+        contextInfo: {
+          stanzaId: 'VO-DOC-2',
+          quotedMessage: {
+            viewOnceMessageV2: {
+              message: { documentMessage: { viewOnce: true, fileName: 'rahasia.pdf', mimetype: 'application/pdf' } }
+            }
+          }
+        }
+      }
+    }
+  };
+  u.downloadMediaMessage = async () => buffer;
+  sent.length = 0;
+  assert.equal(await sendText(u, '!rvo'), 'rvo');
+  assert.equal(last().payload.document, buffer);
+  assert.equal(last().payload.fileName, 'rahasia.pdf');
+  assert.match(last().payload.caption, /🔓 \*RVO Terbuka!\*/);
 });
 
 await test('rvo prefers cached original view once when quoted message has no url', async () => {

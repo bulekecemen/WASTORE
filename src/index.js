@@ -45,6 +45,7 @@ import { cleanupSessions } from './state.js';
 import db, { flushDatabase } from './db.js';
 import { createNotifier } from './notifier.js';
 import {
+  isViewOnceContent,
   noteIncoming,
   patchClientPayloadForViewOnce,
   rememberViewOnce
@@ -319,7 +320,7 @@ async function startBot() {
             { id: message.key.id, jid, type },
             'RVO: pesan view once tiba tanpa media (ditahan WhatsApp untuk perangkat tertaut)'
           );
-        } else if (!remembered && /viewOnce/i.test(JSON.stringify(message.message || {}))) {
+        } else if (!remembered && isViewOnceContent(message.message)) {
           logger.warn(
             {
               type,
