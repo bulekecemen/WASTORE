@@ -2,6 +2,7 @@ import config from '../../config.js';
 import { footerText, truncate } from '../helpers.js';
 import {
   getGroupSettings,
+  parseGroupCommand,
   participantJid,
   resolveMember,
   updateGroupSettings,
@@ -25,16 +26,22 @@ export default {
   description: 'Sambutan member baru, salam perpisahan, dan aturan grup.',
 
   async onMessage(ctx, { text }) {
-    if (!ctx.isGroup || !ctx.groupMetadata) return false;
+    if (!ctx.isGroup) return false;
     if (!config.features.groupWelcome) return false;
 
     const raw = String(text || '').trim();
     const prefix = config.bot.prefix || '!';
-    const match = raw.match(/^([!/])([a-z0-9]+)(?:\s+([\s\S]*))?$/i);
-    if (!match) return false;
-    const cmd = match[2].toLowerCase();
-    const rest = (match[3] || '').trim();
-    const args = rest ? rest.split(/\s+/).filter(Boolean) : [];
+    const parsed = parseGroupCommand(raw, prefix);
+    if (!parsed) return false;
+    const cmd = parsed.cmd;
+    const rest = parsed.rest;
+    const args = parsed.args;
+    const welcomeCommands = ['welcome', 'goodbye', 'setrulesgrup', 'rulesgrup', 'resetrulesgrup'];
+    if (welcomeCommands.includes(cmd) && !ctx.groupMetadata) {
+      await ctx.reply('❌ Info grup belum bisa diambil dari WhatsApp. Coba lagi sebentar.');
+      return true;
+    }
+    if (!ctx.groupMetadata) return false;
     const settings = getGroupSettings(ctx.jid);
 
     const adminOnly = async () => {

@@ -4,6 +4,7 @@ import { footerText, formatDateTimeLoose, truncate } from '../helpers.js';
 import {
   collectBotIds,
   isParticipantAdmin,
+  parseGroupCommand,
   participantJid,
   resolveMember,
   sameMember,
@@ -77,20 +78,21 @@ export default {
   description: 'Perintah admin grup: kick, add, promote, demote, tagall, hidetag, linkgc, open/close, info, set nama/desk/pp, poll.',
 
   async onMessage(ctx, { text }) {
-    if (!ctx.isGroup || !ctx.groupMetadata) return false;
+    if (!ctx.isGroup) return false;
     if (!config.features.groupAdmin) return false;
 
-    const raw = String(text || '').trim();
     const prefix = config.bot.prefix || '!';
-    const match = raw.match(/^([!/])?([a-z0-9]+)(?:\s+([\s\S]*))?$/i);
-    if (!match) return false;
-    const hasPrefix = raw.startsWith(prefix) || raw.startsWith('/');
-    if (!hasPrefix) return false;
-    const cmd = COMMANDS.get(match[2].toLowerCase());
+    const parsed = parseGroupCommand(text, prefix);
+    if (!parsed) return false;
+    const cmd = COMMANDS.get(parsed.cmd);
     if (!cmd) return false;
 
-    const rest = (match[3] || '').trim();
-    const args = rest ? rest.split(/\s+/).filter(Boolean) : [];
+    const rest = parsed.rest;
+    const args = parsed.args;
+    if (!ctx.groupMetadata) {
+      await ctx.reply('❌ Info grup belum bisa diambil dari WhatsApp. Coba lagi sebentar.');
+      return true;
+    }
     const meta = ctx.groupMetadata;
 
     const denyAdmin = async () => {

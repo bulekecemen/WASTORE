@@ -2505,6 +2505,34 @@ await test('groupAdmin kick uses LID participant id and phone JID for mention, a
   groupStore.clearGroupCache();
 });
 
+await test('group commands follow configured bot prefix and reply when group metadata is unavailable', async () => {
+  db.setGroup(GROUP_JID, {});
+  groupStore.clearGroupCache();
+  const originalPrefix = config.bot.prefix;
+  try {
+    config.bot.prefix = '.';
+    const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+    sent.length = 0;
+    assert.equal(await plugins.groupAdmin.onMessage(adminCtx, { text: '.tagall Halo', message: adminCtx.message }), true);
+    assert.match(lastBody(), /Halo/);
+    sent.length = 0;
+    assert.equal(await plugins.groupGuard.onMessage(adminCtx, { text: '.antilink on', message: adminCtx.message }), true);
+    assert.match(lastBody(), /on|diaktifkan/i);
+    // Prefix lama tidak dikenali.
+    assert.equal(await plugins.groupGuard.onMessage(adminCtx, { text: '!antilink off', message: adminCtx.message }), false);
+
+    // Metadata grup gagal diambil: perintah tetap dijawab dengan pesan jelas.
+    const noMetaCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+    noMetaCtx.groupMetadata = null;
+    sent.length = 0;
+    assert.equal(await plugins.groupAdmin.onMessage(noMetaCtx, { text: '.tagall Halo', message: noMetaCtx.message }), true);
+    assert.match(lastBody(), /info grup belum bisa diambil/i);
+  } finally {
+    config.bot.prefix = originalPrefix;
+  }
+  db.deleteGroup(GROUP_JID);
+});
+
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {

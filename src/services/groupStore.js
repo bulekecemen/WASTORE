@@ -312,6 +312,28 @@ export function clearAfk(jid, userJid) {
   return previous;
 }
 
+export function escapeRegex(value = '') {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Uraikan perintah grup memakai prefix bot (config.bot.prefix) atau '/'.
+ * Mengembalikan { cmd, rest, args } atau null bila teks bukan perintah.
+ */
+export function parseGroupCommand(text, prefix = config.bot.prefix || '!') {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const pattern = new RegExp(`^(?:${escapeRegex(prefix)}|/)([a-z0-9]+)(?:\\s+([\\s\\S]*))?$`, 'i');
+  const match = raw.match(pattern);
+  if (!match) return null;
+  const rest = (match[2] || '').trim();
+  return {
+    cmd: match[1].toLowerCase(),
+    rest,
+    args: rest ? rest.split(/\s+/).filter(Boolean) : []
+  };
+}
+
 export function clearGroupCache() {
   slowmodeLast.clear();
 }
