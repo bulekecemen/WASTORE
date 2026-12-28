@@ -38,7 +38,7 @@ import {
   normalizeJid,
   resolveMember
 } from './services/groupStore.js';
-import { buildMenuText, buildMenuSections } from './plugins/menu.js';
+import { buildMenuText, buildMenuSections, sendRichMenu } from './plugins/menu.js';
 import { handleWebhook } from './services/paymentGateway.js';
 import http from 'node:http';
 import { SekaliPayClient } from './sekalipay.js';
@@ -570,6 +570,27 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
       });
       const image = loadMenuImage();
       const sections = buildMenuSections({ owner, isGroup });
+      const botNumber = String(sock?.user?.id || '').split(':')[0].split('@')[0].replace(/\D/g, '');
+
+      // Coba kartu AIRich dulu; kalau gagal, pakai list biasa.
+      try {
+        await sendRichMenu(
+          sock,
+          jid,
+          {
+            owner,
+            isGroup,
+            groupName: groupMetadata?.subject || '',
+            pushName: message.pushName || '',
+            senderNumber: getSenderNumber(pnId),
+            botNumber
+          },
+          message
+        );
+        return;
+      } catch (error) {
+        logger.warn({ error: error.message }, 'Kartu AIRich menu gagal, pakai list biasa');
+      }
 
       // Menu utama memakai list/section dari config.menu.sections + card info.
       return sendList(

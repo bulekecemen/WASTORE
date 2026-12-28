@@ -33,7 +33,7 @@ const {
   popularRank
 } = await import('../src/services/catalogGroups.js');
 const { SekaliPayBalanceGateway, handleWebhook } = await import('../src/services/paymentGateway.js');
-const { buildMenuSections, buildMenuText, groupMenuText, ownerMenuText, maskOwnerNumber } = await import('../src/plugins/menu.js');
+const { buildMenuSections, buildMenuText, groupMenuText, ownerMenuText, maskOwnerNumber, sendRichMenu } = await import('../src/plugins/menu.js');
 const { buildOwnerCard } = await import('../src/plugins/owner.js');
 const { getQuotedMedia } = await import('../src/plugins/rvo.js');
 const { rememberViewOnce, getViewOnce, findViewOnce, clearViewOnceCache, isViewOnceContent } = await import('../src/services/viewOnceStore.js');
@@ -3095,6 +3095,31 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
   }
 });
 
+
+await test('menu rich card shows all features in private chat', async () => {
+  sent.length = 0;
+  const ctx = makeCtx('628900000011@s.whatsapp.net');
+  await sendRichMenu(
+    sock,
+    ctx.jid,
+    { owner: true, isGroup: false, pushName: 'Akszayn', senderNumber: '628111', botNumber: '628999' },
+    ctx.message
+  );
+  const rich = sent
+    .map((entry) => entry.payload?.rich)
+    .find((payload) => payload?.botForwardedMessage?.message?.richResponseMessage);
+  assert.ok(rich, 'kartu menu rich harus terkirim');
+  const decoded = Buffer.from(
+    rich.botForwardedMessage.message.richResponseMessage.unifiedResponse.data,
+    'base64'
+  ).toString('utf8');
+  assert.match(decoded, /MENU UTAMA/);
+  assert.match(decoded, /Channel/);
+  assert.match(decoded, /JPM/);
+  assert.match(decoded, /Owner Tools/);
+  assert.match(decoded, /Grup/);
+  assert.match(decoded, /CHAT OWNER/);
+});
 
 await test('channel plugin: chinfo public, owner controls, saved channel', async () => {
   const calls = [];
