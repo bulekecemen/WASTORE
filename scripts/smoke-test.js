@@ -34,7 +34,7 @@ const {
 } = await import('../src/services/catalogGroups.js');
 const { SekaliPayBalanceGateway, handleWebhook } = await import('../src/services/paymentGateway.js');
 const { buildMenuSections, buildMenuText, groupMenuText, maskOwnerNumber } = await import('../src/plugins/menu.js');
-const { buildOwnerCard, createOwnerRich, updateOwnerRich } = await import('../src/plugins/owner.js');
+const { buildOwnerCard } = await import('../src/plugins/owner.js');
 const { getQuotedMedia } = await import('../src/plugins/rvo.js');
 const { rememberViewOnce, getViewOnce, findViewOnce, clearViewOnceCache, isViewOnceContent } = await import('../src/services/viewOnceStore.js');
 const groupStore = await import('../src/services/groupStore.js');
@@ -2733,37 +2733,6 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
   assert.equal(await plugins.owner.onMessage(ctx, { text: 'halo owner', message: ctx.message }), false);
 });
 
-await test('owner live card keeps response_id and replaces clock/tip blocks', async () => {
-  const session = {
-    cleanNumber: '6281234567890',
-    ownerJid: '6281234567890@s.whatsapp.net',
-    rawOwnerName: 'Akszayn',
-    botName: 'AKSZYN STORE',
-    title: '👑 OWNER BOT',
-    tag: 'Butuh bantuan? Hubungi owner.',
-    note: 'Online & aktif 🟢',
-    ownerAvatar: 'https://avatar.test/owner.jpg',
-    media: { url: 'https://mmg.whatsapp.net/owner-card.mp4', size: 229118 },
-    featureCount: 2,
-    isGroup: false,
-    botNumber: '6281234567890',
-    prefix: '!'
-  };
-  const jid = '628900000010@s.whatsapp.net';
-  const rich = createOwnerRich(sock, session);
-  const first = await rich.build(jid);
-  updateOwnerRich(rich, session, 1);
-  const second = await rich.build(jid);
-  const decode = (msg) => JSON.parse(
-    Buffer.from(msg.botForwardedMessage.message.richResponseMessage.unifiedResponse.data, 'base64').toString('utf8')
-  );
-  const a = decode(first.message);
-  const b = decode(second.message);
-  assert.equal(a.response_id, b.response_id, 'response_id harus sama agar edit diterapkan');
-  assert.equal(a.sections.length, b.sections.length, 'jumlah blok tidak bertambah saat update');
-  assert.notEqual(JSON.stringify(a.sections), JSON.stringify(b.sections), 'isi blok harus berubah');
-  assert.match(JSON.stringify(b.sections), /Ketik !owner untuk menghubungi owner/);
-});
 
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {

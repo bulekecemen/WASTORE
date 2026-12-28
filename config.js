@@ -69,12 +69,7 @@ const config = {
 
   owner: {
     name: process.env.OWNER_NAME || 'Akszayn',
-    numbers: splitNumbers(process.env.OWNER_NUMBERS || '6281234567890'),
-    // Kartu owner live: runtime dan jam diperbarui berkala lewat edit pesan.
-    card: {
-      refreshMs: Math.max(2000, toNumber(process.env.OWNER_CARD_REFRESH_MS, 4000)),
-      liveMs: toNumber(process.env.OWNER_CARD_LIVE_MS, 300000)
-    }
+    numbers: splitNumbers(process.env.OWNER_NUMBERS || '6281234567890')
   },
 
   // Flag fitur. Set false untuk menonaktifkan plugin tanpa menghapus file.

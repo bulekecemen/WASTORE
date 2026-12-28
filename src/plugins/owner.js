@@ -43,7 +43,6 @@ const MONTHS = [
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 let animationCache = { sock: null, url: null, size: 0 };
-const ownerLiveTimers = new Map();
 
 async function uploadOwnerAnimation(sock) {
   if (animationCache.sock === sock && animationCache.url) return animationCache;
@@ -144,13 +143,6 @@ async function profilePic(sock, jid) {
   }
 }
 
-function stopOwnerLive(jid) {
-  const entry = ownerLiveTimers.get(jid);
-  if (!entry) return;
-  clearInterval(entry.timer);
-  ownerLiveTimers.delete(jid);
-}
-
 function ownerView(session, tick = 0) {
   const {
     cleanNumber, rawOwnerName, botName, title, tag, note, featureCount, isGroup, botNumber, prefix
@@ -195,7 +187,6 @@ function ownerView(session, tick = 0) {
   };
 }
 
-// Satu builder dipakai ulang agar response_id tetap sama saat edit (live update).
 export function createOwnerRich(sock, session) {
   const {
     cleanNumber, rawOwnerName, botName, note, ownerAvatar, media
@@ -240,45 +231,6 @@ export function createOwnerRich(sock, session) {
   return rich;
 }
 
-export function updateOwnerRich(rich, session, tick = 1) {
-  const view = ownerView(session, tick);
-  rich
-    .addText(view.infoText, { id: 'owner-info', replace: 'owner-info' })
-    .addTable(view.table, { id: 'owner-table', replace: 'owner-table' })
-    .addText(view.clockText, { id: 'owner-clock', replace: 'owner-clock' })
-    .addText(view.tipText, { id: 'owner-tip', replace: 'owner-tip' });
-  return view;
-}
-
-function startOwnerLive(ctx, jid, messageId, session, rich) {
-  stopOwnerLive(jid);
-  const refreshMs = Math.max(2000, config.owner?.card?.refreshMs || 4000);
-  const liveMs = Math.max(refreshMs, config.owner?.card?.liveMs || 300000);
-  const startedAt = Date.now();
-  let tick = 1;
-  let failures = 0;
-
-  const timer = setInterval(async () => {
-    if (Date.now() - startedAt >= liveMs) {
-      stopOwnerLive(jid);
-      return;
-    }
-    try {
-      updateOwnerRich(rich, session, tick++);
-      const fresh = await rich.build(jid);
-      await rich.sendEdit(jid, messageId, { msg: fresh.message });
-      failures = 0;
-    } catch (error) {
-      failures += 1;
-      ctx.logger?.warn?.({ error: error.message, code: error.code }, 'Update kartu owner gagal');
-      if (failures >= 3) stopOwnerLive(jid);
-    }
-  }, refreshMs);
-
-  if (typeof timer.unref === 'function') timer.unref();
-  ownerLiveTimers.set(jid, { timer, messageId, startedAt });
-}
-
 async function sendRichOwner(ctx) {
   const list = (config.owner.numbers || []).map((n) => String(n).replace(/\D/g, '')).filter(Boolean);
   if (!list.length) throw new Error('OWNER_NUMBERS kosong');
@@ -309,8 +261,7 @@ async function sendRichOwner(ctx) {
   };
 
   const rich = createOwnerRich(ctx.sock, session);
-  const msg = await rich.send(ctx.jid, { quoted: ctx.message, mentions: [ownerJid] });
-  if (msg?.key?.id) startOwnerLive(ctx, ctx.jid, msg.key.id, session, rich);
+  await rich.send(ctx.jid, { quoted: ctx.message, mentions: [ownerJid] });
   return { cleanNumber, ownerJid, rawOwnerName, botName };
 }
 
