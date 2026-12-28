@@ -145,7 +145,7 @@ async function profilePic(sock, jid) {
 
 function ownerView(session, tick = 0) {
   const {
-    cleanNumber, rawOwnerName, botName, title, tag, note, featureCount, isGroup, botNumber, prefix
+    cleanNumber, rawOwnerName, botName, title, tag, note, featureCount, mode, botNumber, prefix
   } = session;
   const runtime = formatRuntimeShort(process.uptime());
   const runtimeLong = formatUptime(process.uptime());
@@ -167,7 +167,7 @@ function ownerView(session, tick = 0) {
 
   const table = [
     ['STATUS', 'MODE'],
-    [`👑 ${rawOwnerName}`, isGroup ? '👥 Grup' : '👤 Pribadi'],
+    [`👑 ${rawOwnerName}`, mode || 'Publik'],
     ['TOTAL FITUR', 'RUNTIME'],
     [`${featureCount} fitur`, runtime]
   ];
@@ -255,7 +255,7 @@ async function sendRichOwner(ctx) {
     ownerAvatar,
     media,
     featureCount: Object.keys(ctx.plugins || {}).length,
-    isGroup: !!ctx.isGroup,
+    mode: config.bot?.mode || 'Publik',
     botNumber,
     prefix
   };
