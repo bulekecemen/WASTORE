@@ -37,9 +37,17 @@ export function defaultGroupSettings() {
     toxicWords: [...DEFAULT_TOXIC_WORDS],
     warns: {},
     maxWarn: config.group?.maxWarn ?? 3,
-    afk: {}
+    afk: {},
+    antidelete: false,
+    antiedit: false,
+    notes: {},
+    mutes: {},
+    giveaway: null,
+    absen: { date: '', users: {} }
   };
 }
+
+const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 export function getGroupSettings(jid) {
   const defaults = defaultGroupSettings();
@@ -51,8 +59,17 @@ export function getGroupSettings(jid) {
     welcome: { ...defaults.welcome, ...(saved.welcome || {}) },
     goodbye: { ...defaults.goodbye, ...(saved.goodbye || {}) },
     toxicWords: Array.isArray(saved.toxicWords) ? saved.toxicWords : defaults.toxicWords,
-    warns: saved.warns && typeof saved.warns === 'object' ? saved.warns : {},
-    afk: saved.afk && typeof saved.afk === 'object' ? saved.afk : {}
+    warns: isPlainObject(saved.warns) ? saved.warns : {},
+    afk: isPlainObject(saved.afk) ? saved.afk : {},
+    antidelete: Boolean(saved.antidelete),
+    antiedit: Boolean(saved.antiedit),
+    notes: isPlainObject(saved.notes) ? saved.notes : {},
+    mutes: isPlainObject(saved.mutes) ? saved.mutes : {},
+    giveaway: isPlainObject(saved.giveaway) ? saved.giveaway : null,
+    absen: {
+      date: typeof saved.absen?.date === 'string' ? saved.absen.date : '',
+      users: isPlainObject(saved.absen?.users) ? saved.absen.users : {}
+    }
   };
 }
 
@@ -353,6 +370,169 @@ export function parseGroupCommand(text, prefix = config.bot.prefix || '!') {
   };
 }
 
+// ---------- Catatan grup ----------
+export const MAX_GROUP_NOTES = 50;
+
+/** Nama catatan hanya boleh huruf kecil, angka, _ dan -, maksimal 20 karakter. */
+export function noteNameOf(name = '') {
+  const clean = String(name || '').trim().toLowerCase();
+  return /^[a-z0-9_-]{1,20}$/.test(clean) ? clean : '';
+}
+
+export function addGroupNote(jid, name, content) {
+  const key = noteNameOf(name);
+  const text = String(content || '').trim().slice(0, 1000);
+  if (!key || !text) return { ok: false, reason: 'invalid' };
+  const notes = { ...getGroupSettings(jid).notes };
+  if (!(key in notes) && Object.keys(notes).length >= MAX_GROUP_NOTES) {
+    return { ok: false, reason: 'limit' };
+  }
+  notes[key] = text;
+  updateGroupSettings(jid, { notes });
+  return { ok: true, key };
+}
+
+export function deleteGroupNote(jid, name) {
+  const key = noteNameOf(name);
+  if (!key) return false;
+  const notes = { ...getGroupSettings(jid).notes };
+  if (!(key in notes)) return false;
+  delete notes[key];
+  updateGroupSettings(jid, { notes });
+  return true;
+}
+
+export function getGroupNote(jid, name) {
+  const key = noteNameOf(name);
+  if (!key) return null;
+  return getGroupSettings(jid).notes[key] || null;
+}
+
+export function listGroupNotes(jid) {
+  return Object.entries(getGroupSettings(jid).notes)
+    .map(([name, text]) => ({ name, text: String(text || '') }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ---------- Mute member ----------
+function muteKey(userJid = '') {
+  return digitsOf(userJid) || userPart(userJid);
+}
+
+export function setGroupMute(jid, userJid, until, by = '') {
+  const key = muteKey(userJid);
+  if (!key) return null;
+  const now = Date.now();
+  const settings = getGroupSettings(jid);
+  const mutes = {};
+  for (const [entryKey, entry] of Object.entries(settings.mutes)) {
+    if (Number(entry?.until) > now) mutes[entryKey] = entry;
+  }
+  const entry = { until: Number(until), by: String(by || '') };
+  mutes[key] = entry;
+  updateGroupSettings(jid, { mutes });
+  return entry;
+}
+
+export function getGroupMute(jid, userJid, now = Date.now()) {
+  const key = muteKey(userJid);
+  if (!key) return null;
+  const settings = getGroupSettings(jid);
+  const entry = settings.mutes[key];
+  if (!entry) return null;
+  if (Number(entry.until) <= now) {
+    const mutes = { ...settings.mutes };
+    delete mutes[key];
+    updateGroupSettings(jid, { mutes });
+    return null;
+  }
+  return { user: key, until: Number(entry.until), by: entry.by || '' };
+}
+
+export function removeGroupMute(jid, userJid) {
+  const key = muteKey(userJid);
+  if (!key) return false;
+  const settings = getGroupSettings(jid);
+  if (!settings.mutes[key]) return false;
+  const mutes = { ...settings.mutes };
+  delete mutes[key];
+  updateGroupSettings(jid, { mutes });
+  return true;
+}
+
+export function listGroupMutes(jid, now = Date.now()) {
+  const settings = getGroupSettings(jid);
+  const active = [];
+  const kept = {};
+  for (const [key, entry] of Object.entries(settings.mutes)) {
+    if (Number(entry?.until) > now) {
+      kept[key] = entry;
+      active.push({ user: key, until: Number(entry.until), by: entry.by || '' });
+    }
+  }
+  if (Object.keys(kept).length !== Object.keys(settings.mutes).length) {
+    updateGroupSettings(jid, { mutes: kept });
+  }
+  return active.sort((a, b) => a.until - b.until);
+}
+
+// ---------- Durasi & tanggal ----------
+/** Uraikan durasi singkat: 30s, 10m, 2h (jam), 1d (hari). Mengembalikan milidetik atau null. */
+export function parseDurationMs(value = '') {
+  const match = String(value || '')
+    .trim()
+    .toLowerCase()
+    .match(/^(\d{1,6})\s*(s|m|menit|h|jam|j|d|hari)?$/);
+  if (!match) return null;
+  const amount = Number(match[1]);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const unit = match[2] || 's';
+  const multipliers = {
+    s: 1000,
+    m: 60_000,
+    menit: 60_000,
+    h: 3_600_000,
+    jam: 3_600_000,
+    j: 3_600_000,
+    d: 86_400_000,
+    hari: 86_400_000
+  };
+  return amount * (multipliers[unit] || 1000);
+}
+
+/** Tanggal hari ini di zona WIB dalam format YYYY-MM-DD. */
+export function wibDateKey(now = Date.now()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date(now));
+}
+
+// ---------- Cache pesan grup (antidelete/antiedit) ----------
+const recentGroupMessages = new Map();
+
+export function rememberGroupMessage(jid, id, entry = {}) {
+  if (!jid || !id) return;
+  const now = Date.now();
+  recentGroupMessages.set(`${jid}:${id}`, { ...entry, at: now });
+  if (recentGroupMessages.size > 1000) {
+    for (const [key, value] of recentGroupMessages) {
+      if (now - value.at > 30 * 60 * 1000) recentGroupMessages.delete(key);
+    }
+    while (recentGroupMessages.size > 1000) {
+      recentGroupMessages.delete(recentGroupMessages.keys().next().value);
+    }
+  }
+}
+
+export function findGroupMessage(jid, id) {
+  if (!jid || !id) return null;
+  return recentGroupMessages.get(`${jid}:${id}`) || null;
+}
+
 export function clearGroupCache() {
   slowmodeLast.clear();
+  recentGroupMessages.clear();
 }

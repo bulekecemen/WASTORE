@@ -89,6 +89,7 @@ const config = {
     example: true,
     groupAdmin: true,
     groupGuard: true,
+    groupTools: true,
     groupWelcome: true
   },
 

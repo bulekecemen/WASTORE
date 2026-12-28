@@ -8,12 +8,15 @@ import {
   containsLink,
   containsToxic,
   digitsOf,
+  findGroupMessage,
   findParticipant,
   getAfk,
+  getGroupMute,
   getGroupSettings,
   listWarns,
   parseGroupCommand,
   participantJid,
+  rememberGroupMessage,
   resolveMember,
   resetWarn,
   setAfk,
@@ -48,6 +51,41 @@ function senderOf(ctx) {
 
 function tag(jid) {
   return `@${userPart(jid)}`;
+}
+
+// Ringkasan isi pesan untuk notifikasi antidelete/antiedit.
+function messageSummary(content = {}) {
+  const text =
+    content.conversation ||
+    content.extendedTextMessage?.text ||
+    content.imageMessage?.caption ||
+    content.videoMessage?.caption ||
+    '';
+  if (text) return String(text).slice(0, 500);
+  if (content.imageMessage) return '[foto]';
+  if (content.videoMessage) return '[video]';
+  if (content.stickerMessage) return '[stiker]';
+  if (content.audioMessage) return '[audio]';
+  if (content.documentMessage) {
+    const name = content.documentMessage.fileName;
+    return `[dokumen${name ? `: ${truncate(name, 60)}` : ''}]`;
+  }
+  return '';
+}
+
+// Deteksi pesan hapus (REVOKE=0) atau edit (MESSAGE_EDIT=14) dari WhatsApp.
+function protocolEvent(message) {
+  const content = message?.message || {};
+  const candidates = [content.protocolMessage, content.editedMessage?.message?.protocolMessage];
+  for (const protocol of candidates) {
+    if (!protocol || typeof protocol !== 'object') continue;
+    const type = Number(protocol.type);
+    const keyId = protocol.key?.id;
+    if (!keyId) continue;
+    if (type === 0) return { type: 'delete', keyId };
+    if (type === 14) return { type: 'edit', keyId, text: messageSummary(protocol.editedMessage || {}) };
+  }
+  return null;
 }
 
 async function deleteAndWarn(ctx, reason, { silent = false } = {}) {
@@ -118,6 +156,36 @@ export default {
     }
     if (!ctx.groupMetadata) return false;
     const settings = getGroupSettings(ctx.jid);
+
+    // Simpan ringkasan pesan grup untuk antidelete/antiedit (cache dibatasi di groupStore).
+    const messageId = ctx.message?.key?.id;
+    if (messageId && (settings.antidelete || settings.antiedit)) {
+      const summary = messageSummary(ctx.message?.message || {});
+      if (summary) {
+        rememberGroupMessage(ctx.jid, messageId, { sender: senderOf(ctx).mentionJid, text: summary });
+      }
+    }
+
+    // Tangani pesan yang dihapus atau diedit sebelum aturan lain.
+    const event = protocolEvent(ctx.message);
+    if (event) {
+      const original = findGroupMessage(ctx.jid, event.keyId);
+      if (original && event.type === 'delete' && settings.antidelete) {
+        await ctx.reply(`🗑️ _Pesan dari ${tag(original.sender)} dihapus_\n\n${original.text}`, {
+          mentions: [original.sender]
+        });
+        return true;
+      }
+      if (original && event.type === 'edit' && settings.antiedit) {
+        const newText = event.text || '[media]';
+        await ctx.reply(
+          `✏️ _Pesan dari ${tag(original.sender)} diedit_\n\n*Sebelum:*\n${original.text}\n\n*Sesudah:*\n${newText}`,
+          { mentions: [original.sender] }
+        );
+        rememberGroupMessage(ctx.jid, event.keyId, { sender: original.sender, text: newText });
+        return true;
+      }
+    }
 
     const adminOnly = async () => {
       await ctx.reply('❌ Perintah ini khusus admin grup.');
@@ -313,6 +381,16 @@ export default {
 
     const content = ctx.message?.message || {};
     const senderJid = senderOf(ctx).mentionJid;
+
+    // Member yang dimute: hapus semua pesan sampai waktu mute habis.
+    if (getGroupMute(ctx.jid, senderJid)) {
+      try {
+        await ctx.sock.sendMessage(ctx.jid, { delete: ctx.message.key });
+      } catch (error) {
+        ctx.logger?.warn?.({ error: error.message }, 'akszyn: gagal hapus pesan mute');
+      }
+      return true;
+    }
 
     if (settings.antilink && raw && containsLink(raw)) {
       await deleteAndWarn(ctx, 'Mengirim link', { silent: true });

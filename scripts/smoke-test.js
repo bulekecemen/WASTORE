@@ -2727,6 +2727,258 @@ await test('group commands follow configured bot prefix and reply when group met
   db.deleteGroup(GROUP_JID);
 });
 
+await test('groupTools notes: admin adds, member reads, admin deletes', async () => {
+  db.setGroup(GROUP_JID, {});
+  groupStore.clearGroupCache();
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  const memberCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+
+  assert.equal(await plugins.groupTools.onMessage(memberCtx, { text: '!addnote aturan Dilarang spam', message: memberCtx.message }), true);
+  assert.match(lastBody(), /khusus admin grup/i);
+
+  assert.equal(await plugins.groupTools.onMessage(adminCtx, { text: '!addnote aturan Dilarang spam', message: adminCtx.message }), true);
+  assert.match(lastBody(), /disimpan/i);
+  await plugins.groupTools.onMessage(adminCtx, { text: '!addnote !! isi', message: adminCtx.message });
+  assert.match(lastBody(), /tidak valid/i);
+
+  sent.length = 0;
+  await plugins.groupTools.onMessage(memberCtx, { text: '!note aturan', message: memberCtx.message });
+  assert.match(lastBody(), /Dilarang spam/);
+  await plugins.groupTools.onMessage(adminCtx, { text: '!listnote', message: adminCtx.message });
+  assert.match(lastBody(), /aturan/);
+  await plugins.groupTools.onMessage(adminCtx, { text: '!delnote aturan', message: adminCtx.message });
+  assert.match(lastBody(), /dihapus/i);
+  await plugins.groupTools.onMessage(memberCtx, { text: '!note aturan', message: memberCtx.message });
+  assert.match(lastBody(), /tidak ditemukan/i);
+  db.deleteGroup(GROUP_JID);
+});
+
+await test('groupTools mute: muted member message deleted by groupGuard, unmute restores', async () => {
+  db.setGroup(GROUP_JID, {});
+  groupStore.clearGroupCache();
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  adminCtx.mentionedJids = [GROUP_MEMBER];
+  sent.length = 0;
+  assert.equal(await plugins.groupTools.onMessage(adminCtx, { text: '!mute @628900000002 10m', message: adminCtx.message }), true);
+  assert.match(lastBody(), /dimute/i);
+  assert.ok(groupStore.getGroupMute(GROUP_JID, GROUP_MEMBER));
+
+  const memberCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+  memberCtx.message = {
+    key: { remoteJid: GROUP_JID, id: 'MUTE-1', participant: GROUP_MEMBER },
+    message: { extendedTextMessage: { text: 'halo semua' } }
+  };
+  sent.length = 0;
+  assert.equal(await plugins.groupGuard.onMessage(memberCtx, { text: 'halo semua', message: memberCtx.message }), true);
+  assert.ok(sent.some((entry) => entry.payload?.delete?.id === 'MUTE-1'));
+
+  const adminMsgCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  adminMsgCtx.message = {
+    key: { remoteJid: GROUP_JID, id: 'MUTE-2', participant: GROUP_ADMIN },
+    message: { extendedTextMessage: { text: 'halo' } }
+  };
+  assert.equal(await plugins.groupGuard.onMessage(adminMsgCtx, { text: 'halo', message: adminMsgCtx.message }), false);
+
+  await plugins.groupTools.onMessage(adminCtx, { text: '!listmute', message: adminCtx.message });
+  assert.match(lastBody(), /Daftar Mute/i);
+  await plugins.groupTools.onMessage(adminCtx, { text: '!unmute @628900000002', message: adminCtx.message });
+  assert.match(lastBody(), /tidak lagi dimute/i);
+  assert.equal(groupStore.getGroupMute(GROUP_JID, GROUP_MEMBER), null);
+
+  const selfCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  selfCtx.mentionedJids = [GROUP_ADMIN];
+  sent.length = 0;
+  await plugins.groupTools.onMessage(selfCtx, { text: '!mute @628900000001', message: selfCtx.message });
+  assert.match(lastBody(), /tidak bisa menargetkan diri sendiri/i);
+  db.deleteGroup(GROUP_JID);
+});
+
+await test('groupGuard antidelete and antiedit report original message', async () => {
+  db.setGroup(GROUP_JID, {});
+  groupStore.clearGroupCache();
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  await plugins.groupTools.onMessage(adminCtx, { text: '!antidelete on', message: adminCtx.message });
+  await plugins.groupTools.onMessage(adminCtx, { text: '!antiedit on', message: adminCtx.message });
+  assert.equal(groupStore.getGroupSettings(GROUP_JID).antidelete, true);
+  assert.equal(groupStore.getGroupSettings(GROUP_JID).antiedit, true);
+
+  const memberCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+  memberCtx.message = {
+    key: { remoteJid: GROUP_JID, id: 'KEEP-1', participant: GROUP_MEMBER },
+    message: { extendedTextMessage: { text: 'rahasia grup' } }
+  };
+  assert.equal(await plugins.groupGuard.onMessage(memberCtx, { text: 'rahasia grup', message: memberCtx.message }), false);
+
+  sent.length = 0;
+  const revokeCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+  revokeCtx.message = {
+    key: { remoteJid: GROUP_JID, id: 'REVOKE-1', participant: GROUP_MEMBER },
+    message: { protocolMessage: { type: 0, key: { id: 'KEEP-1' } } }
+  };
+  assert.equal(await plugins.groupGuard.onMessage(revokeCtx, { text: '', message: revokeCtx.message }), true);
+  assert.match(lastBody(), /dihapus/i);
+  assert.match(lastBody(), /rahasia grup/);
+  assert.deepEqual(last().payload.mentions, [GROUP_MEMBER]);
+
+  const editOriginal = makeGroupCtx({ sender: GROUP_MEMBER });
+  editOriginal.message = {
+    key: { remoteJid: GROUP_JID, id: 'EDIT-1', participant: GROUP_MEMBER },
+    message: { extendedTextMessage: { text: 'teks lama' } }
+  };
+  assert.equal(await plugins.groupGuard.onMessage(editOriginal, { text: 'teks lama', message: editOriginal.message }), false);
+  sent.length = 0;
+  const editCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+  editCtx.message = {
+    key: { remoteJid: GROUP_JID, id: 'EDIT-EVENT', participant: GROUP_MEMBER },
+    message: {
+      editedMessage: {
+        message: { protocolMessage: { type: 14, key: { id: 'EDIT-1' }, editedMessage: { conversation: 'teks baru' } } }
+      }
+    }
+  };
+  assert.equal(await plugins.groupGuard.onMessage(editCtx, { text: '', message: editCtx.message }), true);
+  assert.match(lastBody(), /diedit/i);
+  assert.match(lastBody(), /teks lama/);
+  assert.match(lastBody(), /teks baru/);
+  db.deleteGroup(GROUP_JID);
+});
+
+await test('groupTools tagadmin, ephemeral, pin and unpin', async () => {
+  db.setGroup(GROUP_JID, {});
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  sent.length = 0;
+  assert.equal(await plugins.groupTools.onMessage(adminCtx, { text: '!tagadmin Rapat malam ini', message: adminCtx.message }), true);
+  assert.match(lastBody(), /Rapat malam ini/);
+  assert.ok(last().payload.mentions.includes(GROUP_ADMIN));
+  assert.ok(!last().payload.mentions.includes(GROUP_MEMBER));
+
+  const ephemeralCalls = [];
+  const originalEphemeral = sock.groupToggleEphemeral;
+  sock.groupToggleEphemeral = async (jid, seconds) => {
+    ephemeralCalls.push({ jid, seconds });
+  };
+  try {
+    await plugins.groupTools.onMessage(adminCtx, { text: '!ephemeral 7d', message: adminCtx.message });
+    assert.deepEqual(ephemeralCalls, [{ jid: GROUP_JID, seconds: 604800 }]);
+    await plugins.groupTools.onMessage(adminCtx, { text: '!ephemeral off', message: adminCtx.message });
+    assert.equal(ephemeralCalls[1].seconds, 0);
+    await plugins.groupTools.onMessage(adminCtx, { text: '!ephemeral 1x', message: adminCtx.message });
+    assert.match(lastBody(), /off\|1d\|7d\|90d/);
+  } finally {
+    sock.groupToggleEphemeral = originalEphemeral;
+  }
+
+  sent.length = 0;
+  const pinCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  pinCtx.quoted = { key: { id: 'PIN-MSG', participant: GROUP_MEMBER }, text: 'pesan penting' };
+  assert.equal(await plugins.groupTools.onMessage(pinCtx, { text: '!pin', message: pinCtx.message }), true);
+  const pinPayload = sent.find((entry) => entry.payload?.pin?.id === 'PIN-MSG');
+  assert.ok(pinPayload);
+  assert.equal(pinPayload.payload.type, 1);
+  sent.length = 0;
+  assert.equal(await plugins.groupTools.onMessage(pinCtx, { text: '!unpin', message: pinCtx.message }), true);
+  const unpinPayload = sent.find((entry) => entry.payload?.pin?.id === 'PIN-MSG');
+  assert.equal(unpinPayload.payload.type, 2);
+
+  const noReplyCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  assert.equal(await plugins.groupTools.onMessage(noReplyCtx, { text: '!pin', message: noReplyCtx.message }), true);
+  assert.match(lastBody(), /Reply pesan/i);
+
+  const memberCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+  memberCtx.quoted = { key: { id: 'X' }, text: '' };
+  assert.equal(await plugins.groupTools.onMessage(memberCtx, { text: '!pin', message: memberCtx.message }), true);
+  assert.match(lastBody(), /khusus admin grup/i);
+  db.deleteGroup(GROUP_JID);
+});
+
+await test('groupTools join requests list, approve, reject', async () => {
+  db.setGroup(GROUP_JID, {});
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  const originalList = sock.groupRequestParticipantsList;
+  const originalUpdate = sock.groupRequestParticipantsUpdate;
+  const updates = [];
+  sock.groupRequestParticipantsList = async () => [
+    { jid: '628911111111@s.whatsapp.net' },
+    { jid: '628922222222@s.whatsapp.net' }
+  ];
+  sock.groupRequestParticipantsUpdate = async (jid, targets, action) => {
+    updates.push({ jid, targets, action });
+    return targets.map(() => ({ status: '200' }));
+  };
+  try {
+    sent.length = 0;
+    assert.equal(await plugins.groupTools.onMessage(adminCtx, { text: '!listreq', message: adminCtx.message }), true);
+    assert.match(lastBody(), /Permintaan Bergabung \(2\)/);
+    await plugins.groupTools.onMessage(adminCtx, { text: '!acc 08911111111', message: adminCtx.message });
+    assert.match(lastBody(), /1 permintaan disetujui/);
+    await plugins.groupTools.onMessage(adminCtx, { text: '!tolakreq 628922222222', message: adminCtx.message });
+    assert.match(lastBody(), /1 permintaan ditolak/);
+    assert.deepEqual(updates, [
+      { jid: GROUP_JID, targets: ['628911111111@s.whatsapp.net'], action: 'approve' },
+      { jid: GROUP_JID, targets: ['628922222222@s.whatsapp.net'], action: 'reject' }
+    ]);
+  } finally {
+    sock.groupRequestParticipantsList = originalList;
+    sock.groupRequestParticipantsUpdate = originalUpdate;
+  }
+  db.deleteGroup(GROUP_JID);
+});
+
+await test('groupTools giveaway start, join, auto finish, and cancel', async () => {
+  db.setGroup(GROUP_JID, {});
+  groupStore.clearGroupCache();
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  const memberCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+  sent.length = 0;
+  assert.equal(await plugins.groupTools.onMessage(adminCtx, { text: '!giveaway Pulsa 10rb | 10m | 1', message: adminCtx.message }), true);
+  assert.match(lastBody(), /GIVEAWAY DIMULAI/i);
+  const active = groupStore.getGroupSettings(GROUP_JID).giveaway;
+  assert.equal(active.prize, 'Pulsa 10rb');
+  assert.equal(active.winners, 1);
+
+  await plugins.groupTools.onMessage(memberCtx, { text: '!ikut', message: memberCtx.message });
+  assert.match(lastBody(), /ikut giveaway/i);
+  await plugins.groupTools.onMessage(memberCtx, { text: '!ikut', message: memberCtx.message });
+  assert.match(lastBody(), /sudah ikut/i);
+  await plugins.groupTools.onMessage(adminCtx, { text: '!gapeserta', message: adminCtx.message });
+  assert.match(lastBody(), /\(1\)/);
+
+  const expired = groupStore.getGroupSettings(GROUP_JID).giveaway;
+  groupStore.updateGroupSettings(GROUP_JID, { giveaway: { ...expired, until: Date.now() - 1000 } });
+  sent.length = 0;
+  assert.equal(await plugins.groupTools.onMessage(memberCtx, { text: 'halo', message: memberCtx.message }), false);
+  assert.match(lastBody(), /GIVEAWAY SELESAI/i);
+  assert.match(lastBody(), /@628900000002/);
+  assert.equal(groupStore.getGroupSettings(GROUP_JID).giveaway.done, true);
+
+  sent.length = 0;
+  await plugins.groupTools.onMessage(adminCtx, { text: '!giveaway Hadiah | 1m', message: adminCtx.message });
+  await plugins.groupTools.onMessage(adminCtx, { text: '!gabatal', message: adminCtx.message });
+  assert.match(lastBody(), /dibatalkan/i);
+  assert.equal(groupStore.getGroupSettings(GROUP_JID).giveaway.cancelled, true);
+  db.deleteGroup(GROUP_JID);
+});
+
+await test('groupTools absen logs once per day and listabsen shows it', async () => {
+  db.setGroup(GROUP_JID, {});
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  const memberCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+  sent.length = 0;
+  assert.equal(await plugins.groupTools.onMessage(memberCtx, { text: '!absen hadir', message: memberCtx.message }), true);
+  assert.match(lastBody(), /tercatat hadir/i);
+  await plugins.groupTools.onMessage(memberCtx, { text: '!absen lagi', message: memberCtx.message });
+  assert.match(lastBody(), /sudah absen/i);
+  await plugins.groupTools.onMessage(adminCtx, { text: '!listabsen', message: adminCtx.message });
+  assert.match(lastBody(), /ABSEN/);
+  assert.match(lastBody(), /@628900000002/);
+  await plugins.groupTools.onMessage(memberCtx, { text: '!resetabsen', message: memberCtx.message });
+  assert.match(lastBody(), /khusus admin grup/i);
+  await plugins.groupTools.onMessage(adminCtx, { text: '!resetabsen', message: adminCtx.message });
+  assert.match(lastBody(), /direset/i);
+  assert.equal(Object.keys(groupStore.getGroupSettings(GROUP_JID).absen.users).length, 0);
+  db.deleteGroup(GROUP_JID);
+});
+
 await test('owner command works with prefix . * ? ! $ # and shows random owner', async () => {
   const ctx = makeCtx('628900000009@s.whatsapp.net');
   for (const p of ['.', '*', '?', '!', '$', '#']) {
