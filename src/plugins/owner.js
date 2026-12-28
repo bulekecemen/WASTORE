@@ -26,10 +26,24 @@ const NOTES = [
   'Siap membantu 🚀',
   'Balas secepatnya ⚡'
 ];
+const TIPS = [
+  'Ketik {p}menu untuk buka katalog dan layanan',
+  'Ketik {p}owner untuk menghubungi owner',
+  'Ketik {p}topup untuk isi saldo',
+  'Ketik {p}riwayat untuk cek pesanan',
+  'Ketik {p}cari <kata> untuk cari produk'
+];
+
+const DAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const MONTHS = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 let animationCache = { sock: null, url: null, size: 0 };
+const ownerLiveTimers = new Map();
 
 async function uploadOwnerAnimation(sock) {
   if (animationCache.sock === sock && animationCache.url) return animationCache;
@@ -38,6 +52,43 @@ async function uploadOwnerAnimation(sock) {
   if (!url) throw new Error('Gagal upload animasi owner');
   animationCache = { sock, url, size: buffer.length };
   return animationCache;
+}
+
+export function wibNow(now = new Date()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23'
+    })
+      .formatToParts(now)
+      .filter((p) => p.type !== 'literal')
+      .map((p) => [p.type, p.value])
+  );
+  const year = Number(parts.year);
+  const month = Number(parts.month);
+  const day = Number(parts.day);
+  const weekday = DAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+  return {
+    time: `${parts.hour}:${parts.minute}:${parts.second}`,
+    date: `${weekday}, ${day} ${MONTHS[month - 1]} ${year}`
+  };
+}
+
+function formatRuntimeShort(seconds = process.uptime()) {
+  const total = Math.max(0, Math.floor(seconds));
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (days) return `${days}hr ${hours}jm`;
+  if (hours) return `${hours}jm ${mins}mn`;
+  return `${mins}mn ${secs}dt`;
 }
 
 function parseOwnerCommand(text) {
@@ -93,33 +144,36 @@ async function profilePic(sock, jid) {
   }
 }
 
-async function sendRichOwner(ctx) {
-  const list = (config.owner.numbers || []).map((n) => String(n).replace(/\D/g, '')).filter(Boolean);
-  if (!list.length) throw new Error('OWNER_NUMBERS kosong');
-  const cleanNumber = pick(list);
-  const ownerJid = `${cleanNumber}@s.whatsapp.net`;
-  const botName = config.bot?.name || 'AKSZYN STORE';
-  const rawOwnerName = config.owner?.name || 'Owner';
+function stopOwnerLive(jid) {
+  const entry = ownerLiveTimers.get(jid);
+  if (!entry) return;
+  clearInterval(entry.timer);
+  ownerLiveTimers.delete(jid);
+}
 
-  const ownerAvatar = await profilePic(ctx.sock, ownerJid);
-  const media = await uploadOwnerAnimation(ctx.sock);
-
-  const botRuntime = formatUptime(process.uptime());
-  const footer = `© ${botName} • Dikembangkan dengan ❤️ oleh ${rawOwnerName}`;
-  const note = pick(NOTES);
+function buildRichCard({ sock, session, tick = 0 }) {
+  const {
+    cleanNumber, rawOwnerName, botName, title, tag, note, ownerAvatar, media, featureCount, isGroup, botNumber, prefix
+  } = session;
+  const runtime = formatRuntimeShort(process.uptime());
+  const runtimeLong = formatUptime(process.uptime());
+  const clock = wibNow();
+  const tip = TIPS[tick % TIPS.length].replaceAll('{p}', prefix);
+  const menuUrl = botNumber
+    ? `https://wa.me/${botNumber}?text=${encodeURIComponent(prefix + 'menu')}`
+    : `https://wa.me/${cleanNumber}`;
 
   const infoText =
-    `${pick(TITLES)}\n\n` +
+    `${pick([title])}\n` +
+    `👋 Halo, ${rawOwnerName}! Mau dibantu apa hari ini?\n\n` +
     `▸ Nama — *[${rawOwnerName}](https://wa.me/${cleanNumber})*\n` +
     `▸ Peran — *Lead Developer*\n` +
     `▸ Bot — *${botName}*\n` +
     `▸ Nomor — wa.me/${cleanNumber}\n` +
     `▸ Status — ${note}\n` +
-    `▸ Runtime — ${botRuntime}\n\n` +
-    `_${pick(TAGS)}_\n\n` +
-    footer;
+    `▸ Runtime — ${runtimeLong}`;
 
-  const rich = new AIRich(ctx.sock)
+  const rich = new AIRich(sock)
     .setTitle('👑 OWNER INFORMATION')
     .setSubtitle(`@${cleanNumber}`)
     .setFooter(botName)
@@ -132,27 +186,101 @@ async function sendRichOwner(ctx) {
       },
       { autoFill: false }
     )
-    .addCompact({
+    .addText(infoText)
+    .addTable([
+      ['STATUS', 'MODE'],
+      [`👑 ${rawOwnerName}`, isGroup ? '👥 Grup' : '👤 Pribadi'],
+      ['TOTAL FITUR', 'RUNTIME'],
+      [`${featureCount} fitur`, runtime]
+    ])
+    .addText(`🕒 *${clock.time}*  •  ${clock.date}`)
+    .addText(`💡 ${tip}`)
+    .addText(
+      `Tap ☰ *BUKA MENU* di tombol bawah, atau ketik ${prefix}menu\n` +
+      `_${tag}_\n\n` +
+      `✦ By ${rawOwnerName} • ${botName}`
+    )
+    .addFooterAction({ text: '☰ BUKA MENU', url: menuUrl });
+
+  if (ownerAvatar) {
+    rich.addCompact({
       title: rawOwnerName,
       subtitle: `Lead Developer • ${botName}`,
-      secondary_subtitle: `${note} • Runtime ${botRuntime}`,
+      secondary_subtitle: `${note} • Runtime ${runtime}`,
       entity_id: cleanNumber,
       entity_url: `https://wa.me/${cleanNumber}`,
       entity_type: 'PERSON',
       action_type: 'MESSAGE',
       is_verified: true,
-      ...(ownerAvatar ? { image: ownerAvatar } : {})
-    })
-    .addText(infoText)
-    .addFooterAction({
-      text: `💬 Chat Langsung ke ${rawOwnerName}`,
-      url: `https://wa.me/${cleanNumber}`
-    })
-    .addMetadata(footer);
+      image: ownerAvatar
+    });
+  }
 
   rich.addSuggest(['menu', 'ping', 'script', 'donasi']);
+  return rich;
+}
 
-  await rich.send(ctx.jid, { quoted: ctx.message, mentions: [ownerJid] });
+function startOwnerLive(ctx, jid, messageId, session) {
+  stopOwnerLive(jid);
+  const refreshMs = Math.max(2000, config.owner?.card?.refreshMs || 4000);
+  const liveMs = Math.max(refreshMs, config.owner?.card?.liveMs || 300000);
+  const startedAt = Date.now();
+  let tick = 1;
+  let failures = 0;
+
+  const timer = setInterval(async () => {
+    if (Date.now() - startedAt >= liveMs) {
+      stopOwnerLive(jid);
+      return;
+    }
+    try {
+      const rich = buildRichCard({ sock: ctx.sock, session, tick: tick++ });
+      const fresh = await rich.build(jid);
+      await rich.sendEdit(jid, messageId, { msg: fresh.message });
+      failures = 0;
+    } catch (error) {
+      failures += 1;
+      ctx.logger?.warn?.({ error: error.message }, 'Update kartu owner gagal');
+      if (failures >= 3) stopOwnerLive(jid);
+    }
+  }, refreshMs);
+
+  if (typeof timer.unref === 'function') timer.unref();
+  ownerLiveTimers.set(jid, { timer, messageId, startedAt });
+}
+
+async function sendRichOwner(ctx) {
+  const list = (config.owner.numbers || []).map((n) => String(n).replace(/\D/g, '')).filter(Boolean);
+  if (!list.length) throw new Error('OWNER_NUMBERS kosong');
+  const cleanNumber = pick(list);
+  const ownerJid = `${cleanNumber}@s.whatsapp.net`;
+  const botName = config.bot?.name || 'AKSZYN STORE';
+  const rawOwnerName = config.owner?.name || 'Owner';
+  const prefix = config.bot?.prefix || '!';
+
+  const ownerAvatar = await profilePic(ctx.sock, ownerJid);
+  const media = await uploadOwnerAnimation(ctx.sock);
+  const botNumber = String(ctx.sock?.user?.id || '').split(':')[0].split('@')[0].replace(/\D/g, '');
+
+  const session = {
+    cleanNumber,
+    ownerJid,
+    rawOwnerName,
+    botName,
+    title: pick(TITLES),
+    tag: pick(TAGS),
+    note: pick(NOTES),
+    ownerAvatar,
+    media,
+    featureCount: Object.keys(ctx.plugins || {}).length,
+    isGroup: !!ctx.isGroup,
+    botNumber,
+    prefix
+  };
+
+  const rich = buildRichCard({ sock: ctx.sock, session, tick: 0 });
+  const msg = await rich.send(ctx.jid, { quoted: ctx.message, mentions: [ownerJid] });
+  if (msg?.key?.id) startOwnerLive(ctx, ctx.jid, msg.key.id, session);
   return { cleanNumber, ownerJid, rawOwnerName, botName };
 }
 
