@@ -138,12 +138,15 @@ export function buildMenuSections({ owner = false, isGroup = false } = {}) {
       }))
   }));
 
-  if (isGroup) {
-    const groupRow = { id: 'menu:grouphelp', title: 'Menu Grup', description: 'Perintah grup: kick, tagall, antilink, dll' };
-    const bantuan = sections.find((section) => /bantuan/i.test(section.title));
-    if (bantuan) bantuan.rows.push(groupRow);
-    else sections.push({ title: 'Grup', rows: [groupRow] });
-  }
+  // Menu fitur grup, channel, JPM, dan owner tools tampil di chat pribadi maupun grup.
+  const groupRow = {
+    id: 'menu:grouphelp',
+    title: 'Menu Grup & Fitur',
+    description: 'Perintah grup, channel, JPM, owner tools'
+  };
+  const bantuanSection = sections.find((section) => /bantuan/i.test(section.title));
+  if (bantuanSection) bantuanSection.rows.push(groupRow);
+  else sections.push({ title: 'Grup & Fitur', rows: [groupRow] });
 
   if (owner) {
     const adminRow = { id: 'admin:open', title: 'Admin', description: 'Panel owner: saldo, statistik, locks' };
@@ -327,7 +330,7 @@ export function buildMenuText({ owner = false, isGroup = false, groupName = '', 
   const labels = config.catalog?.categoryOrder?.map((key) =>
     config.catalog?.categoryLabels?.[key] || key
   ) || [];
-  const categoryInfo = truncate(labels.join(', '), 80);
+  const categoryInfo = truncate(labels.join(', '), 55);
 
   const lines = [
     `*╭─〔 🛍️ ${config.bot.name.toUpperCase()} 〕*`,
@@ -352,28 +355,18 @@ export function buildMenuText({ owner = false, isGroup = false, groupName = '', 
     `┃ └ ◦ ⭐ Favorit — ketik ${prefix}favorit`,
     `┃ └ ◦ 💳 Top Up — ketik ${prefix}topup`,
     `┃ └ ◦ 📜 Riwayat — ketik ${prefix}riwayat`,
-    ...(owner
-      ? [
-          `┃ └ ◦ 💰 Cek Saldo — ketik ${prefix}saldo`,
-          `┃ └ ◦ 🛠️ Panel Admin — ketik ${prefix}admin`,
-          `┃ └ ◦ 📢 Channel — ketik ${prefix}chinfo`,
-          `┃ └ ◦ 📣 JPM — ketik ${prefix}jpmlist`,
-          `┃ └ ◦ ⚙️ Owner Tools — ketik ${prefix}plugins`
-        ]
-      : []),
-    ...(isGroup
-      ? [
-          '┃',
-          '┃ *╭─ 乂 G R U P  M E N U*',
-          '┃ └ ◦ Prefix : . * ? ! $ #',
-          '┃ └ ◦ 🛡️ Admin — .kick .add .promote .demote',
-          '┃ └ ◦ 📢 Tag — .tagall .hidetag',
-          '┃ └ ◦ ⚙️ Penjaga — .antilink .antitoxic .slowmode .mute',
-          '┃ └ ◦ 👋 Sambutan — .welcome .goodbye .rulesgrup',
-          '┃ └ ◦ 📝 Lainnya — .note .giveaway .absen .addcmd .pin',
-          '┃ └ ◦ ℹ️ Info — .groupinfo .listadmin .linkgc'
-        ]
-      : []),
+    '┃',
+    '┃ *╭─ 乂 G R U P  M E N U*',
+    '┃ ◦ Prefix : . * ? ! $ #',
+    '┃ ◦ 🛡️ Admin — .kick .add .promote .open .close',
+    '┃ ◦ 📢 Tag — .tagall .hidetag .tagadmin',
+    '┃ ◦ ⚙️ Jaga — .antilink .slowmode .mute .antidelete',
+    '┃ ◦ 👋 Sambut — .welcome .goodbye .rulesgrup',
+    '┃ ◦ 📝 Lain — .note .giveaway .absen .addcmd .pin',
+    '┃ ◦ 📢 Channel — .chinfo .setch .chfollow .chcreate',
+    '┃ ◦ 📣 JPM — .jpm .jpmtag .jpmlist .jpmstop',
+    '┃ ◦ ⚙️ Owner — .mode .setbio .plugins',
+    '┃ ◦ ℹ️ Info — .groupinfo .listadmin .linkgc',
     '┃',
     `*╰─〔 ${prefix}menu • ${config.bot.name} 〕*`
   ];

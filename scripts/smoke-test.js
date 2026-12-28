@@ -1919,8 +1919,9 @@ await test('menu sections use premium layout and owner admin row', () => {
   const normalRows = normal.flatMap((section) => section.rows);
   assert.deepEqual(
     normalRows.map((row) => row.id),
-    ['menu:catalog', 'menu:favorites', 'menu:history', 'menu:topup', 'menu:help']
+    ['menu:catalog', 'menu:favorites', 'menu:history', 'menu:topup', 'menu:help', 'menu:grouphelp']
   );
+  assert.ok(normalRows.some((row) => row.id === 'menu:grouphelp'), 'menu fitur tampil di chat pribadi');
   assert.ok(!normalRows.some((row) => row.id === 'menu:balance'), 'Cek Saldo hanya untuk owner');
   assert.ok(normalRows.every((row) => row.title.length <= 24 && row.description.length <= 72));
   const owner = buildMenuSections({ owner: true });
@@ -1942,9 +1943,9 @@ await test('menu sections use premium layout and owner admin row', () => {
   assert.match(normalText, /◦ Owner : 6281••••890/);
   assert.match(normalText, /◦ Status Owner : ❌/);
   assert.match(ownerText, /◦ Status Owner : ✅/);
-  assert.match(ownerText, /Channel — ketik/);
-  assert.match(ownerText, /JPM — ketik/);
-  assert.match(ownerText, /Owner Tools — ketik/);
+  assert.match(ownerText, /Channel — \.chinfo/);
+  assert.match(ownerText, /JPM — \.jpm /);
+  assert.match(ownerText, /Owner — \.mode/);
   assert.equal((normalText.match(/◦ Owner :/g) || []).length, 1);
 });
 
@@ -1964,7 +1965,11 @@ await test('group menu shows group section and accepts prefixes . * ? ! $ #', as
   assert.match(groupHelp, /open \[durasi\] \/ \.close \[durasi\]/);
   assert.match(groupHelp, /channel/i);
   assert.match(groupHelp, /\.jpm/);
-  assert.doesNotMatch(buildMenuText({ isGroup: false }), /G R U P  M E N U/);
+  const privateText = buildMenuText({ isGroup: false });
+  assert.match(privateText, /G R U P  M E N U/, 'menu fitur grup/channel/jpm tampil di chat pribadi');
+  assert.match(privateText, /Channel — \.chinfo/);
+  assert.match(privateText, /JPM — \.jpm /);
+  assert.match(privateText, /Owner — \.mode/);
 });
 
 await test('channel response normalization supports all API shapes', () => {
