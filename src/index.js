@@ -266,6 +266,7 @@ async function handleMessage(message, socket) {
   // Simpan pesan view once yang masuk agar bisa dibuka lagi lewat reply !rvo.
   // Media langsung diunduh ke buffer agar tidak kedaluwarsa sebelum user reply.
   rememberViewOnce(message, {
+    logger,
     download: (target) =>
       downloadMediaMessage(
         target,

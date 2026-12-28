@@ -2016,6 +2016,36 @@ await test('view once store prefetches buffer and finds entry by mediaKey', asyn
   clearViewOnceCache();
 });
 
+await test('rvo falls back to latest view once in the same chat when quoted id differs', async () => {
+  clearViewOnceCache();
+  const buffer = Buffer.from('same-chat');
+  rememberViewOnce(
+    {
+      key: { id: 'ID-ASLI', remoteJid: '14303030@s.whatsapp.net' },
+      message: { imageMessage: { viewOnce: true, url: 'https://mmg.whatsapp.net/a' } }
+    },
+    { download: async () => buffer }
+  );
+  const u = makeCtx('14303030@s.whatsapp.net');
+  u.message = {
+    key: { remoteJid: u.jid, id: 'RVO-CMD-FALLBACK' },
+    message: {
+      extendedTextMessage: {
+        text: 'rvo',
+        contextInfo: {
+          stanzaId: 'ID-KUTIPAN-BEDA',
+          quotedMessage: { imageMessage: { viewOnce: true, caption: 'quoted kosong' } }
+        }
+      }
+    }
+  };
+  sent.length = 0;
+  assert.equal(await sendText(u, 'rvo'), 'rvo');
+  assert.equal(last().payload.image, buffer);
+  assert.equal(last().payload.caption, 'quoted kosong');
+  clearViewOnceCache();
+});
+
 await test('rvo reads quoted view once media and ignores non-media quotes', () => {
   const makeQuoted = (quotedMessage) => ({
     key: { remoteJid: '12121212@s.whatsapp.net' },

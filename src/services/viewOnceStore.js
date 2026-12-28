@@ -60,7 +60,7 @@ function shouldPrefetch(media) {
  * saat user me-reply pesan itu dengan !rvo.
  * `download` opsional: fungsi async yang menerima { key, message } dan mengembalikan Buffer.
  */
-export function rememberViewOnce(message, { download } = {}) {
+export function rememberViewOnce(message, { download, logger } = {}) {
   const id = message?.key?.id;
   const content = message?.message;
   if (!id || !content) return false;
@@ -74,6 +74,7 @@ export function rememberViewOnce(message, { download } = {}) {
 
   const entry = {
     at: Date.now(),
+    jid: message?.key?.remoteJid || null,
     type,
     mediaKey: media?.mediaKey ? String(media.mediaKey) : null,
     message: { key: message.key, message: content },
@@ -88,11 +89,29 @@ export function rememberViewOnce(message, { download } = {}) {
         if (buffer) entry.buffer = buffer;
         return buffer;
       })
-      .catch(() => null)
+      .catch((error) => {
+        logger?.warn?.({ error: error?.message, id, type }, 'RVO: gagal prefetch media view once');
+        return null;
+      })
       .finally(() => {
         entry.pending = null;
       });
   }
+
+  logger?.info?.(
+    {
+      id,
+      jid: entry.jid,
+      type,
+      wrapped,
+      viewOnce: Boolean(media?.viewOnce),
+      mediaFields: Object.keys(media || {}),
+      hasUrl: Boolean(media?.url || media?.directPath),
+      hasMediaKey: Boolean(media?.mediaKey),
+      fromMe: Boolean(message?.key?.fromMe)
+    },
+    'RVO: pesan view once disimpan ke cache'
+  );
 
   cache.delete(id);
   cache.set(id, entry);
@@ -119,7 +138,7 @@ export function getViewOnce(id) {
 /**
  * Cari entri cache berdasarkan ID pesan yang dikutip, atau mediaKey bila ID tidak cocok.
  */
-export function findViewOnce({ id, mediaKey } = {}) {
+export function findViewOnce({ id, mediaKey, jid, maxAgeMs = 15 * 60 * 1000 } = {}) {
   const key = id ? String(id) : '';
   let entry = key ? cache.get(key) : null;
   if (entry && !liveEntry(entry)) {
@@ -136,7 +155,27 @@ export function findViewOnce({ id, mediaKey } = {}) {
       }
     }
   }
+  // Cadangan: pesan view once terakhir di chat yang sama dalam beberapa menit.
+  // ID kutipan kadang berbeda dari ID pesan asli yang diterima bot.
+  if (!entry && jid) {
+    const now = Date.now();
+    let latest = null;
+    for (const candidate of cache.values()) {
+      if (!liveEntry(candidate)) continue;
+      if (candidate.jid !== jid) continue;
+      if (now - candidate.at > maxAgeMs) continue;
+      if (!candidate.buffer && !candidate.pending && !candidate.message) continue;
+      if (!latest || candidate.at >= latest.at) latest = candidate;
+    }
+    entry = latest;
+  }
   return entry || null;
+}
+
+export function recentViewOnceIds(limit = 5) {
+  return [...cache.entries()]
+    .slice(-limit)
+    .map(([id, entry]) => ({ id, jid: entry.jid, type: entry.type, hasBuffer: Boolean(entry.buffer) }));
 }
 
 export function clearViewOnceCache() {
