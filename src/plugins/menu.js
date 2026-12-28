@@ -1,8 +1,11 @@
 import config from '../../config.js';
-import { fillTemplate, formatUptime, truncate } from '../helpers.js';
+import { fillTemplate, footerText, formatUptime, truncate } from '../helpers.js';
 import db from '../db.js';
 import { clearSession } from '../state.js';
 import { groupCommandPrefixes } from '../services/groupStore.js';
+import AkszaynBuilder from '../lib/akszyn-builder.js';
+
+const { AIRich } = AkszaynBuilder;
 
 const commandList = (names, { prefix, isGroup = false } = {}) => {
   const prefixes = isGroup ? groupCommandPrefixes(prefix) : [prefix, '/'];
@@ -157,6 +160,101 @@ export function buildMenuSections({ owner = false, isGroup = false } = {}) {
     total += rows.length;
   }
   return limited;
+}
+
+const ROW_COMMANDS = {
+  'menu:catalog': 'katalog',
+  'menu:favorites': 'favorit',
+  'menu:history': 'riwayat',
+  'menu:trx': 'riwayat',
+  'menu:topup': 'topup',
+  'menu:balance': 'saldo',
+  'menu:help': 'help',
+  'menu:grouphelp': 'help',
+  'menu:search': 'cari',
+  'admin:open': 'admin'
+};
+
+const rowCommand = (id = '') => ROW_COMMANDS[id] || String(id).split(':').pop();
+
+// Kartu menu AIRich: banner, info bot/user, tabel perintah, dan pill perintah.
+export function createMenuRich(sock, session = {}) {
+  const {
+    owner = false,
+    isGroup = false,
+    groupName = '',
+    pushName = '',
+    senderNumber = '',
+    botNumber = '',
+    image = null
+  } = session;
+  const prefix = config.bot.prefix;
+  const botName = config.bot.name;
+  const name = truncate(pushName || 'Pengguna', 30);
+  const ownerNumber = config.owner.numbers[0];
+  const featureCount = Object.values(config.features).filter(Boolean).length;
+  const sections = buildMenuSections({ owner, isGroup });
+
+  const infoText =
+    `*${config.menu.title || '🛍️ MENU UTAMA'}*\n` +
+    `👋 Halo, *${name}*! ${config.menu.body || 'Pilih layanan yang kamu butuhkan.'}\n\n` +
+    `▸ Owner — ${owner ? '✅' : '❌'}\n` +
+    `▸ Nomor — ${senderNumber || '-'}\n` +
+    `▸ Chat — ${isGroup ? `👥 Grup${groupName ? ` — ${truncate(groupName, 20)}` : ''}` : '👤 Privat'}\n` +
+    `▸ Owner bot — ${ownerNumber ? maskOwnerNumber(ownerNumber) : '-'}`;
+
+  const botTable = [
+    ['BOT', 'INFO'],
+    ['Nama', botName],
+    ['Mode', config.bot.mode],
+    ['Uptime', formatUptime(process.uptime())],
+    ['Fitur', String(featureCount)],
+    ['Prefix', prefix]
+  ];
+
+  const menuTable = [['MENU', 'KETIK']];
+  const commands = [];
+  for (const section of sections) {
+    for (const row of section.rows) {
+      const command = rowCommand(row.id);
+      menuTable.push([`${section.title}: ${truncate(row.title, 24)}`, `${prefix}${command}`]);
+      if (!commands.includes(`${prefix}${command}`)) commands.push(`${prefix}${command}`);
+    }
+  }
+
+  const rich = new AIRich(sock, { dynamic: false });
+  if (Buffer.isBuffer(image)) {
+    rich.addImage(image, { id: 'menu-image' });
+  }
+  rich
+    .setTitle(config.menu.title || '🛍️ MENU UTAMA')
+    .setSubtitle(botName)
+    .setFooter(footerText())
+    .addText(infoText, { id: 'menu-info' })
+    .addTable(botTable, { id: 'menu-bot' })
+    .addTable(menuTable, { id: 'menu-list' })
+    .addText(`💡 Ketik ${prefix}menu kapan saja untuk buka menu ini lagi.`, { id: 'menu-tip' });
+
+  if (commands.length) {
+    rich.addSuggest(commands.slice(0, 8), { id: 'menu-suggest' });
+  }
+  const menuLinkNumber = botNumber || ownerNumber;
+  if (menuLinkNumber) {
+    rich.addFooterAction(
+      [
+        { text: '💬 CHAT OWNER', url: `https://wa.me/${ownerNumber || menuLinkNumber}` },
+        { text: '☰ BUKA MENU', url: `https://wa.me/${menuLinkNumber}?text=${encodeURIComponent(`${prefix}menu`)}` }
+      ],
+      { id: 'menu-action' }
+    );
+  }
+  return rich;
+}
+
+export async function sendRichMenu(sock, jid, session = {}, quoted) {
+  const rich = createMenuRich(sock, session);
+  await rich.send(jid, quoted ? { quoted } : undefined);
+  return { rich };
 }
 
 export function helpText() {

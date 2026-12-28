@@ -33,7 +33,7 @@ const {
   popularRank
 } = await import('../src/services/catalogGroups.js');
 const { SekaliPayBalanceGateway, handleWebhook } = await import('../src/services/paymentGateway.js');
-const { buildMenuSections, buildMenuText, groupMenuText, maskOwnerNumber } = await import('../src/plugins/menu.js');
+const { buildMenuSections, buildMenuText, createMenuRich, groupMenuText, maskOwnerNumber, sendRichMenu } = await import('../src/plugins/menu.js');
 const { buildOwnerCard } = await import('../src/plugins/owner.js');
 const { getQuotedMedia } = await import('../src/plugins/rvo.js');
 const { rememberViewOnce, getViewOnce, findViewOnce, clearViewOnceCache, isViewOnceContent } = await import('../src/services/viewOnceStore.js');
@@ -1907,6 +1907,29 @@ await test('menu sections use premium layout and owner admin row', () => {
   assert.ok(ownerRows.some((row) => row.id === 'admin:open'));
   assert.ok(ownerRows.length <= 10);
   assert.match(maskOwnerNumber('6281234567890'), /^6281••••890$/);
+});
+
+await test('menu rich card shows banner, tables, command pills, and owner link', async () => {
+  sent.length = 0;
+  await sendRichMenu(sock, '628900000011@s.whatsapp.net', {
+    owner: true,
+    pushName: 'Tes',
+    senderNumber: '628900000011',
+    image: Buffer.from('fake-jpg')
+  });
+  const entry = sent.find((item) => item.payload?.rich?.botForwardedMessage?.message?.richResponseMessage);
+  assert.ok(entry, 'menu harus kirim kartu rich');
+  const sections = entry.payload.rich.botForwardedMessage.message.richResponseMessage.unifiedResponse.data;
+  const decoded = Buffer.from(sections, 'base64').toString('utf8');
+  assert.match(decoded, /MENU UTAMA/);
+  assert.match(decoded, /Katalog/);
+  assert.match(decoded, /!katalog/);
+  assert.match(decoded, /!admin/);
+  assert.match(decoded, /CHAT OWNER/);
+  assert.match(decoded, /wa\.me\/\d+/);
+  assert.ok(JSON.parse(decoded).sections.length >= 5);
+  // createMenuRich tidak error tanpa banner.
+  assert.ok(createMenuRich(sock, { owner: false, isGroup: true, groupName: 'Grup Tes' }));
 });
 
 await test('group menu shows group section and accepts prefixes . * ? ! $ #', async () => {
