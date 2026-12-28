@@ -32,6 +32,7 @@
 'use strict';
 
 const VERSION = '4.8-alpha';
+const DEFAULT_AI_BOT_JID = '867051314767696@bot';
 
 import { generateWAMessageFromContent, prepareWAMessageMedia, generateMessageIDV2 } from 'baileys';
 import crypto from 'crypto';
@@ -2588,12 +2589,16 @@ class AIRich extends BaseBuilder {
 		jid,
 		{ bypassDownload = true, forwarded = true, notification = false, includesUnifiedResponse = true, includesSubmessages = true, quoted, quotedParticipant, messageId, ...options } = {}
 	) {
+		// Kartu AI Rich hanya tampil kalau ditandai sebagai pesan bot AI.
+		// JID bot diambil dari socket sendiri bila berakhiran @bot; selain itu pakai
+		// JID bot AI publik yang dipakai library asli.
 		const selfJid = String(this.#client?.user?.id || '').split(':')[0];
+		const botJid = selfJid.endsWith('@bot') ? selfJid : DEFAULT_AI_BOT_JID;
 		const forward = forwarded
 			? {
 					forwardingScore: 1,
 					isForwarded: true,
-					...(selfJid.includes('@') ? { forwardedAiBotMessageInfo: { botJid: selfJid } } : {}),
+					forwardedAiBotMessageInfo: { botJid },
 					forwardOrigin: 4,
 				}
 			: {};
@@ -2641,6 +2646,7 @@ class AIRich extends BaseBuilder {
 					botMetadata: {
 						messageDisclaimerText: this._title,
 						...notif,
+						verificationMetadata: AIRich.generateVerificationMetadata(),
 						botResponseId: this._botResponseId,
 					},
 				},
@@ -2734,24 +2740,10 @@ class AIRich extends BaseBuilder {
 			...options,
 		});
 
-		// Kartu AI Rich butuh node biz/native_flow; relayMessage tidak menambahkannya otomatis.
-		const bizNodes = [
-			{
-				tag: 'biz',
-				attrs: {},
-				content: [
-					{
-						tag: 'interactive',
-						attrs: { type: 'native_flow', v: '1' },
-						content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }],
-					},
-				],
-			},
-		];
-
+		// Kartu AI Rich dikirim lewat botForwardedMessage, jadi tidak perlu node biz.
 		await this.#client.relayMessage(msg.key.remoteJid, msg.message, {
 			messageId: msg.key.id,
-			additionalNodes: [...bizNodes, ...additionalNodes],
+			additionalNodes,
 			...options,
 		});
 

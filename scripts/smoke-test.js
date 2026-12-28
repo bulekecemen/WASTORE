@@ -3013,6 +3013,13 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
       .map((entry) => entry.payload?.rich)
       .find((payload) => payload?.botForwardedMessage?.message?.richResponseMessage);
     assert.ok(rich, `prefix ${p} harus kirim kartu rich`);
+    // Tanda bot AI wajib ada agar WhatsApp merender kartu rich, bukan pesan diteruskan kosong.
+    const richEntry = sent.find((entry) => entry.payload?.rich === rich);
+    const richMeta = rich.botForwardedMessage.message.richResponseMessage.contextInfo;
+    assert.match(String(richMeta.forwardedAiBotMessageInfo?.botJid), /@bot$/);
+    assert.ok(rich.messageContextInfo?.botMetadata?.verificationMetadata?.proofs?.length, 'verificationMetadata harus ada');
+    const nodeTags = (richEntry.relayOptions?.additionalNodes || []).map((node) => node.tag);
+    assert.ok(!nodeTags.includes('biz'), 'kartu rich tidak boleh memakai node biz');
     const sections = rich.botForwardedMessage.message.richResponseMessage.unifiedResponse.data;
     const decoded = Buffer.from(sections, 'base64').toString('utf8');
     assert.match(decoded, /INFORMASI OWNER|KONTAK OWNER|OWNER BOT/);
