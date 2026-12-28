@@ -42,6 +42,12 @@ const normalizePhone = (value = '') => {
 };
 
 const config = {
+  // API key layanan pihak ketiga. Jangan tulis key langsung di file ini.
+  // Isi lewat .env: VAMX_API_KEY=...
+  APIkey: {
+    vamx: process.env.VAMX_API_KEY || ''
+  },
+
   bot: {
     name: process.env.BOT_NAME || 'Toko Bot MD',
     prefix: process.env.BOT_PREFIX || '!',
@@ -75,6 +81,7 @@ const config = {
   // Flag fitur. Set false untuk menonaktifkan plugin tanpa menghapus file.
   features: {
     menu: true,
+    qc: true,
     owner: true,
     store: true,
     validation: true,
