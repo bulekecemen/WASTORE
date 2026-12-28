@@ -170,13 +170,15 @@ function ownerView(session, tick = 0) {
 
   const infoText =
     `${title}\n` +
-    `👋 Halo, ${rawOwnerName}! Mau dibantu apa hari ini?\n\n` +
-    `▸ Nama — *[${rawOwnerName}](https://wa.me/${cleanNumber})*\n` +
-    `▸ Peran — *Lead Developer*\n` +
-    `▸ Bot — *${botName}*\n` +
-    `▸ Nomor — [wa.me/${cleanNumber}](https://wa.me/${cleanNumber})\n` +
-    `▸ Status — ${note}\n` +
-    `▸ Runtime — ${runtimeLong}`;
+    `✨ Halo! Ini kontak resmi *${botName}*.\n` +
+    `_Punya kendala, request fitur, atau mau order? Langsung chat owner ya._\n\n` +
+    `┌─ 👤 *PROFIL OWNER*\n` +
+    `│ ▸ Nama : *[${rawOwnerName}](https://wa.me/${cleanNumber})*\n` +
+    `│ ▸ Peran : *Lead Developer*\n` +
+    `│ ▸ Bot : *${botName}*\n` +
+    `│ ▸ Nomor : [wa.me/${cleanNumber}](https://wa.me/${cleanNumber})\n` +
+    `│ ▸ Status : ${note}\n` +
+    `└ ▸ Runtime : ${runtimeLong}`;
 
   const table = [
     ['STATUS', 'MODE'],
@@ -185,30 +187,37 @@ function ownerView(session, tick = 0) {
     [`${featureCount} fitur`, runtime]
   ];
 
+  const catalogUrl = botNumber
+    ? `https://wa.me/${botNumber}?text=${encodeURIComponent(prefix + 'katalog')}`
+    : `https://wa.me/${cleanNumber}`;
+
   return {
     runtime,
     infoText,
     table,
-    clockText: `🕒 *${clock.time}*  •  ${clock.date}`,
-    tipText: `💡 ${tip}`,
+    clockText: `🕒 *${clock.time} WIB*  •  ${clock.date}`,
+    tipText: `💡 *Tips:* ${tip}`,
     footerText:
+      `━━━━━━━━━━━━━━━\n` +
       `Tap ☰ *BUKA MENU* di tombol bawah, atau ketik ${prefix}menu\n` +
       `_${tag}_\n\n` +
       `✦ By ${rawOwnerName} • ${botName}`,
     menuUrl,
+    catalogUrl,
     tip
   };
 }
 
 export function createOwnerRich(sock, session) {
   const {
-    cleanNumber, rawOwnerName, botName, note, ownerAvatar, media
+    cleanNumber, rawOwnerName, botName, note, ownerAvatar, media,
+    botNumber, prefix = '!'
   } = session;
   const view = ownerView(session, 0);
 
   const rich = new AIRich(sock, { dynamic: false });
 
-  // Kartu kontak owner di paling atas dan bisa digeser (HScroll).
+  // Kartu geser (HScroll) di paling atas: kontak owner dan pintasan menu bot.
   rich.addCompact([
     {
       title: rawOwnerName,
@@ -220,13 +229,22 @@ export function createOwnerRich(sock, session) {
       action_type: 'MESSAGE',
       is_verified: true,
       ...(ownerAvatar ? { image: ownerAvatar } : {})
+    },
+    {
+      title: `Menu ${botName}`,
+      subtitle: 'Katalog • Top Up • Riwayat',
+      secondary_subtitle: `Ketik ${prefix}menu`,
+      entity_id: botNumber || cleanNumber,
+      entity_url: view.menuUrl,
+      entity_type: 'PAGE',
+      action_type: 'MESSAGE'
     }
   ], { id: 'owner-compact' });
 
   rich
-    .setTitle('👑 OWNER INFORMATION')
+    .setTitle(`👑 ${botName} • Owner`)
     .setSubtitle(`@${cleanNumber}`)
-    .setFooter(botName)
+    .setFooter(`© ${botName} • ${rawOwnerName}`)
     .addVideo(
       {
         url: media.url,
@@ -244,7 +262,8 @@ export function createOwnerRich(sock, session) {
     .addFooterAction(
       [
         { text: '💬 CHAT OWNER', url: `https://wa.me/${cleanNumber}` },
-        { text: '☰ BUKA MENU', url: view.menuUrl }
+        { text: '☰ BUKA MENU', url: view.menuUrl },
+        { text: '🛒 KATALOG', url: view.catalogUrl }
       ],
       { id: 'owner-action' }
     );
