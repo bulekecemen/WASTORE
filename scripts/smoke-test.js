@@ -383,6 +383,11 @@ const sock = {
     sent.push({ to, payload });
     return {};
   },
+  relayMessage: async (to, payload, options = {}) => {
+    sent.push({ to, payload: { rich: payload }, relayOptions: options });
+    return {};
+  },
+  profilePictureUrl: async () => 'https://avatar.test/owner.jpg',
   readMessages: async () => {}
 };
 
@@ -2701,7 +2706,16 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
   for (const p of ['.', '*', '?', '!', '$', '#']) {
     sent.length = 0;
     assert.equal(await plugins.owner.onMessage(ctx, { text: `${p}owner`, message: ctx.message }), true);
-    assert.match(payloadText(sent[sent.length - 1]) || '', /INFORMASI OWNER|KONTAK OWNER|OWNER BOT/);
+    const rich = sent
+      .map((entry) => entry.payload?.rich)
+      .find((payload) => payload?.botForwardedMessage?.message?.richResponseMessage);
+    assert.ok(rich, `prefix ${p} harus kirim kartu rich`);
+    const sections = rich.botForwardedMessage.message.richResponseMessage.unifiedResponse.data;
+    const decoded = Buffer.from(sections, 'base64').toString('utf8');
+    assert.match(decoded, /INFORMASI OWNER|KONTAK OWNER|OWNER BOT/);
+    assert.match(decoded, /Lead Developer/);
+    assert.match(decoded, /Akszayn/);
+    assert.doesNotMatch(decoded, /ichigo/i);
   }
   // Nama "ichigo" tidak dipakai lagi.
   for (const p of ['', '!']) {
