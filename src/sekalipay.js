@@ -20,7 +20,8 @@ const RETRYABLE_CODES = new Set([
   'HTTP_429',
   'TIMEOUT',
   'NETWORK_ERROR',
-  'INTERNAL_SERVER_ERROR'
+  'INTERNAL_SERVER_ERROR',
+  'CATALOG_REBUILDING'
 ]);
 const DEFAULT_CATALOG_CACHE_FILE = 'data/catalog-cache.json';
 
@@ -52,7 +53,7 @@ export class SekaliPayClient {
         if (!retryable || attempt >= maxRetries) throw error;
         const delay = Number.isFinite(retryDelayMs)
           ? retryDelayMs
-          : this.retryDelayMs ?? Math.min(2000, 400 * 2 ** attempt);
+          : this.retryDelayMs ?? Math.min(4000, (error.code === 'CATALOG_REBUILDING' ? 1500 : 400) * 2 ** attempt);
         this.logger?.debug?.(
           { path, method, attempt: attempt + 1, code: error.code, delay },
           'SekaliPay sibuk; mencoba lagi'

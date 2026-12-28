@@ -38,6 +38,7 @@ const MESSAGES = {
   HTTP_401: 'Akses ke SekaliPay ditolak (401). Periksa API key dan whitelist IP di dashboard SekaliPay.',
   HTTP_403: 'Akses ke SekaliPay ditolak (403). Periksa izin akun atau whitelist IP di dashboard SekaliPay.',
   HTTP_429: 'Terlalu banyak permintaan ke SekaliPay. Coba lagi beberapa saat.',
+  CATALOG_REBUILDING: 'Katalog SekaliPay sedang diperbarui server. Coba lagi sebentar.',
   HTTP_5XX: 'Server sedang mengalami gangguan. Coba lagi beberapa saat.',
   INTERNAL_SERVER_ERROR: 'Server sedang mengalami gangguan. Coba lagi beberapa saat.'
 };

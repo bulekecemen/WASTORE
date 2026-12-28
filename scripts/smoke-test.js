@@ -533,6 +533,29 @@ await test('sekali client retries GET catalog on 503 and does not retry POST', a
   }
 });
 
+await test('sekali client retries catalog while SekaliPay is rebuilding and shows friendly message', async () => {
+  const originalFetch = globalThis.fetch;
+  const cacheFile = `data/smoke-catalog-rebuild-${Date.now()}.json`;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls < 3) {
+      return json(503, { message: 'CATALOG_REBUILDING', error: 'The item catalog is being rebuilt. Retry shortly.' });
+    }
+    return json(200, catalogPayload);
+  };
+  const client = new SekaliPayClient({ cacheFile, retryDelayMs: 0 });
+  try {
+    const items = await client.items();
+    assert.equal(calls, 3);
+    assert.ok(items.length > 0);
+    assert.match(toUserMessage({ code: 'CATALOG_REBUILDING', status: 503 }), /diperbarui/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    fs.rmSync(cacheFile, { force: true });
+  }
+});
+
 await test('sekali client uses last saved catalog when SekaliPay returns 503', async () => {
   const originalFetch = globalThis.fetch;
   const cacheFile = `data/smoke-catalog-stale-${Date.now()}.json`;
