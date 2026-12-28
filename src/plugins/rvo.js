@@ -216,7 +216,9 @@ export default {
       const incomingInfo = recentIncomingMessages(5)
         .map(
           (item) =>
-            `${String(item.id || '').slice(-6)}:${item.upsertType || '?'}:${item.fromMe ? 'me' : 'in'}:${(item.keys || []).join('+')}`
+            `${String(item.id || '').slice(-6)}:${item.upsertType || '?'}:${item.fromMe ? 'me' : 'in'}:${(item.keys || []).join('+') || 'KOSONG'}` +
+            `${item.stubType ? `:stub=${item.stubType}` : ''}` +
+            `${item.preview ? `:${item.preview}` : ''}`
         )
         .join(' | ');
       await ctx.sendText(

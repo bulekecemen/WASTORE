@@ -186,7 +186,15 @@ export function noteIncoming(message, meta = {}) {
     jid: message?.key?.remoteJid || null,
     fromMe: Boolean(message?.key?.fromMe),
     upsertType: meta.type || null,
-    keys: content && typeof content === 'object' ? Object.keys(content).slice(0, 6) : []
+    keys: content && typeof content === 'object' ? Object.keys(content).slice(0, 6) : [],
+    stubType: message?.messageStubType || null,
+    stubParams: Array.isArray(message?.messageStubParameters)
+      ? message.messageStubParameters.join(',').slice(0, 60)
+      : null,
+    preview:
+      content && typeof content === 'object'
+        ? JSON.stringify(content).slice(0, 220)
+        : String(content ?? '').slice(0, 220)
   });
   if (recentIncoming.length > MAX_RECENT_INCOMING) recentIncoming.shift();
 }
