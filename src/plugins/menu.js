@@ -177,6 +177,7 @@ export function helpText() {
     `• ${p}admin — panel admin: saldo, mutasi, statistik (owner)`,
     `• ${p}checkpayment <ref_id> — cek tagihan dan lanjutkan order (owner)`,
     `• ${p}stop — berhenti menerima broadcast`,
+    `• ${p}owner — kontak owner`,
     '',
     '*Owner:*',
     `• ${p}mode [public|self] — mode layanan bot`,
