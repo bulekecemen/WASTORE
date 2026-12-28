@@ -232,7 +232,7 @@ async function startBot() {
       for (const message of messages) {
         const jid = message?.key?.remoteJid;
         if (!jid || jid === 'status@broadcast' || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) continue;
-        rememberViewOnce(message, {
+        const remembered = rememberViewOnce(message, {
           logger,
           download: (target) =>
             downloadMediaMessage(
@@ -242,6 +242,18 @@ async function startBot() {
               { logger, reuploadRequest: socket.updateMediaMessage }
             )
         });
+        if (!remembered && /viewOnce/i.test(JSON.stringify(message.message || {}))) {
+          logger.warn(
+            {
+              type,
+              id: message.key.id,
+              jid,
+              fromMe: Boolean(message.key.fromMe),
+              keys: Object.keys(message.message || {})
+            },
+            'RVO: pesan mirip view once tidak bisa disimpan'
+          );
+        }
       }
 
       if (type !== 'notify') return;

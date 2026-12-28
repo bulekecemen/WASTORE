@@ -206,7 +206,13 @@ export default {
         },
         'Gagal membuka pesan view once'
       );
-      await ctx.sendText(`❌ Gagal membuka pesan view once: ${error.message}`);
+      const cacheInfo = recentViewOnceIds(3)
+        .map((item) => `${String(item.id).slice(-6)}:${item.type}${item.hasBuffer ? ':buffer' : ''}`)
+        .join(', ');
+      await ctx.sendText(
+        `❌ Gagal membuka pesan view once: ${error.message}\n` +
+          `Info: cache=${cached ? 'ada' : 'tidak ada'}, cache terakhir=${cacheInfo || 'kosong'}`
+      );
     }
     return true;
   }

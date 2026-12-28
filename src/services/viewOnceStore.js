@@ -159,10 +159,12 @@ export function findViewOnce({ id, mediaKey, jid, maxAgeMs = 15 * 60 * 1000 } = 
   // ID kutipan kadang berbeda dari ID pesan asli yang diterima bot.
   if (!entry && jid) {
     const now = Date.now();
+    const userPart = (value) => String(value || '').split('@')[0].split(':')[0];
+    const wantedUser = userPart(jid);
     let latest = null;
     for (const candidate of cache.values()) {
       if (!liveEntry(candidate)) continue;
-      if (candidate.jid !== jid) continue;
+      if (candidate.jid !== jid && userPart(candidate.jid) !== wantedUser) continue;
       if (now - candidate.at > maxAgeMs) continue;
       if (!candidate.buffer && !candidate.pending && !candidate.message) continue;
       if (!latest || candidate.at >= latest.at) latest = candidate;
