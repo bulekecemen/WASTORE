@@ -199,7 +199,24 @@ export function createOwnerRich(sock, session) {
   } = session;
   const view = ownerView(session, 0);
 
-  const rich = new AIRich(sock, { dynamic: false })
+  const rich = new AIRich(sock, { dynamic: false });
+
+  // Kartu kontak owner di paling atas dan bisa digeser (HScroll).
+  rich.addCompact([
+    {
+      title: rawOwnerName,
+      subtitle: `Lead Developer • ${botName}`,
+      secondary_subtitle: `${note} • Runtime ${view.runtime}`,
+      entity_id: cleanNumber,
+      entity_url: `https://wa.me/${cleanNumber}`,
+      entity_type: 'PERSON',
+      action_type: 'MESSAGE',
+      is_verified: true,
+      ...(ownerAvatar ? { image: ownerAvatar } : {})
+    }
+  ], { id: 'owner-compact' });
+
+  rich
     .setTitle('👑 OWNER INFORMATION')
     .setSubtitle(`@${cleanNumber}`)
     .setFooter(botName)
@@ -224,18 +241,6 @@ export function createOwnerRich(sock, session) {
       ],
       { id: 'owner-action' }
     );
-
-  rich.addCompact({
-    title: rawOwnerName,
-    subtitle: `Lead Developer • ${botName}`,
-    secondary_subtitle: `${note} • Runtime ${view.runtime}`,
-    entity_id: cleanNumber,
-    entity_url: `https://wa.me/${cleanNumber}`,
-    entity_type: 'PERSON',
-    action_type: 'MESSAGE',
-    is_verified: true,
-    ...(ownerAvatar ? { image: ownerAvatar } : {})
-  }, { id: 'owner-compact' });
 
   rich.addSuggest(['menu', 'ping', 'script', 'donasi'], { id: 'owner-suggest' });
   return rich;

@@ -2726,6 +2726,12 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
     assert.match(decoded, /CHAT OWNER/);
     assert.match(decoded, /wa\.me\/\d+/);
     assert.match(decoded, /entity_url/);
+    // Kartu kontak owner tampil di atas video (urutan section pertama) dan bisa digeser.
+    assert.ok(decoded.indexOf('entity_url') < decoded.indexOf('owner-card.mp4'), 'kontak owner harus di atas');
+    const firstSection = JSON.parse(decoded).sections[0];
+    // Layout HScroll memakai daftar primitives; Single memakai satu primitive.
+    assert.ok(Array.isArray(firstSection.view_model.primitives), 'kontak owner harus layout HScroll');
+    assert.match(JSON.stringify(firstSection), /entity_url/);
     assert.doesNotMatch(decoded, /ichigo/i);
   }
   // Nama "ichigo" tidak dipakai lagi.
