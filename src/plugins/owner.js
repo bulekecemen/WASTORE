@@ -4,14 +4,12 @@ import { fileURLToPath } from 'node:url';
 import config from '../../config.js';
 import { formatUptime, truncate } from '../helpers.js';
 import { groupCommandPrefixes } from '../services/groupStore.js';
-import { prepareWAMessageMedia } from 'baileys';
 import AkszaynBuilder from '../lib/akszyn-builder.js';
 
 const { AIRich, Toolkit } = AkszaynBuilder;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const OWNER_ANIMATION = path.resolve(__dirname, '../../assets/owner-card.gif');
-const ANIMATION_WIDTH = 480;
-const ANIMATION_HEIGHT = 270;
+const OWNER_ANIMATION = path.resolve(__dirname, '../../assets/owner-card.mp4');
+const ANIMATION_DURATION = 4;
 
 const ALIASES = new Set(['owner', 'creator', 'dev', 'developer']);
 
@@ -49,14 +47,16 @@ let animationCache = { sock: null, url: null, size: 0 };
 async function uploadOwnerAnimation(sock) {
   if (animationCache.sock === sock && animationCache.url) return animationCache;
   const buffer = fs.readFileSync(OWNER_ANIMATION);
-  const uploaded = await prepareWAMessageMedia(
-    { image: buffer, mimetype: 'image/gif' },
-    { upload: sock.waUploadToServer, jid: '\u0040\u006e\u0065\u0077\u0073\u006c\u0065\u0074\u0074\u0065\u0072' }
-  );
-  const url = uploaded?.imageMessage?.url || (await Toolkit.resolveMedia(sock, buffer, 'image'));
-  if (!url) throw new Error('Gagal upload GIF owner');
+  const url = await Toolkit.resolveMedia(sock, buffer, 'video');
+  if (!url) throw new Error('Gagal upload animasi owner');
   animationCache = { sock, url, size: buffer.length };
   return animationCache;
+}
+
+// GIF biasa ala WhatsApp: video mp4 tanpa suara dengan gifPlayback true.
+async function sendGifBubble(ctx, caption) {
+  const video = fs.readFileSync(OWNER_ANIMATION);
+  await ctx.sock.sendMessage(ctx.jid, { video, gifPlayback: true, caption }, { quoted: ctx.message });
 }
 
 export function wibNow(now = new Date()) {
@@ -203,12 +203,15 @@ export function createOwnerRich(sock, session) {
     .setTitle('👑 OWNER INFORMATION')
     .setSubtitle(`@${cleanNumber}`)
     .setFooter(botName)
-    .addImage(media.url, {
-      width: ANIMATION_WIDTH,
-      height: ANIMATION_HEIGHT,
-      mimeType: 'image/gif',
-      id: 'owner-gif'
-    })
+    .addVideo(
+      {
+        url: media.url,
+        mime_type: 'video/mp4',
+        file_length: media.size,
+        duration: ANIMATION_DURATION
+      },
+      { autoFill: false, id: 'owner-video' }
+    )
     .addText(view.infoText, { id: 'owner-info' })
     .addTable(view.table, { id: 'owner-table' })
     .addText(view.clockText, { id: 'owner-clock' })
@@ -283,11 +286,16 @@ export default {
       await sendRichOwner(ctx);
       return true;
     } catch (error) {
-      ctx.logger?.warn?.({ error: error.message }, 'Kartu AIRich owner gagal, pakai teks biasa');
+      ctx.logger?.warn?.({ error: error.message }, 'Kartu AIRich owner gagal, kirim GIF dan teks biasa');
       const card = buildOwnerCard();
+      try {
+        await sendGifBubble(ctx, card.body);
+      } catch (gifError) {
+        ctx.logger?.warn?.({ error: gifError.message }, 'GIF owner gagal dikirim');
+      }
       await ctx.sendButtons({
         title: '👑 Owner',
-        body: card.body,
+        body: `Tekan tombol di bawah untuk menghubungi *${card.ownerName}*.`,
         footer: card.footer,
         urlButtons: card.urlButtons,
         buttons: [

@@ -388,7 +388,7 @@ const sock = {
     return {};
   },
   waUploadToServer: async () => ({
-    mediaUrl: 'https://mmg.whatsapp.net/owner-card.gif',
+    mediaUrl: 'https://mmg.whatsapp.net/owner-card.mp4',
     directPath: '/v/t62/owner-card'
   }),
   profilePictureUrl: async () => 'https://avatar.test/owner.jpg',
@@ -2719,9 +2719,9 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
     assert.match(decoded, /INFORMASI OWNER|KONTAK OWNER|OWNER BOT/);
     assert.match(decoded, /Lead Developer/);
     assert.match(decoded, /Akszayn/);
-    assert.match(decoded, /mmg\.whatsapp\.net\/owner-card\.gif/);
-    assert.match(decoded, /image\/gif/);
-    assert.doesNotMatch(decoded, /video\/mp4/);
+    assert.match(decoded, /mmg\.whatsapp\.net\/owner-card\.mp4/);
+    assert.match(decoded, /video\/mp4/);
+    assert.match(decoded, /"duration":4/);
     // Link owner harus selalu ada di kartu (footer action, teks, dan compact entity).
     assert.match(decoded, /CHAT OWNER/);
     assert.match(decoded, /wa\.me\/\d+/);
@@ -2736,6 +2736,27 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
     assert.match(card.body, /Akszayn/);
   }
   assert.equal(await plugins.owner.onMessage(ctx, { text: 'halo owner', message: ctx.message }), false);
+
+  // Kartu gagal: kirim GIF biasa (gifPlayback) plus tombol/link owner.
+  {
+    const failCtx = makeCtx('628900000010@s.whatsapp.net');
+    failCtx.sock = {
+      ...sock,
+      waUploadToServer: async () => {
+        throw new Error('upload gagal');
+      }
+    };
+    sent.length = 0;
+    assert.equal(await plugins.owner.onMessage(failCtx, { text: '.owner', message: failCtx.message }), true);
+    const gifMsg = sent.find((entry) => entry.payload?.gifPlayback === true);
+    assert.ok(gifMsg, 'GIF bubble harus dikirim saat kartu gagal');
+    assert.ok(Buffer.isBuffer(gifMsg.payload.video));
+    assert.match(String(gifMsg.payload.caption), /wa\.me\/\d+/);
+    assert.ok(
+      sent.some((entry) => entry.payload?.interactive?.nativeFlow || entry.payload?.interactive),
+      'tombol owner harus tetap dikirim'
+    );
+  }
 
   // Perintah owner lewat routing penuh tidak boleh dicegat plugin admin.
   for (const command of ['!owner', 'owner', '/owner']) {
