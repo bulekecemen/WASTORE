@@ -3,9 +3,6 @@ import { fillTemplate, footerText, formatUptime, truncate } from '../helpers.js'
 import db from '../db.js';
 import { clearSession } from '../state.js';
 import { groupCommandPrefixes } from '../services/groupStore.js';
-import AkszaynBuilder from '../lib/akszyn-builder.js';
-
-const { AIRich } = AkszaynBuilder;
 
 const commandList = (names, { prefix, isGroup = false } = {}) => {
   const prefixes = groupCommandPrefixes(prefix);
@@ -321,113 +318,6 @@ export function ownerMenuText() {
 
 export function welcomeText() {
   return fillTemplate(config.bot.welcome, { name: config.bot.name });
-}
-
-const ROW_COMMANDS = {
-  'menu:catalog': 'katalog',
-  'menu:favorites': 'favorit',
-  'menu:history': 'riwayat',
-  'menu:trx': 'riwayat',
-  'menu:topup': 'topup',
-  'menu:balance': 'saldo',
-  'menu:help': 'help',
-  'menu:grouphelp': 'help',
-  'menu:ownerhelp': 'owner',
-  'menu:search': 'cari',
-  'admin:open': 'admin'
-};
-
-const rowCommand = (id = '') => ROW_COMMANDS[id] || String(id).split(':').pop();
-
-// Kartu menu AIRich: info bot/user, tabel perintah, fitur lengkap, dan pill perintah.
-export function createMenuRich(sock, session = {}) {
-  const {
-    owner = false,
-    isGroup = false,
-    groupName = '',
-    pushName = '',
-    senderNumber = '',
-    botNumber = ''
-  } = session;
-  const prefix = config.bot.prefix;
-  const botName = config.bot.name;
-  const name = truncate(pushName || 'Pengguna', 30);
-  const ownerNumber = config.owner.numbers[0];
-  const featureCount = Object.values(config.features).filter(Boolean).length;
-  const sections = buildMenuSections({ owner, isGroup });
-
-  const infoText =
-    `*${config.menu.title || '🛍️ MENU UTAMA'}*\n` +
-    `👋 Halo, *${name}*! ${config.menu.body || 'Pilih layanan yang kamu butuhkan.'}\n\n` +
-    `▸ Owner — ${owner ? '✅' : '❌'}\n` +
-    `▸ Nomor — ${senderNumber || '-'}\n` +
-    `▸ Chat — ${isGroup ? `👥 Grup${groupName ? ` — ${truncate(groupName, 20)}` : ''}` : '👤 Privat'}\n` +
-    `▸ Owner bot — ${ownerNumber ? maskOwnerNumber(ownerNumber) : '-'}`;
-
-  const botTable = [
-    ['BOT', 'INFO'],
-    ['Nama', botName],
-    ['Mode', config.bot.mode],
-    ['Uptime', formatUptime(process.uptime())],
-    ['Fitur', String(featureCount)],
-    ['Prefix', prefix]
-  ];
-
-  const menuTable = [['MENU', 'KETIK']];
-  const commands = [];
-  for (const section of sections) {
-    for (const row of section.rows) {
-      const command = rowCommand(row.id);
-      menuTable.push([`${section.title}: ${truncate(row.title, 24)}`, `${prefix}${command}`]);
-      if (!commands.includes(`${prefix}${command}`)) commands.push(`${prefix}${command}`);
-    }
-  }
-
-  const featureText = [
-    '*FITUR LENGKAP*',
-    '📢 *Channel* — .chinfo .setch .chfollow .chcreate',
-    '📣 *JPM* — .jpm .jpmtag .jpmlist .jpmstop',
-    '⚙️ *Owner Tools* — .mode .setbio .plugins',
-    '🛡️ *Grup* — .kick .tagall .antilink .welcome .note .giveaway .addcmd',
-    'ℹ️ *Info* — .groupinfo .listadmin .linkgc .owner'
-  ].join('\n');
-
-  // Sengaja tanpa addImage: banner gambar di kartu AIRich bikin menu tidak
-  // tampil di sebagian perangkat. Banner tetap dipakai di fallback list.
-  const rich = new AIRich(sock, { dynamic: false });
-  rich
-    .setTitle(config.menu.title || '🛍️ MENU UTAMA')
-    .setSubtitle(botName)
-    .setFooter(footerText())
-    .addText(infoText, { id: 'menu-info' })
-    .addTable(botTable, { id: 'menu-bot' })
-    .addTable(menuTable, { id: 'menu-list' })
-    .addText(featureText, { id: 'menu-features' })
-    .addText(`💡 Ketik ${prefix}menu kapan saja untuk buka menu ini lagi.`, { id: 'menu-tip' });
-
-  for (const extra of owner ? ['owner', 'admin'] : ['owner']) {
-    const pill = `${prefix}${extra}`;
-    if (!commands.includes(pill)) commands.push(pill);
-  }
-  if (commands.length) rich.addSuggest(commands.slice(0, 8), { id: 'menu-suggest' });
-
-  const menuLinkNumber = botNumber || ownerNumber;
-  if (menuLinkNumber) {
-    rich.addFooterAction(
-      [
-        { text: '💬 CHAT OWNER', url: `https://wa.me/${ownerNumber || menuLinkNumber}` },
-        { text: '☰ BUKA MENU', url: `https://wa.me/${menuLinkNumber}?text=${encodeURIComponent(`${prefix}menu`)}` }
-      ],
-      { id: 'menu-action' }
-    );
-  }
-  return rich;
-}
-
-export async function sendRichMenu(sock, jid, session = {}, quoted) {
-  const rich = createMenuRich(sock, session);
-  await rich.send(jid, quoted ? { quoted } : undefined);
-  return { rich };
 }
 
 // Teks menu utama bergaya kartu info seperti bot premium.
