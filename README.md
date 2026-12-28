@@ -91,6 +91,8 @@ SEKALIPAY_API_KEY=sk_live_xxx
 OWNER_NUMBERS=6281234567890
 LOGIN_METHOD=pairing
 PAIRING_PHONE_NUMBER=6281234567890
+# Opsional, untuk plugin .qc (quote sticker)
+VAMX_API_KEY=vamx_live_xxx
 ```
 
 Jalankan bot:
