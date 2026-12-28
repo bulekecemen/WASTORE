@@ -351,7 +351,9 @@ function productRow(row, label) {
 }
 
 const MAX_LIST_ROWS = 10;
-// Halaman katalog menyisakan ruang untuk Berikutnya, Sebelumnya, dan Kembali.
+// Kategori/game/region/layanan sengaja maksimal 7 baris per halaman agar
+// Berikutnya, Sebelumnya, dan Kembali (maks 3 baris) selalu muat di 10 baris.
+// CATALOG_PAGE_SIZE (maks 8) hanya mengatur daftar produk + navigasinya.
 const CATALOG_PER_PAGE = 7;
 
 // Baris navigasi list. Kembali selalu ada dan tidak pernah terpotong.

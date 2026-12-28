@@ -249,7 +249,8 @@ export function createOwnerRich(sock, session) {
       { id: 'owner-action' }
     );
 
-  rich.addSuggest(['menu', 'ping', 'script', 'donasi'], { id: 'owner-suggest' });
+  // Semua saran harus berupa perintah yang punya handler.
+  rich.addSuggest(['menu', 'katalog', 'topup', 'riwayat'], { id: 'owner-suggest' });
   return rich;
 }
 

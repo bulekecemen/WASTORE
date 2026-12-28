@@ -1280,6 +1280,17 @@ await test('history and transaction detail respect ownership', async () => {
   sent.length = 0;
   await sendText(owner, `!trx ${refId}`);
   assert.match(allTextSince(0), /Status Transaksi/);
+
+  // Riwayat kosong: payload harus objek tombol, bukan string JID.
+  const empty = makeCtx('1717171@s.whatsapp.net');
+  sent.length = 0;
+  await sendText(empty, '!riwayat');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, empty.jid);
+  assert.equal(typeof sent[0].payload, 'object');
+  assert.match(textsSince(0), /Riwayat Order/);
+  assert.match(lastBody(), /belum punya riwayat/i);
+  assert.deepEqual(lastButtonIds().sort(), ['menu:catalog', 'menu:home']);
 });
 
 await test('balance is owner-only by default', async () => {
@@ -1416,6 +1427,10 @@ await test('help command shows help text (not menu)', async () => {
   assert.equal(await sendText(u, '!help'), 'menu');
   assert.match(lastBody(), /Bantuan/);
   assert.match(lastBody(), /topup/);
+  // Alur otomatis: tagihan QRIS/e-wallet dulu, order setelah lunas.
+  assert.match(lastBody(), /tagihan QRIS\/e-wallet/i);
+  assert.match(lastBody(), /pembayaran terverifikasi/i);
+  assert.doesNotMatch(lastBody(), /saldo reseller dipotong langsung/i);
 });
 
 await test('out of stock product disables Beli button', async () => {
@@ -1907,6 +1922,13 @@ await test('menu sections use premium layout and owner admin row', () => {
   assert.ok(ownerRows.some((row) => row.id === 'admin:open'));
   assert.ok(ownerRows.length <= 10);
   assert.match(maskOwnerNumber('6281234567890'), /^6281••••890$/);
+  // Label nomor owner (Bot Info) dan status owner (User Info) harus berbeda.
+  const normalText = buildMenuText({ owner: false, senderNumber: '628111' });
+  const ownerText = buildMenuText({ owner: true, senderNumber: '628111' });
+  assert.match(normalText, /◦ Owner : 6281••••890/);
+  assert.match(normalText, /◦ Status Owner : ❌/);
+  assert.match(ownerText, /◦ Status Owner : ✅/);
+  assert.equal((normalText.match(/◦ Owner :/g) || []).length, 1);
 });
 
 await test('group menu shows group section and accepts prefixes . * ? ! $ #', async () => {
@@ -2775,6 +2797,24 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
       .find((payload) => payload?.botForwardedMessage?.message?.richResponseMessage);
     assert.ok(rich, `${command} harus kirim kartu rich`);
     assert.ok(!sent.some((entry) => entry.payload?.text), `${command} tidak boleh kirim teks biasa`);
+  }
+
+  // Semua suggestion di kartu owner harus perintah yang punya handler.
+  {
+    sent.length = 0;
+    await plugins.owner.onMessage(ctx, { text: '.owner', message: ctx.message });
+    const rich = sent
+      .map((entry) => entry.payload?.rich)
+      .find((payload) => payload?.botForwardedMessage?.message?.richResponseMessage);
+    const sections = rich.botForwardedMessage.message.richResponseMessage.unifiedResponse.data;
+    const decoded = Buffer.from(sections, 'base64').toString('utf8');
+    const suggestions = [...decoded.matchAll(/"prompt_text":"([^"]+)"/g)].map((match) => match[1]);
+    assert.deepEqual(suggestions, ['menu', 'katalog', 'topup', 'riwayat']);
+    for (const suggestion of suggestions) {
+      const fresh = makeCtx('1818181@s.whatsapp.net');
+      const handler = await sendText(fresh, suggestion);
+      assert.ok(handler, `suggestion ${suggestion} harus punya handler`);
+    }
   }
 });
 

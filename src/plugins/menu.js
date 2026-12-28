@@ -192,7 +192,7 @@ export function helpText() {
     `• ${p}setrulesgrup / ${p}rulesgrup / ${p}resetrulesgrup`,
     '',
     'Cara order: pilih produk, isi data sesuai form, lalu pilih pembayaran *Otomatis* atau *Manual*.',
-    'Otomatis: saldo reseller dipotong langsung, atau bayar QRIS/e-wallet lalu order jalan otomatis.',
+    'Otomatis: bot membuat tagihan QRIS/e-wallet dulu. Setelah pembayaran terverifikasi, order diproses otomatis.',
     'Manual: transfer ke admin, kirim bukti, lalu owner menekan Approve atau Reject.',
     'Tekan tombol *Check ID* sebelum order untuk produk game/e-wallet yang mendukung cek ID.'
   ].join('\n');
@@ -255,7 +255,7 @@ export function buildMenuText({ owner = false, isGroup = false, groupName = '', 
     '┃',
     '┃ *╭─ 乂 U S E R  I N F O*',
     `┃ └ ◦ Nama : ${name}`,
-    `┃ └ ◦ Owner : ${owner ? '✅' : '❌'}`,
+    `┃ └ ◦ Status Owner : ${owner ? '✅' : '❌'}`,
     `┃ └ ◦ Nomor : ${number}`,
     `┃ └ ◦ Chat : ${isGroup ? `👥 Grup${groupName ? ` — ${truncate(groupName, 20)}` : ''}` : '👤 Privat'}`,
     '┃',

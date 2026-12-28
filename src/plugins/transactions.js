@@ -52,19 +52,15 @@ export default {
     const orders = db.listUserOrders(ctx.jid).slice(-8).reverse();
 
     if (!orders.length) {
-      await ctx.sendButtons(
-        ctx.jid,
-        {
-          title: '🧾 Riwayat Order',
-          body: 'Kamu belum punya riwayat pesanan.',
-          footer: config.bot.footer.replace('{name}', config.bot.name),
-          buttons: [
-            { id: 'menu:catalog', text: '🛒 Katalog' },
-            { id: 'menu:home', text: '🏠 Menu' }
-          ]
-        },
-        ctx.message
-      );
+      await ctx.sendButtons({
+        title: '🧾 Riwayat Order',
+        body: 'Kamu belum punya riwayat pesanan.',
+        footer: config.bot.footer.replace('{name}', config.bot.name),
+        buttons: [
+          { id: 'menu:catalog', text: '🛒 Katalog' },
+          { id: 'menu:home', text: '🏠 Menu' }
+        ]
+      });
       return;
     }
 

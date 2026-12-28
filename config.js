@@ -120,7 +120,8 @@ const config = {
       process.env.CATALOG_CACHE_FILE || 'data/catalog-cache.json'
     ),
     maxCatalogRows: 10,
-    // Jumlah produk per halaman katalog di WhatsApp (sisakan ruang untuk tombol navigasi).
+    // Jumlah produk per halaman daftar produk (maks 8 agar muat navigasi).
+    // Kategori/game/region/layanan memakai batas 7 baris per halaman.
     pageSize: toNumber(process.env.CATALOG_PAGE_SIZE, 8)
   },
 
