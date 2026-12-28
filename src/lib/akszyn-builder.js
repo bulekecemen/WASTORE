@@ -35,9 +35,32 @@ const VERSION = '4.8-alpha';
 
 import { generateWAMessageFromContent, prepareWAMessageMedia, generateMessageIDV2 } from 'baileys';
 import crypto from 'crypto';
-import { sharp } from './akszyn-lazy.js';
-import { ffmpeg } from './akszyn-lazy.js';
+import { createRequire } from 'module';
 import { PassThrough, Readable } from 'stream';
+
+const require = createRequire(import.meta.url);
+// sharp dan fluent-ffmpeg dimuat saat dipakai saja, bukan saat bot start.
+const lazyRequire = (load) => {
+	let mod;
+	const get = () => (mod ??= load());
+	return new Proxy(function () {}, {
+		apply: (_t, thisArg, args) => Reflect.apply(get(), thisArg, args),
+		construct: (_t, args) => Reflect.construct(get(), args),
+		get: (_t, prop) => {
+			const m = get();
+			const v = m[prop];
+			return typeof v === 'function' ? v.bind(m) : v;
+		},
+	});
+};
+const sharp = lazyRequire(() => require('sharp'));
+const ffmpeg = lazyRequire(() => {
+	const f = require('fluent-ffmpeg');
+	try {
+		f.setFfmpegPath(require('@ffmpeg-installer/ffmpeg').path);
+	} catch {}
+	return f;
+});
 
 const createEnum = (values) => {
 	const names = Object.fromEntries(Object.entries(values).map(([name, value]) => [value, name]));

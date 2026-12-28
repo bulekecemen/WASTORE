@@ -3009,20 +3009,31 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
   for (const p of ['.', '*', '?', '!', '$', '#']) {
     sent.length = 0;
     assert.equal(await plugins.owner.onMessage(ctx, { text: `${p}owner`, message: ctx.message }), true);
-    const gifMsg = sent.find((entry) => entry.payload?.gifPlayback === true);
-    assert.ok(gifMsg, `prefix ${p} harus kirim GIF owner`);
-    assert.ok(Buffer.isBuffer(gifMsg.payload.video));
-    assert.match(String(gifMsg.payload.caption), /INFORMASI OWNER|KONTAK OWNER|OWNER BOT/);
-    assert.match(String(gifMsg.payload.caption), /Akszayn/);
-    assert.doesNotMatch(String(gifMsg.payload.caption), /ichigo/i);
-    // Tombol owner harus dikirim (native flow, bukan kartu rich yang tidak tampil).
-    const btn = sent.find((entry) => entry.payload?.interactive);
-    assert.ok(btn, `prefix ${p} harus kirim tombol owner`);
-    const buttons = btn.payload.interactive.nativeFlow.buttons;
-    assert.ok(buttons.some((b) => b.type === 'cta_url' && /wa\.me\/\d+/.test(b.url || '')), 'tombol chat owner');
-    assert.ok(buttons.some((b) => b.id === 'menu:help'), 'tombol bantuan');
-    assert.ok(buttons.some((b) => b.id === 'menu:home'), 'tombol menu');
-    assert.ok(!sent.some((entry) => entry.payload?.rich), 'kartu rich tidak dipakai lagi');
+    const rich = sent
+      .map((entry) => entry.payload?.rich)
+      .find((payload) => payload?.botForwardedMessage?.message?.richResponseMessage);
+    assert.ok(rich, `prefix ${p} harus kirim kartu rich`);
+    const sections = rich.botForwardedMessage.message.richResponseMessage.unifiedResponse.data;
+    const decoded = Buffer.from(sections, 'base64').toString('utf8');
+    assert.match(decoded, /INFORMASI OWNER|KONTAK OWNER|OWNER BOT/);
+    assert.match(decoded, /Lead Developer/);
+    assert.match(decoded, /Akszayn/);
+    assert.match(decoded, /mmg\.whatsapp\.net\/owner-card\.mp4/);
+    assert.match(decoded, /video\/mp4/);
+    assert.match(decoded, /"duration":4/);
+    // Link owner harus selalu ada di kartu (footer action, teks, dan compact entity).
+    assert.match(decoded, /CHAT OWNER/);
+    assert.match(decoded, /wa\.me\/\d+/);
+    assert.match(decoded, /entity_url/);
+    // Foto profil owner diunduh lalu diunggah ulang, bukan URL asli WA.
+    assert.match(JSON.stringify(JSON.parse(decoded).sections[0]), /"image":\{"url":"https:\/\/mmg\.whatsapp\.net\/owner-card\.mp4"/);
+    // Kartu kontak owner tampil di atas video (urutan section pertama) dan bisa digeser.
+    assert.ok(decoded.indexOf('entity_url') < decoded.indexOf('video/mp4'), 'kontak owner harus di atas');
+    const firstSection = JSON.parse(decoded).sections[0];
+    // Layout HScroll memakai daftar primitives; Single memakai satu primitive.
+    assert.ok(Array.isArray(firstSection.view_model.primitives), 'kontak owner harus layout HScroll');
+    assert.match(JSON.stringify(firstSection), /entity_url/);
+    assert.doesNotMatch(decoded, /ichigo/i);
   }
   // Nama "ichigo" tidak dipakai lagi.
   for (const p of ['', '!']) {
@@ -3033,22 +3044,23 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
   }
   assert.equal(await plugins.owner.onMessage(ctx, { text: 'halo owner', message: ctx.message }), false);
 
-  // GIF gagal: teks owner dan tombol tetap terkirim.
+  // Kartu gagal: kirim GIF biasa (gifPlayback) plus tombol/link owner.
   {
     const failCtx = makeCtx('628900000010@s.whatsapp.net');
     failCtx.sock = {
       ...sock,
-      sendMessage: async (to, payload) => {
-        if (payload?.gifPlayback) throw new Error('upload gagal');
-        sent.push({ to, payload });
-        return {};
+      waUploadToServer: async () => {
+        throw new Error('upload gagal');
       }
     };
     sent.length = 0;
     assert.equal(await plugins.owner.onMessage(failCtx, { text: '.owner', message: failCtx.message }), true);
-    assert.ok(sent.some((entry) => entry.payload?.text && /wa\.me\/\d+|Nama|Owner/i.test(entry.payload.text)), 'teks owner harus dikirim');
+    const gifMsg = sent.find((entry) => entry.payload?.gifPlayback === true);
+    assert.ok(gifMsg, 'GIF bubble harus dikirim saat kartu gagal');
+    assert.ok(Buffer.isBuffer(gifMsg.payload.video));
+    assert.match(String(gifMsg.payload.caption), /wa\.me\/\d+/);
     assert.ok(
-      sent.some((entry) => entry.payload?.interactive?.nativeFlow),
+      sent.some((entry) => entry.payload?.interactive?.nativeFlow || entry.payload?.interactive),
       'tombol owner harus tetap dikirim'
     );
   }
@@ -3057,11 +3069,32 @@ await test('owner command works with prefix . * ? ! $ # and shows random owner',
   for (const command of ['!owner', 'owner', '/owner']) {
     sent.length = 0;
     assert.equal(await sendText(ctx, command), 'owner', `${command} harus ke plugin owner`);
-    const gifMsg = sent.find((entry) => entry.payload?.gifPlayback === true);
-    assert.ok(gifMsg, `${command} harus kirim GIF owner`);
-    assert.ok(sent.some((entry) => entry.payload?.interactive?.nativeFlow), `${command} harus kirim tombol owner`);
+    const rich = sent
+      .map((entry) => entry.payload?.rich)
+      .find((payload) => payload?.botForwardedMessage?.message?.richResponseMessage);
+    assert.ok(rich, `${command} harus kirim kartu rich`);
+    assert.ok(!sent.some((entry) => entry.payload?.text), `${command} tidak boleh kirim teks biasa`);
+  }
+
+  // Semua suggestion di kartu owner harus perintah yang punya handler.
+  {
+    sent.length = 0;
+    await plugins.owner.onMessage(ctx, { text: '.owner', message: ctx.message });
+    const rich = sent
+      .map((entry) => entry.payload?.rich)
+      .find((payload) => payload?.botForwardedMessage?.message?.richResponseMessage);
+    const sections = rich.botForwardedMessage.message.richResponseMessage.unifiedResponse.data;
+    const decoded = Buffer.from(sections, 'base64').toString('utf8');
+    const suggestions = [...decoded.matchAll(/"prompt_text":"([^"]+)"/g)].map((match) => match[1]);
+    assert.deepEqual(suggestions, ['menu', 'katalog', 'topup', 'riwayat']);
+    for (const suggestion of suggestions) {
+      const fresh = makeCtx('1818181@s.whatsapp.net');
+      const handler = await sendText(fresh, suggestion);
+      assert.ok(handler, `suggestion ${suggestion} harus punya handler`);
+    }
   }
 });
+
 
 await test('menu interaktif menampilkan semua fitur di chat pribadi', async () => {
   sent.length = 0;
