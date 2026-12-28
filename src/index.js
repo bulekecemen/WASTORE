@@ -8,6 +8,7 @@ import { Boom } from '@hapi/boom';
 import {
   DisconnectReason,
   downloadMediaMessage,
+  fetchLatestWaWebVersion,
   isLidUser,
   isPnUser,
   makeWASocket,
@@ -128,6 +129,26 @@ function allowRate(jid) {
 }
 
 // ---------- Connection ----------
+// Versi WhatsApp Web bawaan Baileys cepat usang. Versi usang membuat kode/QR
+// dibuat dengan benar tetapi ditolak WhatsApp saat ditautkan ("Gagal menautkan perangkat").
+async function resolveWaWebVersion() {
+  try {
+    const result = await Promise.race([
+      fetchLatestWaWebVersion(),
+      new Promise((resolve) => setTimeout(() => resolve(null), 8000))
+    ]);
+    if (result?.version?.length === 3) {
+      if (result.error) {
+        logger.warn({ error: result.error?.message || String(result.error) }, 'Gagal mengambil versi WhatsApp Web terbaru; memakai versi cadangan.');
+      }
+      return result.version;
+    }
+  } catch (error) {
+    logger.warn({ error: error.message }, 'Gagal mengambil versi WhatsApp Web terbaru; memakai versi cadangan.');
+  }
+  return undefined;
+}
+
 function normalizePairingPhone(value) {
   let digits = String(value || '').replace(/\D/g, '');
   if (digits.startsWith('0')) digits = `62${digits.slice(1)}`;
@@ -185,8 +206,12 @@ async function startBot() {
       }
     }
 
+    const waVersion = await resolveWaWebVersion();
+    logger.info({ version: waVersion?.join('.') || 'bawaan' }, 'Memakai versi WhatsApp Web.');
+
     const socket = makeWASocket({
       auth: state,
+      ...(waVersion ? { version: waVersion } : {}),
       logger,
       browser: ['Ubuntu', 'Chrome', '120.0.0'],
       markOnlineOnConnect: true,
