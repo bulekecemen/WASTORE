@@ -151,9 +151,9 @@ function stopOwnerLive(jid) {
   ownerLiveTimers.delete(jid);
 }
 
-function buildRichCard({ sock, session, tick = 0 }) {
+function ownerView(session, tick = 0) {
   const {
-    cleanNumber, rawOwnerName, botName, title, tag, note, ownerAvatar, media, featureCount, isGroup, botNumber, prefix
+    cleanNumber, rawOwnerName, botName, title, tag, note, featureCount, isGroup, botNumber, prefix
   } = session;
   const runtime = formatRuntimeShort(process.uptime());
   const runtimeLong = formatUptime(process.uptime());
@@ -164,7 +164,7 @@ function buildRichCard({ sock, session, tick = 0 }) {
     : `https://wa.me/${cleanNumber}`;
 
   const infoText =
-    `${pick([title])}\n` +
+    `${title}\n` +
     `👋 Halo, ${rawOwnerName}! Mau dibantu apa hari ini?\n\n` +
     `▸ Nama — *[${rawOwnerName}](https://wa.me/${cleanNumber})*\n` +
     `▸ Peran — *Lead Developer*\n` +
@@ -173,7 +173,36 @@ function buildRichCard({ sock, session, tick = 0 }) {
     `▸ Status — ${note}\n` +
     `▸ Runtime — ${runtimeLong}`;
 
-  const rich = new AIRich(sock)
+  const table = [
+    ['STATUS', 'MODE'],
+    [`👑 ${rawOwnerName}`, isGroup ? '👥 Grup' : '👤 Pribadi'],
+    ['TOTAL FITUR', 'RUNTIME'],
+    [`${featureCount} fitur`, runtime]
+  ];
+
+  return {
+    runtime,
+    infoText,
+    table,
+    clockText: `🕒 *${clock.time}*  •  ${clock.date}`,
+    tipText: `💡 ${tip}`,
+    footerText:
+      `Tap ☰ *BUKA MENU* di tombol bawah, atau ketik ${prefix}menu\n` +
+      `_${tag}_\n\n` +
+      `✦ By ${rawOwnerName} • ${botName}`,
+    menuUrl,
+    tip
+  };
+}
+
+// Satu builder dipakai ulang agar response_id tetap sama saat edit (live update).
+export function createOwnerRich(sock, session) {
+  const {
+    cleanNumber, rawOwnerName, botName, note, ownerAvatar, media
+  } = session;
+  const view = ownerView(session, 0);
+
+  const rich = new AIRich(sock, { dynamic: false })
     .setTitle('👑 OWNER INFORMATION')
     .setSubtitle(`@${cleanNumber}`)
     .setFooter(botName)
@@ -184,43 +213,44 @@ function buildRichCard({ sock, session, tick = 0 }) {
         file_length: media.size,
         duration: ANIMATION_DURATION
       },
-      { autoFill: false }
+      { autoFill: false, id: 'owner-video' }
     )
-    .addText(infoText)
-    .addTable([
-      ['STATUS', 'MODE'],
-      [`👑 ${rawOwnerName}`, isGroup ? '👥 Grup' : '👤 Pribadi'],
-      ['TOTAL FITUR', 'RUNTIME'],
-      [`${featureCount} fitur`, runtime]
-    ])
-    .addText(`🕒 *${clock.time}*  •  ${clock.date}`)
-    .addText(`💡 ${tip}`)
-    .addText(
-      `Tap ☰ *BUKA MENU* di tombol bawah, atau ketik ${prefix}menu\n` +
-      `_${tag}_\n\n` +
-      `✦ By ${rawOwnerName} • ${botName}`
-    )
-    .addFooterAction({ text: '☰ BUKA MENU', url: menuUrl });
+    .addText(view.infoText, { id: 'owner-info' })
+    .addTable(view.table, { id: 'owner-table' })
+    .addText(view.clockText, { id: 'owner-clock' })
+    .addText(view.tipText, { id: 'owner-tip' })
+    .addText(view.footerText, { id: 'owner-footer' })
+    .addFooterAction({ text: '☰ BUKA MENU', url: view.menuUrl }, { id: 'owner-action' });
 
   if (ownerAvatar) {
     rich.addCompact({
       title: rawOwnerName,
       subtitle: `Lead Developer • ${botName}`,
-      secondary_subtitle: `${note} • Runtime ${runtime}`,
+      secondary_subtitle: `${note} • Runtime ${view.runtime}`,
       entity_id: cleanNumber,
       entity_url: `https://wa.me/${cleanNumber}`,
       entity_type: 'PERSON',
       action_type: 'MESSAGE',
       is_verified: true,
       image: ownerAvatar
-    });
+    }, { id: 'owner-compact' });
   }
 
-  rich.addSuggest(['menu', 'ping', 'script', 'donasi']);
+  rich.addSuggest(['menu', 'ping', 'script', 'donasi'], { id: 'owner-suggest' });
   return rich;
 }
 
-function startOwnerLive(ctx, jid, messageId, session) {
+export function updateOwnerRich(rich, session, tick = 1) {
+  const view = ownerView(session, tick);
+  rich
+    .addText(view.infoText, { id: 'owner-info', replace: 'owner-info' })
+    .addTable(view.table, { id: 'owner-table', replace: 'owner-table' })
+    .addText(view.clockText, { id: 'owner-clock', replace: 'owner-clock' })
+    .addText(view.tipText, { id: 'owner-tip', replace: 'owner-tip' });
+  return view;
+}
+
+function startOwnerLive(ctx, jid, messageId, session, rich) {
   stopOwnerLive(jid);
   const refreshMs = Math.max(2000, config.owner?.card?.refreshMs || 4000);
   const liveMs = Math.max(refreshMs, config.owner?.card?.liveMs || 300000);
@@ -234,13 +264,13 @@ function startOwnerLive(ctx, jid, messageId, session) {
       return;
     }
     try {
-      const rich = buildRichCard({ sock: ctx.sock, session, tick: tick++ });
+      updateOwnerRich(rich, session, tick++);
       const fresh = await rich.build(jid);
       await rich.sendEdit(jid, messageId, { msg: fresh.message });
       failures = 0;
     } catch (error) {
       failures += 1;
-      ctx.logger?.warn?.({ error: error.message }, 'Update kartu owner gagal');
+      ctx.logger?.warn?.({ error: error.message, code: error.code }, 'Update kartu owner gagal');
       if (failures >= 3) stopOwnerLive(jid);
     }
   }, refreshMs);
@@ -278,9 +308,9 @@ async function sendRichOwner(ctx) {
     prefix
   };
 
-  const rich = buildRichCard({ sock: ctx.sock, session, tick: 0 });
+  const rich = createOwnerRich(ctx.sock, session);
   const msg = await rich.send(ctx.jid, { quoted: ctx.message, mentions: [ownerJid] });
-  if (msg?.key?.id) startOwnerLive(ctx, ctx.jid, msg.key.id, session);
+  if (msg?.key?.id) startOwnerLive(ctx, ctx.jid, msg.key.id, session, rich);
   return { cleanNumber, ownerJid, rawOwnerName, botName };
 }
 
