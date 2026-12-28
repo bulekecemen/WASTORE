@@ -59,6 +59,7 @@ let connected = false;
 let starting = false;
 let reconnectTimer = null;
 let reconnectAttempt = 0;
+const placeholderResendRequested = new Set();
 
 const notifier = createNotifier({
   api,
@@ -243,7 +244,26 @@ async function startBot() {
               { logger, reuploadRequest: socket.updateMediaMessage }
             )
         });
-        if (!remembered && /viewOnce/i.test(JSON.stringify(message.message || {}))) {
+        const contentEmpty = !message.message || Object.keys(message.message).length === 0;
+        if (!remembered && contentEmpty && message.key?.isViewOnce) {
+          // Pesan view once tiba tanpa isi (hanya penanda `unavailable type=view_once`).
+          // Minta HP utama mengirim ulang isinya lewat placeholder resend.
+          const resendId = message.key.id;
+          if (!placeholderResendRequested.has(resendId) && typeof socket.requestPlaceholderResend === 'function') {
+            placeholderResendRequested.add(resendId);
+            if (placeholderResendRequested.size > 200) {
+              placeholderResendRequested.delete(placeholderResendRequested.values().next().value);
+            }
+            Promise.resolve()
+              .then(() => socket.requestPlaceholderResend(message.key, message))
+              .then((requestId) =>
+                logger.info({ id: resendId, jid, requestId }, 'RVO: minta kirim ulang pesan view once')
+              )
+              .catch((error) =>
+                logger.warn({ error: error.message, id: resendId }, 'RVO: gagal minta kirim ulang pesan view once')
+              );
+          }
+        } else if (!remembered && /viewOnce/i.test(JSON.stringify(message.message || {}))) {
           logger.warn(
             {
               type,
