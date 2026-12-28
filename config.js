@@ -69,7 +69,7 @@ const config = {
 
   owner: {
     name: process.env.OWNER_NAME || 'Akszayn',
-    numbers: splitNumbers(process.env.OWNER_NUMBERS || '6281234567890')
+    numbers: splitNumbers(process.env.OWNER_NUMBERS || '')
   },
 
   // Flag fitur. Set false untuk menonaktifkan plugin tanpa menghapus file.

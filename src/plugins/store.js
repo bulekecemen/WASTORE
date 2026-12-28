@@ -127,7 +127,9 @@ export default {
         return false;
       }
 
-      if (trimmed.startsWith(prefix) || trimmed.startsWith('/')) return false;
+      if (/^[.*?!$#/][a-zA-Z][a-zA-Z0-9_-]*(?:\s|$)/.test(trimmed) || trimmed.startsWith(prefix) || trimmed.startsWith('/')) {
+        return false;
+      }
 
       await handleInput(ctx, order, trimmed);
       return true;

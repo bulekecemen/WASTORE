@@ -43,7 +43,7 @@ import { handleWebhook } from './services/paymentGateway.js';
 import http from 'node:http';
 import { SekaliPayClient } from './sekalipay.js';
 import { loadPlugins } from './pluginLoader.js';
-import { cleanupSessions } from './state.js';
+import { cleanupSessions, getSession } from './state.js';
 import db, { flushDatabase } from './db.js';
 import { createNotifier } from './notifier.js';
 import {
@@ -389,7 +389,10 @@ async function handleMessage(message, socket) {
     return;
   }
 
-  const text = normalizeCommandPrefix(getText(message));
+  // Saat user sedang mengisi data (ID, nominal, catatan), teks input dipakai apa adanya
+  // agar karakter awal seperti . * atau angka tidak berubah jadi perintah.
+  const rawText = getText(message);
+  const text = hasActiveInputSession(jid) ? rawText : normalizeCommandPrefix(rawText);
   const interaction = extractInteraction(message);
   const hasMedia = Boolean(message.message?.imageMessage || message.message?.documentMessage);
   if (!text && !interaction && !hasMedia && !isGroup) return;
@@ -410,7 +413,7 @@ async function handleMessage(message, socket) {
         .filter((id, index, list) => list.indexOf(id) === index);
 
   const groupMetadata = isGroup ? await getGroupMetadata(socket, jid) : null;
-  const ctx = createContext(jid, message, senderIds, { isGroup, groupMetadata });
+  const ctx = createContext(jid, message, senderIds, { isGroup, groupMetadata, socket });
   // Mode pribadi: hanya nomor owner yang dilayani.
   if (!ctx.isOwner && isSelfMode()) return;
   db.touchUser(jid);
@@ -475,7 +478,8 @@ async function routeInteraction(ctx, interaction) {
   return false;
 }
 
-function createContext(jid, message, senderIds, { isGroup = false, groupMetadata = null } = {}) {
+function createContext(jid, message, senderIds, { isGroup = false, groupMetadata = null, socket = sock } = {}) {
+  const activeSock = socket || sock;
   const pnId = senderIds.find((id) => isPnUser(id)) || (isGroup ? senderIds[0] : jid) || jid;
   const participants = groupMetadata?.participants || [];
   const rawSender = isGroup ? message.key.participant || message.key.participantAlt || jid : jid;
@@ -490,11 +494,11 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
     ? [...new Set([...senderIds, ...(senderMember?.candidates || []), rawSender].map(normalizeJid).filter(Boolean))]
     : senderIds;
   const owner = isOwner(allSenderIds);
-  const senderIsBot = isGroup && isBotIdentity(sock, allSenderIds);
+  const senderIsBot = isGroup && isBotIdentity(activeSock, allSenderIds);
   const senderAdmin = isGroup
     ? owner || Boolean(senderMember?.isAdmin) || senderIsBot
     : owner;
-  const botIds = collectBotIds(sock);
+  const botIds = collectBotIds(activeSock);
   const prefix = config.bot.prefix || '!';
   const trimmedText = String(textSafe(message) || '').trim();
   const isCommand = isGroup
@@ -506,7 +510,7 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
   const args = restText ? restText.split(/\s+/) : [];
 
   return {
-    sock,
+    sock: activeSock,
     jid,
     message,
     api,
@@ -535,27 +539,27 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
     restText,
 
     async sendText(text, options = {}) {
-      return sock.sendMessage(jid, { text }, { quoted: message, ...options });
+      return activeSock.sendMessage(jid, { text }, { quoted: message, ...options });
     },
 
     async reply(text, options = {}) {
-      return sock.sendMessage(jid, { text, ...options }, { quoted: message });
+      return activeSock.sendMessage(jid, { text, ...options }, { quoted: message });
     },
 
     async deleteMessage(target = message) {
-      return sock.sendMessage(jid, { delete: target.key || target });
+      return activeSock.sendMessage(jid, { delete: target.key || target });
     },
 
     async sendButtons(payload) {
-      return sendButtons(sock, jid, payload, message);
+      return sendButtons(activeSock, jid, payload, message);
     },
 
     async sendList(payload) {
-      return sendList(sock, jid, payload, message);
+      return sendList(activeSock, jid, payload, message);
     },
 
     async sendImage(image, caption = '') {
-      return sock.sendMessage(jid, { image, caption }, { quoted: message });
+      return activeSock.sendMessage(jid, { image, caption }, { quoted: message });
     },
 
     async sendMenu() {
@@ -570,12 +574,12 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
       });
       const image = loadMenuImage();
       const sections = buildMenuSections({ owner, isGroup });
-      const botNumber = String(sock?.user?.id || '').split(':')[0].split('@')[0].replace(/\D/g, '');
+      const botNumber = String(activeSock?.user?.id || '').split(':')[0].split('@')[0].replace(/\D/g, '');
 
       // Coba kartu AIRich dulu; kalau gagal, pakai list biasa.
       try {
         await sendRichMenu(
-          sock,
+          activeSock,
           jid,
           {
             owner,
@@ -594,7 +598,7 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
 
       // Menu utama memakai list/section dari config.menu.sections + card info.
       return sendList(
-        sock,
+        activeSock,
         jid,
         {
           image,
@@ -608,6 +612,20 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
       );
     }
   };
+}
+
+const INPUT_ORDER_STEPS = new Set(['target', 'zone', 'provider_qty', 'quantity', 'opt_smm', 'comment_smm']);
+
+// Cek apakah user sedang mengisi input yang teksnya tidak boleh diubah.
+function hasActiveInputSession(jid) {
+  const order = getSession(`order:${jid}`);
+  if (order) {
+    if (INPUT_ORDER_STEPS.has(order.step) || String(order.step || '').startsWith('field:')) return true;
+    if (order.step === 'manual_waiting_payment') return true;
+  }
+  if (getSession(`topup:${jid}`)?.step === 'amount') return true;
+  if (getSession(`validate:${jid}`)) return true;
+  return false;
 }
 
 // Semua perintah menerima prefix . * ? ! $ # dan /, termasuk di chat pribadi.
@@ -702,6 +720,9 @@ loadPlugins({ api, config, logger, getSock: () => (connected ? sock : null) })
 
     if (!config.sekalipay.apiKey) {
       logger.warn('SEKALIPAY_API_KEY belum diisi. Fitur SekaliPay tidak akan berfungsi.');
+    }
+    if (!config.owner.numbers.length) {
+      logger.warn('OWNER_NUMBERS belum diisi. Perintah owner tidak akan bisa dipakai siapa pun.');
     }
 
     const publicIp = await getPublicIp({ force: true });

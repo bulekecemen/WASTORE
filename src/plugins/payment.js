@@ -37,12 +37,13 @@ export default {
     const lowerText = trimmed.toLowerCase();
     const prefix = config.bot.prefix;
 
-    if (lowerText.startsWith(`${prefix}checkpayment `) || lowerText.startsWith('/checkpayment ')) {
+    const checkPaymentMatch = trimmed.match(/^(?:[.*?!$#/]?)checkpayment(?:\s+([\s\S]+))?$/i);
+    if (checkPaymentMatch) {
       if (!isOwner(ctx)) {
         await ctx.sendText('Perintah ini khusus owner/admin.');
         return true;
       }
-      const refId = trimmed.split(/\s+/).slice(1).join(' ').trim();
+      const refId = String(checkPaymentMatch[1] || '').trim();
       if (!refId) {
         await ctx.sendText(`Gunakan: ${prefix}checkpayment <ref_id>`);
         return true;
