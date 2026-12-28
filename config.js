@@ -84,7 +84,18 @@ const config = {
     admin: true,
     autoReply: true,
     rvo: true,
-    example: true
+    example: true,
+    groupAdmin: true,
+    groupGuard: true,
+    groupWelcome: true
+  },
+
+  // Fitur grup (akszyn). Semua fitur grup nonaktif per grup sampai diaktifkan admin.
+  group: {
+    maxWarn: toNumber(process.env.GROUP_MAX_WARN, 3),
+    slowmodeMinSec: 5,
+    slowmodeMaxSec: 600,
+    metadataCacheMs: toNumber(process.env.GROUP_METADATA_CACHE_MS, 30000)
   },
 
   balance: {

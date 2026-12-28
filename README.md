@@ -40,6 +40,17 @@ Bot toko digital WhatsApp berbasis **Baileys 7.x** dengan menu tombol/list nativ
   - Setelah update kode ini, restart bot. Bila login atau pesan gagal, hapus folder session lalu pair ulang.
   - Bila WhatsApp tetap menahan media (bot hanya menerima penanda kosong `key.isViewOnce`), `!rvo` akan memberi tahu bahwa media hanya ada di HP utama.
 
+### Fitur Grup (akszyn)
+
+Bot sekarang memproses pesan grup. Setelan disimpan per grup di `data/db.json` (bagian `groups`).
+Semua fitur penjaga dan welcome/goodbye nonaktif sampai admin grup mengaktifkannya.
+
+- **groupAdmin** (`features.groupAdmin`): `!kick`, `!add`, `!promote`, `!demote`, `!tagall`, `!hidetag`/`!ht`, `!linkgc`, `!resetlinkgc`, `!open`, `!close`, `!groupinfo`, `!listadmin`, `!setnamegc`, `!setdeskgc`, `!setppgc`, `!getppgc`, `!poll <tanya> | opsi1 | opsi2`.
+- **groupGuard** (`features.groupGuard`): `!antilink`, `!antitoxic`, `!antisticker`, `!antidocument`, `!antimedia` (on/off), `!addtoxic`, `!deltoxic`, `!listtoxic`, `!warn`, `!listwarn`, `!resetwarn`, `!setmaxwarn`, `!slowmode on 30|onlycommand 30|off`, `!afk <alasan>`. Pelanggaran dihapus, diberi warning, dan di-kick saat mencapai batas warning (bila bot admin).
+- **groupWelcome** (`features.groupWelcome`): `!welcome on|off|set <teks>|reset`, `!goodbye on|off|set <teks>|reset`, `!setrulesgrup`, `!rulesgrup`, `!resetrulesgrup`. Placeholder: `{name}`, `{group}`, `{desc}`.
+- Batas warning default `GROUP_MAX_WARN` (3). Slowmode 5-600 detik. Admin grup dan owner tidak terkena filter/slowmode.
+- Prefix perintah grup harus `!` (atau `/`). Bot harus admin grup untuk kick/add/promote/demote/link/ubah info grup.
+
 **Admin (owner)**
 - `!settings`, `!stats`, `!locks`, `!leaderboard`, dan `!saldo`.
 - `!broadcast confirm <pesan>`: kirim ke user yang tidak opt-out, dengan jeda antar pesan.

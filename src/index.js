@@ -19,6 +19,9 @@ import config from '../config.js';
 import {
   extractInteraction,
   footerText,
+  getContextInfo,
+  getMentionedJids,
+  getQuoted,
   getSenderNumber,
   getText,
   isOwner,
@@ -26,6 +29,7 @@ import {
   sendButtons,
   sendList
 } from './helpers.js';
+import { isBotGroupAdmin, isGroupAdmin } from './services/groupStore.js';
 import { buildMenuText, buildMenuSections } from './plugins/menu.js';
 import { handleWebhook } from './services/paymentGateway.js';
 import http from 'node:http';
@@ -64,6 +68,24 @@ let connected = false;
 let starting = false;
 let reconnectTimer = null;
 let reconnectAttempt = 0;
+const groupMetadataCache = new Map();
+
+async function getGroupMetadata(socket, jid, { force = false } = {}) {
+  const ttl = config.group?.metadataCacheMs ?? 30000;
+  const cached = groupMetadataCache.get(jid);
+  if (!force && cached && Date.now() - cached.at < ttl) return cached.meta;
+  try {
+    const meta = await socket.groupMetadata(jid);
+    groupMetadataCache.set(jid, { at: Date.now(), meta });
+    if (groupMetadataCache.size > 200) {
+      groupMetadataCache.delete(groupMetadataCache.keys().next().value);
+    }
+    return meta;
+  } catch (error) {
+    logger.warn({ jid, error: error.message }, 'Gagal ambil metadata grup (akszyn)');
+    return cached?.meta || null;
+  }
+}
 
 const notifier = createNotifier({
   api,
@@ -234,6 +256,37 @@ async function startBot() {
       }
     });
 
+    socket.ev.on('group-participants.update', async (event) => {
+      if (socket !== sock) return;
+      try {
+        groupMetadataCache.delete(event.id);
+        const metadata = await getGroupMetadata(socket, event.id, { force: true });
+        for (const plugin of plugins) {
+          if (typeof plugin.onGroupParticipants !== 'function') continue;
+          try {
+            await plugin.onGroupParticipants(
+              {
+                sock: socket,
+                logger,
+                config,
+                plugins: pluginMap,
+                groupJid: event.id,
+                author: event.author,
+                action: event.action,
+                participants: event.participants || [],
+                groupMetadata: metadata
+              },
+              event
+            );
+          } catch (error) {
+            logger.error({ plugin: plugin.name, error: error.message }, 'Plugin error (group-participants)');
+          }
+        }
+      } catch (error) {
+        logger.warn({ error: error.message, jid: event?.id }, 'Gagal memproses update peserta grup');
+      }
+    });
+
     socket.ev.on('messages.upsert', async ({ messages, type }) => {
       if (socket !== sock) return;
 
@@ -314,14 +367,18 @@ async function handleMessage(message, socket) {
 
   if (message.key.fromMe) return;
 
-  if (config.bot.onlyDirectChat && !(isPnUser(jid) || isLidUser(jid))) {
+  const isGroup = jid.endsWith('@g.us');
+  if (isGroup) {
+    const groupFeatures = config.features.groupAdmin || config.features.groupGuard || config.features.groupWelcome;
+    if (!groupFeatures) return;
+  } else if (config.bot.onlyDirectChat && !(isPnUser(jid) || isLidUser(jid))) {
     return;
   }
 
   const text = getText(message);
   const interaction = extractInteraction(message);
   const hasMedia = Boolean(message.message?.imageMessage || message.message?.documentMessage);
-  if (!text && !interaction && !hasMedia) return;
+  if (!text && !interaction && !hasMedia && !isGroup) return;
 
   if (!allowRate(jid)) {
     logger.debug({ jid }, 'Pesan diabaikan karena rate limit');
@@ -336,7 +393,8 @@ async function handleMessage(message, socket) {
     message.key.participantAlt
   ].filter(Boolean);
 
-  const ctx = createContext(jid, message, senderIds);
+  const groupMetadata = isGroup ? await getGroupMetadata(socket, jid) : null;
+  const ctx = createContext(jid, message, senderIds, { isGroup, groupMetadata });
   db.touchUser(jid);
 
   await socket.readMessages([message.key]).catch(() => {});
@@ -399,8 +457,22 @@ async function routeInteraction(ctx, interaction) {
   return false;
 }
 
-function createContext(jid, message, senderIds) {
+function createContext(jid, message, senderIds, { isGroup = false, groupMetadata = null } = {}) {
   const pnId = senderIds.find((id) => isPnUser(id)) || jid;
+  const sender = isGroup ? message.key.participant || message.key.participantAlt || jid : jid;
+  const participants = groupMetadata?.participants || [];
+  const owner = isOwner(senderIds);
+  const senderAdmin = isGroup && participants.length ? owner || isGroupAdmin(participants, senderIds) : owner;
+  const botIds = [sock?.user?.id, sock?.user?.lid].filter(Boolean);
+  const prefix = config.bot.prefix || '!';
+  const trimmedText = String(textSafe(message) || '').trim();
+  const isCommand = isGroup
+    ? trimmedText.startsWith(prefix) || trimmedText.startsWith('/')
+    : trimmedText.startsWith(prefix) || trimmedText.startsWith('/');
+  const firstToken = trimmedText.split(/\s+/)[0] || '';
+  const command = isCommand ? firstToken.replace(/^[/!.#]/, '').toLowerCase() : '';
+  const restText = isCommand ? trimmedText.slice(firstToken.length).trim() : trimmedText;
+  const args = restText ? restText.split(/\s+/) : [];
 
   return {
     sock,
@@ -412,10 +484,32 @@ function createContext(jid, message, senderIds) {
     plugins: pluginMap,
     senderIds,
     senderNumber: getSenderNumber(pnId),
-    isOwner: isOwner(senderIds),
+    isOwner: owner,
+    isGroup,
+    groupMetadata,
+    participants,
+    sender,
+    isAdmin: senderAdmin,
+    botIsAdmin: isGroup && participants.length ? isBotGroupAdmin(participants, botIds) : false,
+    mentionedJids: getMentionedJids(message),
+    quoted: getQuoted(message),
+    contextInfo: getContextInfo(message),
+    command,
+    isCommand,
+    args,
+    text: trimmedText,
+    restText,
 
     async sendText(text, options = {}) {
       return sock.sendMessage(jid, { text }, { quoted: message, ...options });
+    },
+
+    async reply(text, options = {}) {
+      return sock.sendMessage(jid, { text, ...options }, { quoted: message });
+    },
+
+    async deleteMessage(target = message) {
+      return sock.sendMessage(jid, { delete: target.key || target });
     },
 
     async sendButtons(payload) {
@@ -457,6 +551,18 @@ function createContext(jid, message, senderIds) {
       );
     }
   };
+}
+
+function textSafe(message) {
+  const content = message?.message;
+  if (!content) return '';
+  return (
+    content.conversation ||
+    content.extendedTextMessage?.text ||
+    content.imageMessage?.caption ||
+    content.videoMessage?.caption ||
+    ''
+  );
 }
 
 function isGreeting(text) {

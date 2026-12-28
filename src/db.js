@@ -7,7 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const filePath = path.resolve(ROOT, config.database.file);
 
-const emptyData = () => ({ users: {}, orders: {}, topups: {}, manualOrders: {}, pendingPurchases: {}, webhookEvents: {} });
+const emptyData = () => ({ users: {}, orders: {}, topups: {}, manualOrders: {}, pendingPurchases: {}, webhookEvents: {}, groups: {} });
 
 function load() {
   try {
@@ -21,7 +21,8 @@ function load() {
       pendingPurchases:
         parsed.pendingPurchases && typeof parsed.pendingPurchases === 'object' ? parsed.pendingPurchases : {},
       webhookEvents:
-        parsed.webhookEvents && typeof parsed.webhookEvents === 'object' ? parsed.webhookEvents : {}
+        parsed.webhookEvents && typeof parsed.webhookEvents === 'object' ? parsed.webhookEvents : {},
+      groups: parsed.groups && typeof parsed.groups === 'object' ? parsed.groups : {}
     };
   } catch (error) {
     console.error(`Gagal membaca database (${filePath}): ${error.message}. Mulai dengan data kosong.`);
@@ -313,6 +314,27 @@ const db = {
         .slice(0, keys.length - 1000)
         .forEach((key) => delete data.webhookEvents[key]);
     }
+    scheduleSave();
+    return true;
+  },
+
+  // ---------- Group settings (akszyn) ----------
+  getGroup(jid) {
+    return data.groups[jid] || null;
+  },
+
+  setGroup(jid, patch = {}) {
+    const id = String(jid);
+    const existing = data.groups[id] || { createdAt: Date.now() };
+    data.groups[id] = { ...existing, ...patch, updatedAt: Date.now() };
+    scheduleSave();
+    return data.groups[id];
+  },
+
+  deleteGroup(jid) {
+    const id = String(jid);
+    if (!data.groups[id]) return false;
+    delete data.groups[id];
     scheduleSave();
     return true;
   },

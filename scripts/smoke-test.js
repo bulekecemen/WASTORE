@@ -36,6 +36,7 @@ const { SekaliPayBalanceGateway, handleWebhook } = await import('../src/services
 const { buildMenuSections, maskOwnerNumber } = await import('../src/plugins/menu.js');
 const { getQuotedMedia } = await import('../src/plugins/rvo.js');
 const { rememberViewOnce, getViewOnce, findViewOnce, clearViewOnceCache } = await import('../src/services/viewOnceStore.js');
+const groupStore = await import('../src/services/groupStore.js');
 
 // ---------- Mock SekaliPay server ----------
 const mock = {
@@ -2191,6 +2192,202 @@ await test('rvo client payload patch forces android user agent and drops webInfo
   assert.equal(patchClientPayloadForViewOnce(fakeProto), true);
   assert.equal(patchClientPayloadForViewOnce(null), false);
   globalThis.__akszynRvoClientPatch = false;
+});
+
+// ---------- Fitur grup (akszyn) ----------
+const GROUP_JID = '1203630000001@g.us';
+const GROUP_ADMIN = '628900000001@s.whatsapp.net';
+const GROUP_MEMBER = '628900000002@s.whatsapp.net';
+const GROUP_BOT = '628900000003@s.whatsapp.net';
+const groupCalls = [];
+
+function makeGroupCtx({ sender = GROUP_MEMBER, admin = false, botAdmin = true, text = '' } = {}) {
+  const ctx = makeCtx(GROUP_JID, [sender]);
+  const participants = [
+    { id: GROUP_ADMIN, jid: GROUP_ADMIN, admin: 'admin' },
+    { id: GROUP_MEMBER, jid: GROUP_MEMBER, admin: admin && sender === GROUP_MEMBER ? 'admin' : null },
+    { id: GROUP_BOT, jid: GROUP_BOT, admin: botAdmin ? 'admin' : null }
+  ];
+  if (!participants.some((item) => item.id === sender)) {
+    participants.push({ id: sender, jid: sender, admin: admin ? 'admin' : null });
+  }
+  Object.assign(ctx, {
+    isGroup: true,
+    groupMetadata: {
+      id: GROUP_JID,
+      subject: 'Grup Tes',
+      desc: 'Deskripsi grup',
+      owner: GROUP_BOT,
+      creation: 1700000000,
+      participants
+    },
+    participants,
+    sender,
+    isAdmin: admin,
+    botIsAdmin: botAdmin,
+    mentionedJids: [],
+    quoted: null,
+    args: [],
+    command: '',
+    isCommand: true,
+    text,
+    restText: text,
+    reply: async (body, options = {}) => {
+      sent.push({ to: GROUP_JID, payload: { text: body, ...options } });
+    },
+    deleteMessage: async (target) => {
+      sent.push({ to: GROUP_JID, payload: { delete: target.key } });
+    }
+  });
+  return ctx;
+}
+
+await test('group store saves settings, warnings, toxic and link detection', async () => {
+  db.setGroup(GROUP_JID, {});
+  groupStore.clearGroupCache();
+  assert.equal(groupStore.containsLink('ayo join https://contoh.com'), true);
+  assert.equal(groupStore.containsLink('halo semua'), false);
+  assert.equal(groupStore.containsToxic('dasar goblok', ['goblok']), true);
+  assert.equal(groupStore.containsToxic('halo semua', ['goblok']), false);
+
+  const first = groupStore.addWarn(GROUP_JID, GROUP_MEMBER, 'link');
+  assert.equal(first.count, 1);
+  assert.equal(first.kick, false);
+  assert.equal(groupStore.warnCount(GROUP_JID, GROUP_MEMBER), 1);
+  groupStore.addWarn(GROUP_JID, GROUP_MEMBER, 'toxic');
+  const third = groupStore.addWarn(GROUP_JID, GROUP_MEMBER, 'media');
+  assert.equal(third.count, 3);
+  assert.equal(third.kick, true);
+  assert.equal(groupStore.listWarns(GROUP_JID).length, 1);
+  assert.equal(groupStore.resetWarn(GROUP_JID, GROUP_MEMBER), true);
+  assert.equal(groupStore.listWarns(GROUP_JID).length, 0);
+
+  groupStore.updateGroupSettings(GROUP_JID, { antilink: true, slowmode: { enabled: true, delay: 60, mode: 'all' } });
+  const settings = groupStore.getGroupSettings(GROUP_JID);
+  assert.equal(settings.antilink, true);
+  assert.equal(settings.slowmode.delay, 60);
+  db.deleteGroup(GROUP_JID);
+  groupStore.clearGroupCache();
+});
+
+await test('groupGuard antilink deletes link, warns member, and admin can toggle it', async () => {
+  db.setGroup(GROUP_JID, {});
+  groupStore.clearGroupCache();
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  assert.equal(await plugins.groupGuard.onMessage(adminCtx, { text: '!antilink on', message: adminCtx.message }), true);
+  assert.match(lastBody(), /antilink.*diaktifkan/i);
+  assert.equal(groupStore.getGroupSettings(GROUP_JID).antilink, true);
+
+  sent.length = 0;
+  const memberCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+  memberCtx.message = {
+    key: { remoteJid: GROUP_JID, id: 'GRP-1', participant: GROUP_MEMBER },
+    message: { extendedTextMessage: { text: 'join https://contoh.com' } }
+  };
+  const handled = await plugins.groupGuard.onMessage(memberCtx, { text: 'join https://contoh.com', message: memberCtx.message });
+  assert.equal(handled, true);
+  assert.ok(sent.some((entry) => entry.payload?.delete?.id === 'GRP-1'));
+  assert.equal(groupStore.warnCount(GROUP_JID, GROUP_MEMBER), 1);
+  assert.match(textsSince(0), /warning/i);
+
+  // Admin tidak terkena filter.
+  const adminMsgCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  adminMsgCtx.message = {
+    key: { remoteJid: GROUP_JID, id: 'GRP-2', participant: GROUP_ADMIN },
+    message: { extendedTextMessage: { text: 'https://contoh.com' } }
+  };
+  assert.equal(await plugins.groupGuard.onMessage(adminMsgCtx, { text: 'https://contoh.com', message: adminMsgCtx.message }), false);
+  db.deleteGroup(GROUP_JID);
+});
+
+await test('groupGuard slowmode removes repeated messages from non-admin', async () => {
+  db.setGroup(GROUP_JID, {});
+  groupStore.clearGroupCache();
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  await plugins.groupGuard.onMessage(adminCtx, { text: '!slowmode on 60', message: adminCtx.message });
+  assert.equal(groupStore.getGroupSettings(GROUP_JID).slowmode.enabled, true);
+
+  const firstCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+  firstCtx.message = {
+    key: { remoteJid: GROUP_JID, id: 'SLOW-1', participant: GROUP_MEMBER },
+    message: { extendedTextMessage: { text: 'halo pertama' } }
+  };
+  assert.equal(await plugins.groupGuard.onMessage(firstCtx, { text: 'halo pertama', message: firstCtx.message }), false);
+
+  sent.length = 0;
+  const secondCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+  secondCtx.message = {
+    key: { remoteJid: GROUP_JID, id: 'SLOW-2', participant: GROUP_MEMBER },
+    message: { extendedTextMessage: { text: 'halo kedua' } }
+  };
+  assert.equal(await plugins.groupGuard.onMessage(secondCtx, { text: 'halo kedua', message: secondCtx.message }), true);
+  assert.ok(sent.some((entry) => entry.payload?.delete?.id === 'SLOW-2'));
+  db.deleteGroup(GROUP_JID);
+  groupStore.clearGroupCache();
+});
+
+await test('groupAdmin tagall mentions members and kick calls groupParticipantsUpdate', async () => {
+  db.setGroup(GROUP_JID, {});
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  sent.length = 0;
+  assert.equal(await plugins.groupAdmin.onMessage(adminCtx, { text: '!tagall Halo semua', message: adminCtx.message }), true);
+  assert.match(lastBody(), /Halo semua/);
+  assert.ok(Array.isArray(last().payload.mentions) && last().payload.mentions.length === 3);
+
+  // Non-admin ditolak.
+  sent.length = 0;
+  const memberCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+  assert.equal(await plugins.groupAdmin.onMessage(memberCtx, { text: '!tagall Halo', message: memberCtx.message }), true);
+  assert.match(lastBody(), /khusus admin grup/i);
+
+  // Kick member oleh admin.
+  const calls = [];
+  const originalUpdate = sock.groupParticipantsUpdate;
+  sock.groupParticipantsUpdate = async (jid, targets, action) => {
+    calls.push({ jid, targets, action });
+    return targets.map(() => ({ status: '200' }));
+  };
+  try {
+    const kickCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+    kickCtx.mentionedJids = [GROUP_MEMBER];
+    sent.length = 0;
+    assert.equal(await plugins.groupAdmin.onMessage(kickCtx, { text: '!kick @628900000002', message: kickCtx.message }), true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].action, 'remove');
+    assert.deepEqual(calls[0].targets, [GROUP_MEMBER]);
+    assert.match(lastBody(), /dikeluarkan dari grup/i);
+  } finally {
+    sock.groupParticipantsUpdate = originalUpdate;
+  }
+  db.deleteGroup(GROUP_JID);
+});
+
+await test('groupWelcome saves template and greets new member on group-participants update', async () => {
+  db.setGroup(GROUP_JID, {});
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  await plugins.groupWelcome.onMessage(adminCtx, { text: '!welcome set Halo {name}, selamat datang di {group}', message: adminCtx.message });
+  await plugins.groupWelcome.onMessage(adminCtx, { text: '!welcome on', message: adminCtx.message });
+  assert.equal(groupStore.getGroupSettings(GROUP_JID).welcome.enabled, true);
+
+  const newMember = '628900000009@s.whatsapp.net';
+  sent.length = 0;
+  await plugins.groupWelcome.onGroupParticipants({
+    sock,
+    logger,
+    groupJid: GROUP_JID,
+    action: 'add',
+    participants: [{ id: newMember, jid: newMember }],
+    groupMetadata: { subject: 'Grup Tes', desc: 'Deskripsi' }
+  });
+  assert.match(lastBody(), /Halo @628900000009, selamat datang di Grup Tes/);
+  assert.deepEqual(last().payload.mentions, [newMember]);
+
+  await plugins.groupWelcome.onMessage(adminCtx, { text: '!rulesgrup', message: adminCtx.message });
+  await plugins.groupWelcome.onMessage(adminCtx, { text: '!setrulesgrup Dilarang spam', message: adminCtx.message });
+  sent.length = 0;
+  await plugins.groupWelcome.onMessage(adminCtx, { text: '!rulesgrup', message: adminCtx.message });
+  assert.match(lastBody(), /Dilarang spam/);
+  db.deleteGroup(GROUP_JID);
 });
 
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);

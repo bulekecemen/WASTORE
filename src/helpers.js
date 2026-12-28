@@ -315,6 +315,55 @@ export async function sendLongText(ctx, text) {
   }
 }
 
+// ---------- Grup (akszyn) ----------
+const CONTEXT_CONTENT_KEYS = [
+  'extendedTextMessage',
+  'imageMessage',
+  'videoMessage',
+  'documentMessage',
+  'audioMessage',
+  'stickerMessage'
+];
+
+export function getContextInfo(message) {
+  const content = message?.message || {};
+  for (const key of CONTEXT_CONTENT_KEYS) {
+    const info = content[key]?.contextInfo;
+    if (info && typeof info === 'object') return info;
+  }
+  return null;
+}
+
+export function getMentionedJids(message) {
+  const info = getContextInfo(message);
+  const list = info?.mentionedJid;
+  return Array.isArray(list) ? list.filter(Boolean) : [];
+}
+
+export function getQuoted(message) {
+  const info = getContextInfo(message);
+  if (!info?.quotedMessage) return null;
+  const text =
+    info.quotedMessage.conversation ||
+    info.quotedMessage.extendedTextMessage?.text ||
+    info.quotedMessage.imageMessage?.caption ||
+    info.quotedMessage.videoMessage?.caption ||
+    '';
+  return {
+    info,
+    message: info.quotedMessage,
+    key: {
+      remoteJid: message?.key?.remoteJid,
+      id: info.stanzaId,
+      participant: info.participant,
+      fromMe: false
+    },
+    sender: info.participant || null,
+    text: String(text || ''),
+    type: Object.keys(info.quotedMessage).find((key) => key !== 'messageContextInfo') || null
+  };
+}
+
 export function footerText() {
   return fillTemplate(config.bot.footer, { name: config.bot.name });
 }
