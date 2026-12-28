@@ -34,6 +34,7 @@ const {
 } = await import('../src/services/catalogGroups.js');
 const { SekaliPayBalanceGateway, handleWebhook } = await import('../src/services/paymentGateway.js');
 const { buildMenuSections, buildMenuText, groupMenuText, maskOwnerNumber } = await import('../src/plugins/menu.js');
+const { buildOwnerCard } = await import('../src/plugins/owner.js');
 const { getQuotedMedia } = await import('../src/plugins/rvo.js');
 const { rememberViewOnce, getViewOnce, findViewOnce, clearViewOnceCache, isViewOnceContent } = await import('../src/services/viewOnceStore.js');
 const groupStore = await import('../src/services/groupStore.js');
@@ -2693,6 +2694,23 @@ await test('group commands follow configured bot prefix and reply when group met
     config.bot.prefix = originalPrefix;
   }
   db.deleteGroup(GROUP_JID);
+});
+
+await test('owner command works with prefix . * ? ! $ # and shows random owner', async () => {
+  const ctx = makeCtx('628900000009@s.whatsapp.net');
+  for (const p of ['.', '*', '?', '!', '$', '#']) {
+    sent.length = 0;
+    assert.equal(await plugins.owner.onMessage(ctx, { text: `${p}owner`, message: ctx.message }), true);
+    assert.match(payloadText(sent[sent.length - 1]) || '', /INFORMASI OWNER|KONTAK OWNER|OWNER BOT/);
+  }
+  // Nama "ichigo" tidak dipakai lagi.
+  for (const p of ['', '!']) {
+    const card = buildOwnerCard({ numbers: ['628111111111', '628222222222'], name: 'Akszayn', botName: 'AKSZYN STORE' });
+    assert.ok(['628111111111', '628222222222'].includes(card.cleanNumber));
+    assert.doesNotMatch(card.body, /ichigo/i);
+    assert.match(card.body, /Akszayn/);
+  }
+  assert.equal(await plugins.owner.onMessage(ctx, { text: 'halo owner', message: ctx.message }), false);
 });
 
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);

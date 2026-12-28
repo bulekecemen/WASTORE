@@ -68,12 +68,14 @@ const config = {
   },
 
   owner: {
+    name: process.env.OWNER_NAME || 'Akszayn',
     numbers: splitNumbers(process.env.OWNER_NUMBERS || '6281234567890')
   },
 
   // Flag fitur. Set false untuk menonaktifkan plugin tanpa menghapus file.
   features: {
     menu: true,
+    owner: true,
     store: true,
     validation: true,
     topup: true,
