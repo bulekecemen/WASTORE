@@ -1,7 +1,7 @@
 # Log Uji Jadibot
 
 Uji otomatis lewat `npm run smoke` (socket WhatsApp tiruan, gateway tiruan, tanpa jaringan).
-Hasil akhir: 139 test lulus, 0 gagal.
+Hasil akhir: 145 test lulus, 0 gagal.
 
 | # | Skenario | Hasil | Catatan / perbaikan |
 |---|----------|-------|---------------------|
@@ -24,5 +24,12 @@ Hasil akhir: 139 test lulus, 0 gagal.
 | 16 | F10: `stopjadibotall` menghitung target dari manager (termasuk socket dengan status DB belum final), hanya socket target ditutup, `stoppedAt`/`stoppedBy`/`stopReason` tersimpan | Lulus | Perbaikan: `listStopTargets`, hasil `total/stopped/failed/numbers`. |
 | 17 | F5/F9: alur QR lewat plugin meminta nomor target, folder sesi & caption QR memakai nomor target; scope trial `owner` vs `number` | Lulus | Perbaikan: `JADIBOT_TRIAL_SCOPE`, daftar `jbTrials`. |
 | 18 | F6: panel admin menolak token di query string, login form + cookie HttpOnly, header `x-admin-token` untuk API, CSRF pada aksi, rate limit login gagal, bukti hanya untuk pemegang token, stop semua redirect dengan pesan hasil + `stopReason` | Lulus | Perbaikan: sesi panel, CSRF, rate limit, bind `127.0.0.1`. |
+
+| 19 | F17: `!jadibotkey` panduan menyebut API key wajib; status sebelum key menampilkan "Anda belum mengatur API key"; `!jadibotkey set` key valid diuji ke gateway lalu disimpan terenkripsi + masked; key invalid ditolak tanpa mengubah DB; format salah ditolak; rate limit 5/10 menit; owner `on/off/reset`; `!listjadibot` menampilkan gateway sendiri | Lulus | Perbaikan: modul `gatewayVault.js` (AES-256-GCM), validasi & uji koneksi aman. |
+| 20 | F17: invoice otomatis memakai client instance saat key aktif; tanpa API key, `off`, `reset`, atau key rusak order otomatis ditolak dengan pesan "Anda belum mengatur API key" tanpa tagihan ke gateway bot utama; `paidVia` dan komisi tercatat | Lulus | Perbaikan: `resolveGatewayForRecord` hanya memakai gateway instance (tanpa fallback owner), validasi key sebelum order dibuat, metadata `instance_number`, `gatewayVia`. |
+| 21 | F17: webhook order gateway instance diverifikasi secret instance; signature salah ditolak tanpa mengunci event; retry benar diproses; instance tanpa webhook secret memakai secret global | Lulus | Perbaikan: pemilihan secret di `paymentGateway.js` dan `handleJadibotWebhook`. |
+| 22 | F17: panel admin menampilkan key masked (tanpa key penuh/ciphertext/secret), reset, set manual, on/off, tolak key invalid; `stopInstance` dengan hapus sesi menghapus key dan order otomatis berikutnya ditolak dengan pesan "Anda belum mengatur API key" | Lulus | Perbaikan: form/aksi `/gateway` di panel admin, validasi key sebelum order. |
+| 23 | F17: perintah `!jadibotkey` di chat bot instance (`set`, `status`, `on`, `off`, `reset`) memakai validasi & penyimpanan terenkripsi yang sama; non-pemilik ditolak; `fromMe` akun bot dianggap pemilik; key invalid/format salah ditolak tanpa mengubah DB; key tidak di-echo; rate limit 5/10 menit; tetap jalan saat add-on Store nonaktif | Lulus | Perbaikan: handler gateway di `instanceHandler.js` (`GATEWAY_COMMANDS`), tidak bergantung add-on Store. |
+| 24 | F17: polling order otomatis gateway instance tetap jalan saat `api` owner null; mask key pendek hanya menampilkan 4 karakter terakhir; key panjang tetap mempertahankan prefix | Lulus | Perbaikan: guard `api` owner dihapus dari polling, prefix mask dibatasi untuk key pendek. |
 
 Belum diuji: perilaku nyata di Termux dan WhatsApp asli (pairing/QR ke server WhatsApp, webhook gateway asli, panel admin di browser). Sandbox tidak punya `PAYMENT_API_KEY`/`PAYMENT_WEBHOOK_SECRET`, jadi kontrak gateway diuji dengan server SekaliPay tiruan yang mengikuti format yang sama dengan bot utama.

@@ -444,8 +444,12 @@ const config = {
     // Folder bukti pembayaran manual dan gambar produk instance.
     proofDir: process.env.JADIBOT_PROOF_DIR || 'data/jadibot-proof',
     mediaDir: process.env.JADIBOT_MEDIA_DIR || 'data/jadibot-media',
-    // Pembayaran otomatis memakai gateway yang sama dengan bot utama (SekaliPay).
+    // Kanal pembayaran otomatis gateway milik instance jadibot (SekaliPay). API key
+    // wajib diatur pemilik jadibot; tidak ada fallback ke gateway bot utama.
     autoChannel: process.env.JADIBOT_PAYMENT_CHANNEL || process.env.DEFAULT_PAYMENT_CHANNEL || 'QRIS_CUSTOM',
+    // F17: komisi owner (persen) dicatat pada order yang dibayar lewat gateway milik instance.
+    // Tidak memotong saldo otomatis; hanya catatan laporan. 0 = nonaktif.
+    commissionPercent: Math.min(100, Math.max(0, toNumber(process.env.JADIBOT_COMMISSION_PERCENT, 0))),
     // Teks pembayaran manual.
     manualInstructions:
       process.env.JADIBOT_MANUAL_INSTRUCTIONS ||

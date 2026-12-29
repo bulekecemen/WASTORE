@@ -16,6 +16,7 @@ import { createSessionStore } from './sessionStore.js';
 import { handleInstanceCommand } from './instanceHandler.js';
 import { normalizeJbNumber, isValidJbNumber } from './payment.js';
 import { createBaileysSocket } from './baileysFactory.js';
+import { emptyGateway } from './gatewayVault.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../../..');
@@ -555,7 +556,9 @@ export function createJadibotManager({
       status: 'STOPPED_OWNER',
       stoppedAt: at,
       stoppedBy: byOwner ? 'owner' : 'system',
-      stopReason: reason || ''
+      stopReason: reason || '',
+      // Hapus key/secret gateway saat sesi dihapus permanen (F17).
+      ...(removeSession ? { gateway: emptyGateway() } : {})
     });
     flushDatabase();
     writeLog(

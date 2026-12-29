@@ -18,10 +18,16 @@ import {
   jbStoreAddon,
   pollPendingJbOrders,
   rejectManualOrder,
-  normalizeJbNumber
+  normalizeJbNumber,
+  testAndSaveInstanceGateway,
+  setInstanceGatewayEnabled,
+  resetInstanceGateway,
+  instanceGatewayStatus,
+  gatewayInfo
 } from '../services/jadibot/payment.js';
 import { getJadibotRuntime, setJadibotRuntime } from '../services/jadibot/runtime.js';
 import { startJadibotAdminServer } from '../services/jadibot/adminPanel.js';
+import { createKeyAttemptLimiter, gatewayStatusDetail, keyGuideText } from '../services/jadibot/gatewayCommands.js';
 
 /**
  * Jadibot: bot kedua per nomor dengan sesi, socket, listener, dan antrean terpisah.
@@ -52,6 +58,21 @@ let expiryInterval = null;
 let pollInterval = null;
 let pollingJb = false;
 let adminServer = null;
+// Rate limit percobaan set key gateway: 5 kali / 10 menit per nomor pemilik.
+const keySetAllowed = createKeyAttemptLimiter();
+
+function pickOwnerInstance(ownerJid, requestedNumber = '') {
+  const key = keyFromJid(ownerJid);
+  const owned = recordsOfOwner(ownerJid);
+  if (requestedNumber) {
+    const target = normalizeJbNumber(requestedNumber);
+    return owned.find((record) => record.key === target || record.number === target) || null;
+  }
+  const active = owned
+    .filter((record) => ['ACTIVE', 'TRIAL'].includes(record.status) && Number(record.expiresAt || 0) > Date.now())
+    .sort((a, b) => Number(b.expiresAt || 0) - Number(a.expiresAt || 0));
+  return active[0] || owned[0] || (key ? db.getJbInstance(key) : null) || null;
+}
 
 function runtimeManager() {
   return getJadibotRuntime()?.manager || null;
@@ -136,8 +157,11 @@ function helpText() {
     '*Perintah di nomor bot jadibot:*',
     `!menu, !store, !checkout <id> [jumlah], !stok, !daftarproduk, !tambahproduk nama | harga | stok | kategori | gambar, !editproduk <id>, !hapusproduk <id>, !setkategori <id> <kategori>, !setgambar <id>, !orderlist, !orderdone <id>, !orderbatal <id>`,
     '',
+    '*Gateway sendiri (wajib untuk order otomatis):*',
+    `${p}jadibotkey — panduan; ${p}jadibotkey set <provider> <baseUrl> <apiKey>; ${p}jadibotkey status; ${p}jadibotkey off|reset. Tanpa API key, order otomatis ditolak; pembayaran manual tetap bisa.`,
+    '',
     '*Perintah owner:*',
-    `${p}listjadibot, ${p}stopjadibotuser <nomor>, ${p}stopjadibotall [hapus], ${p}startjadibotuser <nomor>, ${p}jadibotconfirm <id>, ${p}jadibotreject <id>`
+    `${p}listjadibot, ${p}stopjadibotuser <nomor>, ${p}stopjadibotall [hapus], ${p}startjadibotuser <nomor>, ${p}jadibotconfirm <id>, ${p}jadibotreject <id>, ${p}jadibotkey <nomor> on|off|reset`
   ].join('\n');
 }
 
@@ -423,7 +447,8 @@ async function handleOwnerCommand(ctx, cmd, rest, prefix) {
   }
   const manager = runtimeManager();
   if (cmd === 'listjadibot') {
-    const list = db.listJbInstances();
+    // Terbaru di atas agar instance yang baru diubah mudah terlihat (maks 30 baris).
+    const list = db.listJbInstances().sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
     if (!list.length) {
       await ctx.sendText('📋 Belum ada instance jadibot.');
       return true;
@@ -431,7 +456,9 @@ async function handleOwnerCommand(ctx, cmd, rest, prefix) {
     const now = Date.now();
     const lines = list.slice(0, 30).map((record, index) => {
       const left = Math.max(0, Number(record.expiresAt || 0) - now);
-      return `${index + 1}. *${record.number || record.key}* — ${record.status} • sisa ${Math.ceil(left / 86_400_000)} hari • store ${record.storeActive && Number(record.storeExpiresAt || 0) > now ? 'aktif' : 'nonaktif'}`;
+      const gw = gatewayInfo(record);
+      const gwLabel = gw.configured ? `sendiri (${gw.enabled ? 'aktif' : 'nonaktif'}, ${gw.masked})` : 'belum diatur';
+      return `${index + 1}. *${record.number || record.key}* — ${record.status} • sisa ${Math.ceil(left / 86_400_000)} hari • store ${record.storeActive && Number(record.storeExpiresAt || 0) > now ? 'aktif' : 'nonaktif'} • gateway: ${gwLabel}`;
     });
     await ctx.sendText(`📋 *Daftar Jadibot (${list.length})*\n\n${lines.join('\n')}`);
     return true;
@@ -562,6 +589,131 @@ async function handleConfirmReply(ctx, session, text) {
   }
 }
 
+async function handleUserKeyCommand(ctx, rest, prefix) {
+  const tokens = String(rest || '').trim().split(/\s+/).filter(Boolean);
+  const sub = (tokens[0] || '').toLowerCase();
+  if (!sub) {
+    await ctx.sendText(keyGuideText(prefix, { withNumber: true }));
+    return true;
+  }
+  const owned = recordsOfOwner(ctx.jid);
+  if (!owned.length) {
+    await ctx.sendText('ℹ️ Kamu belum punya bot jadibot. Buka *!jadibot* untuk memulai.');
+    return true;
+  }
+
+  if (sub === 'status') {
+    const lines = [];
+    for (const record of owned.slice(0, 5)) {
+      const status = await instanceGatewayStatus(record);
+      const number = record.number || record.key;
+      if (!status.configured) {
+        lines.push(`• *${number}*: Anda belum mengatur API key.`);
+        continue;
+      }
+      lines.push(`• *${number}*: ${gatewayStatusDetail(status)}`);
+    }
+    await ctx.sendText(`🔐 *Status Gateway Sendiri*\n\n${lines.join('\n')}`);
+    return true;
+  }
+
+  if (sub === 'off' || sub === 'reset') {
+    const requested = tokens[1] && isValidJbNumber(tokens[1]) ? tokens[1] : '';
+    const targets = requested
+      ? [pickOwnerInstance(ctx.jid, requested)].filter(Boolean)
+      : owned.filter((record) => gatewayInfo(record).configured);
+    if (!targets.length) {
+      await ctx.sendText(requested ? '❌ Nomor bot tidak ditemukan di akunmu.' : 'ℹ️ Belum ada key gateway tersimpan.');
+      return true;
+    }
+    const numbers = [];
+    for (const record of targets) {
+      const number = record.number || record.key;
+      if (sub === 'off') setInstanceGatewayEnabled(number, false);
+      else resetInstanceGateway(number);
+      numbers.push(number);
+    }
+    await ctx.sendText(
+      sub === 'off'
+        ? `✅ Gateway sendiri dinonaktifkan untuk *${numbers.join(', ')}*. Order otomatis ditolak sampai API key diaktifkan lagi; pembayaran manual tetap bisa.`
+        : `✅ Key gateway dihapus untuk *${numbers.join(', ')}*. Anda belum mengatur API key; order otomatis ditolak sampai key diatur lagi. Pembayaran manual tetap bisa.`
+    );
+    return true;
+  }
+
+  if (sub === 'set') {
+    // Rate limit percobaan set key per nomor pemilik.
+    const ownerNumber = keyFromJid(ctx.jid);
+    if (!keySetAllowed(ownerNumber)) {
+      await ctx.sendText('⛔ Terlalu banyak percobaan set key. Coba lagi dalam 10 menit.');
+      return true;
+    }
+    let idx = 1;
+    let requested = '';
+    if (tokens[idx] && isValidJbNumber(tokens[idx])) {
+      requested = tokens[idx];
+      idx += 1;
+    }
+    const restTokens = tokens.slice(idx);
+    if (restTokens.length !== 3) {
+      await ctx.sendText(`Gunakan: *${prefix}jadibotkey set <provider> <baseUrl> <apiKey>*\nAtau: *${prefix}jadibotkey set <nomor> <provider> <baseUrl> <apiKey>*`);
+      return true;
+    }
+    const [provider, baseUrl, apiKey] = restTokens;
+    const record = pickOwnerInstance(ctx.jid, requested);
+    if (!record) {
+      await ctx.sendText('❌ Instance tidak ditemukan. Pastikan nomor bot milikmu.');
+      return true;
+    }
+    const result = await testAndSaveInstanceGateway({ number: record.number || record.key, provider, baseUrl, apiKey });
+    if (!result.ok) {
+      // Pesan error aman: tidak pernah memuat key atau body error gateway.
+      await ctx.sendText(`❌ ${result.error}`);
+      return true;
+    }
+    await ctx.sendText(
+      `✅ Key gateway tersimpan untuk bot *${result.number}*.\nProvider: ${result.provider}\nKey: *${result.masked}*` +
+        (result.balance !== null && result.balance !== undefined ? `\nSaldo: *${formatRupiah(result.balance)}*` : '') +
+        '\n\nOrder otomatis berikutnya memakai gateway ini. Hapus pesan berisi key dari chat.'
+    );
+    return true;
+  }
+
+  await ctx.sendText(`❌ Subperintah tidak dikenal.\n\n${keyGuideText(prefix, { withNumber: true })}`);
+  return true;
+}
+
+async function handleOwnerKeyCommand(ctx, rawNumber, action) {
+  const target = normalizeJbNumber(rawNumber);
+  const record = db.getJbInstance(target) || db.findJbInstanceByNumber(target);
+  if (!record) {
+    await ctx.sendText('❌ Instance tidak ditemukan.');
+    return true;
+  }
+  const number = record.number || record.key;
+  if (action === 'on') {
+    const result = setInstanceGatewayEnabled(target, true);
+    await ctx.sendText(
+      result.ok
+        ? `✅ Gateway sendiri untuk *${number}* diaktifkan (${result.masked}).`
+        : `❌ ${result.error}`
+    );
+    return true;
+  }
+  if (action === 'off') {
+    setInstanceGatewayEnabled(target, false);
+    await ctx.sendText(`✅ Gateway sendiri untuk *${number}* dinonaktifkan. Order otomatis ditolak sampai API key diaktifkan lagi.`);
+    return true;
+  }
+  if (action === 'reset') {
+    resetInstanceGateway(target);
+    await ctx.sendText(`✅ Key gateway untuk *${number}* dihapus. Anda belum mengatur API key; order otomatis ditolak sampai key diatur lagi.`);
+    return true;
+  }
+  await ctx.sendText('Gunakan: *!jadibotkey <nomor> on|off|reset*');
+  return true;
+}
+
 async function handleInteraction(ctx, id) {
   if (!id || !id.startsWith('jb:')) return false;
   const manager = runtimeManager();
@@ -648,7 +800,8 @@ export default {
       pollInterval = setInterval(() => {
         if (pollingJb) return;
         const runtime = getJadibotRuntime();
-        if (!runtime?.manager || !runtime.api) return;
+        // Polling tetap jalan walau gateway bot utama tidak diatur; order instance memakai key instance.
+        if (!runtime?.manager) return;
         pollingJb = true;
         void pollPendingJbOrders({ api: runtime.api, manager: runtime.manager, logger: runtime.logger })
           .catch(() => {})
@@ -748,6 +901,20 @@ export default {
 
     const parsed = parseCommand(raw, prefix);
     if (!parsed) return false;
+
+    // F17: kelola API key payment gateway milik instance.
+    if (parsed.cmd === 'jadibotkey') {
+      const ownerMatch = parsed.rest.match(/^(\+?\d[\d\s-]{6,})\s+(on|off|reset)$/i);
+      if (ownerMatch) {
+        if (!ctx.isOwner) {
+          await ctx.sendText('❌ Perintah ini khusus owner bot.');
+          return true;
+        }
+        await handleOwnerKeyCommand(ctx, ownerMatch[1].replace(/\D/g, ''), ownerMatch[2].toLowerCase());
+        return true;
+      }
+      return handleUserKeyCommand(ctx, parsed.rest, prefix);
+    }
 
     if (USER_COMMANDS.has(parsed.cmd)) {
       const parts = parsed.rest.split(/\s+/);

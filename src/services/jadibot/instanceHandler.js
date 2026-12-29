@@ -10,6 +10,13 @@ import db from '../../db.js';
 import { formatRupiah, getText, truncate } from '../../helpers.js';
 import * as store from './store.js';
 import { getJadibotRuntime } from './runtime.js';
+import {
+  testAndSaveInstanceGateway,
+  setInstanceGatewayEnabled,
+  resetInstanceGateway,
+  instanceGatewayStatus
+} from './payment.js';
+import { createKeyAttemptLimiter, gatewayStatusDetail, keyGuideText } from './gatewayCommands.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../../..');
@@ -29,7 +36,12 @@ const OWNER_COMMANDS = new Set([
   'setgambar'
 ]);
 const STORE_COMMANDS = new Set([...PUBLIC_COMMANDS, ...OWNER_COMMANDS]);
+// Perintah pemilik untuk API key gateway: tidak bergantung pada add-on Store.
+const GATEWAY_COMMANDS = new Set(['jadibotkey']);
+const KNOWN_COMMANDS = new Set([...STORE_COMMANDS, ...GATEWAY_COMMANDS]);
 const MENU_COMMANDS = new Set(['menu', 'start', 'help', 'bantuan']);
+// Rate limit percobaan set key gateway per nomor bot: 5 kali / 10 menit.
+const keySetAllowed = createKeyAttemptLimiter();
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 const digitsOf = (value) => String(value || '').replace(/@.*/, '').replace(/\D/g, '');
@@ -62,8 +74,82 @@ function compactHelp(prefix) {
     `• ${prefix}checkout <id> [jumlah]`,
     `• ${prefix}stok — ringkasan stok`,
     '',
-    `Perintah pemilik: ${prefix}daftarproduk, ${prefix}tambahproduk, ${prefix}editproduk, ${prefix}hapusproduk, ${prefix}setkategori, ${prefix}setgambar, ${prefix}orderlist, ${prefix}orderdone, ${prefix}orderbatal`
+    `Perintah pemilik: ${prefix}daftarproduk, ${prefix}tambahproduk, ${prefix}editproduk, ${prefix}hapusproduk, ${prefix}setkategori, ${prefix}setgambar, ${prefix}orderlist, ${prefix}orderdone, ${prefix}orderbatal, ${prefix}jadibotkey`
   ].join('\n');
+}
+
+async function handleGatewayCommand({ record, reply, prefix, rest, number }) {
+  const tokens = String(rest || '').trim().split(/\s+/).filter(Boolean);
+  const sub = (tokens[0] || '').toLowerCase();
+  if (!sub) {
+    reply(keyGuideText(prefix));
+    return true;
+  }
+
+  if (sub === 'status') {
+    const fresh = db.getJbInstance(record.key) || db.findJbInstanceByNumber(number) || record;
+    const status = await instanceGatewayStatus(fresh);
+    if (!status.configured) {
+      reply(`🔐 *Status Gateway Sendiri*\n\nBot: *${number}*\nAnda belum mengatur API key.`);
+      return true;
+    }
+    reply(`🔐 *Status Gateway Sendiri*\n\nBot: *${number}*\n• ${gatewayStatusDetail(status)}`);
+    return true;
+  }
+
+  if (sub === 'on') {
+    const result = setInstanceGatewayEnabled(number, true);
+    reply(
+      result.ok
+        ? `✅ Gateway sendiri untuk bot *${number}* diaktifkan (${result.masked}).`
+        : `❌ ${result.error}`
+    );
+    return true;
+  }
+
+  if (sub === 'off') {
+    setInstanceGatewayEnabled(number, false);
+    reply(
+      `✅ Gateway sendiri untuk bot *${number}* dinonaktifkan. Order otomatis ditolak sampai API key diaktifkan lagi; pembayaran manual tetap bisa.`
+    );
+    return true;
+  }
+
+  if (sub === 'reset') {
+    resetInstanceGateway(number);
+    reply(
+      `✅ Key gateway untuk bot *${number}* dihapus. Anda belum mengatur API key; order otomatis ditolak sampai key diatur lagi. Pembayaran manual tetap bisa.`
+    );
+    return true;
+  }
+
+  if (sub === 'set') {
+    const parts = tokens.slice(1);
+    if (parts.length !== 3) {
+      reply(`Gunakan: *${prefix}jadibotkey set <provider> <baseUrl> <apiKey>*`);
+      return true;
+    }
+    if (!keySetAllowed(number)) {
+      reply('⛔ Terlalu banyak percobaan set key. Coba lagi dalam 10 menit.');
+      return true;
+    }
+    const [provider, baseUrl, apiKey] = parts;
+    const result = await testAndSaveInstanceGateway({ number, provider, baseUrl, apiKey });
+    if (!result.ok) {
+      // Pesan error aman: tidak pernah memuat key atau body error gateway.
+      reply(`❌ ${result.error}`);
+      return true;
+    }
+    reply(
+      `✅ Key gateway tersimpan untuk bot *${result.number}*.\nProvider: ${result.provider}\nKey: *${result.masked}*` +
+        (result.balance !== null && result.balance !== undefined ? `\nSaldo: *${formatRupiah(result.balance)}*` : '') +
+        '\n\nOrder otomatis berikutnya memakai gateway ini. Hapus pesan berisi key dari chat.'
+    );
+    return true;
+  }
+
+  reply(`❌ Subperintah tidak dikenal.\n\n${keyGuideText(prefix)}`);
+  return true;
 }
 
 function mediaExtension(mimetype = '') {
@@ -104,6 +190,7 @@ export function instanceMenuText(record, now = Date.now()) {
     `• ${prefix}orderlist — daftar order toko`,
     `• ${prefix}orderdone <id> — tandai order selesai`,
     `• ${prefix}orderbatal <id> — batalkan order dan kembalikan stok`,
+    `• ${prefix}jadibotkey — atur API key payment gateway (wajib untuk order otomatis)`,
     '',
     `Masa aktif sampai: ${formatDate(record.expiresAt)} WIB`
   ].join('\n');
@@ -177,28 +264,34 @@ export function handleInstanceCommand({ record, message, reply, now = Date.now()
   }
 
   // Prefix dikenal tetapi command tidak ada: balas bantuan singkat, bukan diam.
-  if (match && !STORE_COMMANDS.has(cmd)) {
+  if (match && !KNOWN_COMMANDS.has(cmd)) {
     reply(compactHelp(prefix));
     return true;
   }
 
-  if (!STORE_COMMANDS.has(cmd)) return false;
+  if (!KNOWN_COMMANDS.has(cmd)) return false;
 
   // Otorisasi: perintah pemilik hanya untuk ownerJid atau pesan fromMe akun bot.
   const ownerDigits = digitsOf(record.ownerJid);
   const senderDigits = digitsOf(message?.key?.participant || message?.key?.remoteJid || '');
   const isOwner = Boolean(isOwnerDevice) || (Boolean(ownerDigits) && senderDigits === ownerDigits);
-  if (OWNER_COMMANDS.has(cmd) && !isOwner) {
+  const isGatewayCmd = GATEWAY_COMMANDS.has(cmd);
+  if ((OWNER_COMMANDS.has(cmd) || isGatewayCmd) && !isOwner) {
     reply('⛔ Perintah ini khusus pemilik bot.');
     return true;
+  }
+
+  const number = record.number || record.key;
+
+  // API key gateway diatur pemilik kapan saja, termasuk saat add-on Store nonaktif.
+  if (isGatewayCmd) {
+    return handleGatewayCommand({ record, reply, prefix, rest, number });
   }
 
   if (!store.isStoreActive(record, now)) {
     reply('ℹ️ Add-on *Store* belum aktif atau sudah berakhir. Bot tetap berjalan; beli/perpanjang add-on lewat chat bot utama.');
     return true;
   }
-
-  const number = record.number || record.key;
 
   if (cmd === 'store') {
     const products = store.listProducts(number);

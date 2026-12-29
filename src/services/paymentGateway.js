@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import config from '../../config.js';
 import db from '../db.js';
 import { unwrapData } from '../sekalipay.js';
+import { decryptGatewayWebhookSecret } from './jadibot/gatewayVault.js';
 
 /**
  * Abstraksi payment gateway agar mudah diganti (SekaliPay saldo, Midtrans, Xendit, Duitku, dll).
@@ -62,16 +63,7 @@ export class SekaliPayBalanceGateway {
    * Format header: "<hex>" atau "sha256=<hex>".
    */
   verifyWebhook(payload, signature) {
-    if (!this.secret) return false;
-    if (!signature) return false;
-    const raw = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload ?? ''), 'utf8');
-    const expected = crypto.createHmac('sha256', this.secret).update(raw).digest('hex');
-    const provided = String(signature).trim().replace(/^sha256=/i, '').toLowerCase();
-    if (!/^[0-9a-f]{64}$/.test(provided)) return false;
-    const expectedBuffer = Buffer.from(expected, 'hex');
-    const providedBuffer = Buffer.from(provided, 'hex');
-    if (expectedBuffer.length !== providedBuffer.length) return false;
-    return crypto.timingSafeEqual(expectedBuffer, providedBuffer);
+    return verifyWebhookSignature(payload, signature, this.secret);
   }
 
   async refund() {
@@ -79,6 +71,20 @@ export class SekaliPayBalanceGateway {
       code: 'REFUND_NOT_SUPPORTED'
     });
   }
+}
+
+/** Verifikasi signature HMAC-SHA256 atas payload mentah dengan secret tertentu. */
+export function verifyWebhookSignature(payload, signature, secret) {
+  if (!secret) return false;
+  if (!signature) return false;
+  const raw = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload ?? ''), 'utf8');
+  const expected = crypto.createHmac('sha256', secret).update(raw).digest('hex');
+  const provided = String(signature).trim().replace(/^sha256=/i, '').toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(provided)) return false;
+  const expectedBuffer = Buffer.from(expected, 'hex');
+  const providedBuffer = Buffer.from(provided, 'hex');
+  if (expectedBuffer.length !== providedBuffer.length) return false;
+  return crypto.timingSafeEqual(expectedBuffer, providedBuffer);
 }
 
 /** Buat gateway aktif. Ganti fungsi ini untuk memakai payment gateway lain. */
@@ -115,17 +121,36 @@ function eventFromPayload(body) {
  * Proses webhook pembayaran: verifikasi signature, idempotency per event ID,
  * lalu lanjutkan order jika lunas. Aman dipanggil berulang (retry).
  */
+function jadibotWebhookSecret(refId) {
+  const order = db.findJbOrderByRef(refId);
+  // Secret instance hanya dipakai untuk order yang invoicenya dibuat lewat gateway instance.
+  // Order yang jatuh ke gateway owner diverifikasi dengan secret global owner.
+  if (!order || order.gatewayVia !== 'instance') return '';
+  const record = db.getJbInstance(order.instance_number || order.number) || db.findJbInstanceByNumber(order.instance_number || order.number);
+  return decryptGatewayWebhookSecret(record?.gateway);
+}
+
 export async function handleWebhook({ payload, signature, api, sock = null, logger = null } = {}) {
   const gateway = getPaymentGateway(api);
-  if (!gateway.verifyWebhook(payload, signature)) {
-    return { ok: false, error: 'INVALID_SIGNATURE' };
-  }
-
   const body = parsePayload(payload);
   if (!body) return { ok: false, error: 'INVALID_PAYLOAD' };
 
   const event = eventFromPayload(body);
   if (!event.eventId || !event.refId) return { ok: false, error: 'INVALID_EVENT' };
+
+  // Verifikasi signature: secret global owner, atau secret instance jadibot bila ada (F17).
+  let verified = gateway.verifyWebhook(payload, signature);
+  let jbOrder = null;
+  if (!verified) {
+    const instanceSecret = jadibotWebhookSecret(event.refId);
+    if (instanceSecret) {
+      verified = verifyWebhookSignature(payload, signature, instanceSecret);
+      jbOrder = db.findJbOrderByRef(event.refId);
+    }
+  }
+  if (!verified) {
+    return { ok: false, error: 'INVALID_SIGNATURE' };
+  }
 
   if (db.hasWebhookEvent(event.eventId)) {
     return { ok: true, duplicate: true, eventId: event.eventId, refId: event.refId };
@@ -135,11 +160,11 @@ export async function handleWebhook({ payload, signature, api, sock = null, logg
   const record = db.getPendingPurchase(event.refId);
   if (!record) {
     // Coba order jadibot (pembayaran otomatis instance bot).
-    const jbOrder = db.findJbOrderByRef(event.refId);
+    jbOrder = jbOrder || db.findJbOrderByRef(event.refId);
     if (jbOrder) {
       const jadibotPayment = await import('./jadibot/payment.js');
-      const result = await jadibotPayment.handleJadibotWebhook({ event, api, logger });
-      // Tolak validasi (mis. nominal salah) tidak menandai event selesai,
+      const result = await jadibotPayment.handleJadibotWebhook({ event, api, logger, payload, signature });
+      // Tolak validasi (mis. nominal salah/signature salah) tidak menandai event selesai,
       // agar webhook sah berikutnya dengan event ID sama tetap bisa diproses.
       if (!result.ok) db.unmarkWebhookEvent(event.eventId);
       return { ...result, eventId: event.eventId, refId: event.refId };
