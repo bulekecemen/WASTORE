@@ -257,7 +257,7 @@ export default {
     transactions: true
   },
 
-  paymentGateway: {
+  sekalipay: {
     baseUrl: process.env.PAYMENT_BASE_URL || '',
     apiKey: process.env.PAYMENT_API_KEY || '',
     timeoutMs: 20000,
