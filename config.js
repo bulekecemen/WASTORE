@@ -41,6 +41,41 @@ const normalizePhone = (value = '') => {
   return digits;
 };
 
+// Paket sewa bawaan. Bisa diganti lewat SEWA_PLANS (JSON array) di .env.
+const DEFAULT_RENTAL_PLANS = [
+  { id: 'harian', nama: '1 Hari', hari: 1, harga: 2000 },
+  { id: 'mingguan', nama: '7 Hari', hari: 7, harga: 5000 },
+  { id: 'bulanan', nama: '30 Hari', hari: 30, harga: 10000 },
+  { id: '3bulan', nama: '90 Hari', hari: 90, harga: 20000 },
+  { id: 'permanen', nama: 'Permanen', hari: null, harga: 50000 }
+];
+
+const parseRentalPlans = (raw) => {
+  if (!raw) return DEFAULT_RENTAL_PLANS;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.length) return DEFAULT_RENTAL_PLANS;
+    const plans = parsed
+      .map((item) => ({
+        id: String(item?.id || '').trim().toLowerCase(),
+        nama: String(item?.nama || '').trim(),
+        hari: item?.hari === null || item?.hari === undefined ? null : Number(item.hari),
+        harga: Number(item?.harga)
+      }))
+      .filter(
+        (item) =>
+          item.id &&
+          item.nama &&
+          Number.isFinite(item.harga) &&
+          item.harga >= 0 &&
+          (item.hari === null || (Number.isFinite(item.hari) && item.hari > 0))
+      );
+    return plans.length ? plans : DEFAULT_RENTAL_PLANS;
+  } catch {
+    return DEFAULT_RENTAL_PLANS;
+  }
+};
+
 const config = {
   // API key layanan pihak ketiga. Jangan tulis key langsung di file ini.
   // Isi lewat .env: VAMX_API_KEY=...
@@ -325,6 +360,26 @@ const config = {
     enabled: process.env.RATE_LIMIT_ENABLED !== 'false',
     windowMs: toNumber(process.env.RATE_LIMIT_WINDOW_MS, 10000),
     max: toNumber(process.env.RATE_LIMIT_MAX, 15)
+  },
+
+  // Antiban: antrean kirim dengan jeda acak dan batas laju keluar per menit.
+  antiban: {
+    enabled: process.env.ANTIBAN_ENABLED !== 'false',
+    minDelayMs: Math.max(0, toNumber(process.env.ANTIBAN_MIN_DELAY_MS, 1200)),
+    maxDelayMs: Math.max(0, toNumber(process.env.ANTIBAN_MAX_DELAY_MS, 3200)),
+    perMinute: Math.max(0, toNumber(process.env.ANTIBAN_PER_MINUTE, 20)),
+    perUserPerMinute: Math.max(0, toNumber(process.env.ANTIBAN_PER_USER_PER_MINUTE, 10)),
+    perChatPerMinute: Math.max(0, toNumber(process.env.ANTIBAN_PER_CHAT_PER_MINUTE, 10))
+  },
+
+  // Sewa bot untuk grup.
+  rental: {
+    // true = bot hanya melayani grup yang punya sewa aktif (owner tetap dilayani).
+    onlyRentedGroups: process.env.SEWAMODE === 'true',
+    // true = bot keluar otomatis dari grup saat masa sewa habis.
+    autoLeave: process.env.SEWA_AUTO_LEAVE === 'true',
+    // Daftar paket sewa. Bisa dioverride lewat SEWA_PLANS (JSON array).
+    plans: parseRentalPlans(process.env.SEWA_PLANS)
   },
 
   database: {

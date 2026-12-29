@@ -163,7 +163,15 @@ export function getText(message) {
  * Bisa menggabungkan tombol quick reply (`buttons`) dan tombol URL (`urlButtons`)
  * dalam satu pesan, serta gambar header lewat `image`.
  */
-export async function sendButtons(sock, jid, { title, body, footer, image, buttons = [], urlButtons = [] } = {}, quoted) {
+export async function sendButtons(
+  sock,
+  jid,
+  { title, body, footer, image, buttons = [], urlButtons = [] } = {},
+  quoted,
+  options = {}
+) {
+  const sendOptions = { ...(quoted ? { quoted } : {}), ...options };
+  const finalOptions = Object.keys(sendOptions).length ? sendOptions : undefined;
   const quickButtons = buttons
     .filter((button) => button && button.id && button.text)
     .slice(0, 3)
@@ -188,7 +196,7 @@ export async function sendButtons(sock, jid, { title, body, footer, image, butto
     return sock.sendMessage(
       jid,
       { text: [title, body].filter(Boolean).join('\n\n') },
-      quoted ? { quoted } : undefined
+      finalOptions
     );
   }
 
@@ -201,7 +209,7 @@ export async function sendButtons(sock, jid, { title, body, footer, image, butto
     }
   };
 
-  return sock.sendMessage(jid, payload, quoted ? { quoted } : undefined);
+  return sock.sendMessage(jid, payload, finalOptions);
 }
 
 /**
@@ -212,8 +220,11 @@ export async function sendList(
   sock,
   jid,
   { title, body, footer, image, buttonText = 'Pilih', sections = [], maxRows = 10 } = {},
-  quoted
+  quoted,
+  options = {}
 ) {
+  const sendOptions = { ...(quoted ? { quoted } : {}), ...options };
+  const finalOptions = Object.keys(sendOptions).length ? sendOptions : undefined;
   const limitedSections = [];
   let total = 0;
 
@@ -241,7 +252,7 @@ export async function sendList(
     return sock.sendMessage(
       jid,
       { text: [title, body].filter(Boolean).join('\n\n') },
-      quoted ? { quoted } : undefined
+      finalOptions
     );
   }
 
@@ -255,7 +266,8 @@ export async function sendList(
         footer,
         buttons: flatRows.map((row) => ({ id: row.id, text: row.title }))
       },
-      quoted
+      quoted,
+      options
     );
   }
 
@@ -277,7 +289,7 @@ export async function sendList(
         }
       }
     },
-    quoted ? { quoted } : undefined
+    finalOptions
   );
 }
 

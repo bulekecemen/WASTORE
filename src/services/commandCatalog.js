@@ -75,6 +75,7 @@ export const COMMAND_CATALOG = [
   { cmd: 'listsewa', desc: 'Daftar sewa bot dan masa aktif (owner)' },
   { cmd: 'addsewa', desc: 'Tambah masa sewa bot untuk grup (owner)' },
   { cmd: 'delsewa', desc: 'Hapus masa sewa bot (owner)' },
+  { cmd: 'sewamode', desc: 'Mode sewa: hanya layani grup yang menyewa (owner)' },
   { cmd: 'jpm', desc: 'Broadcast pesan owner ke semua grup (owner)' },
   { cmd: 'chinfo', desc: 'Info saluran WhatsApp' }
 ];

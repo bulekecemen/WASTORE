@@ -65,6 +65,8 @@ import {
 } from './services/botSettings.js';
 import { recordCommand } from './services/commandStats.js';
 import { logError } from './services/errorLog.js';
+import { createAntibanQueue } from './services/antiban.js';
+import { isRentalActive, isSewaModeEnabled } from './services/rental.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -248,8 +250,24 @@ async function startBot() {
       generateHighQualityLinkPreview: true
     });
 
+    // Antiban: kirim lewat antrean (jeda acak + batas per menit). Pesan tidak
+    // dibuang saat batas penuh. Chat yang sedang order/pembayaran, dan pesan
+    // dengan opsi `antiban: false`, dikirim langsung agar alur tidak tertunda.
+    const antibanQueue = createAntibanQueue();
+    const rawSendMessage = socket.sendMessage.bind(socket);
+    socket.sendMessage = (jid, content, options) => {
+      if (options?.antiban === false) {
+        const { antiban, ...rest } = options;
+        return rawSendMessage(jid, content, Object.keys(rest).length ? rest : undefined);
+      }
+      return antibanQueue.enqueue(jid, () => rawSendMessage(jid, content, options), {
+        immediate: hasActiveOrderFlow(jid)
+      });
+    };
+
     sock = socket;
     connected = false;
+    const incomingChains = new Map();
     let pairingRequested = false;
     let pairingFailed = false;
 
@@ -368,6 +386,7 @@ async function startBot() {
 
     socket.ev.on('group-participants.update', async (event) => {
       if (socket !== sock) return;
+      if (isSewaModeEnabled() && !isRentalActive(event.id)) return;
       try {
         groupMetadataCache.delete(event.id);
         const metadata = await getGroupMetadata(socket, event.id, { force: true });
@@ -440,13 +459,23 @@ async function startBot() {
 
       if (type !== 'notify') return;
 
+      // Proses pesan per chat tanpa menunggu balasan chat lain terkirim, agar
+      // antrean antiban satu chat tidak menunda pesan/order dari chat lain.
       for (const message of messages) {
-        try {
-          await handleMessage(message, socket);
-        } catch (error) {
-          logger.error({ error: error.message, code: error.code }, 'Gagal memproses pesan');
-          logError({ scope: 'message', error });
-        }
+        const key = message?.key?.remoteJid || '';
+        const previous = incomingChains.get(key) || Promise.resolve();
+        const next = previous.then(async () => {
+          try {
+            await handleMessage(message, socket);
+          } catch (error) {
+            logger.error({ error: error.message, code: error.code }, 'Gagal memproses pesan');
+            logError({ scope: 'message', error });
+          }
+        });
+        incomingChains.set(key, next);
+        void next.finally(() => {
+          if (incomingChains.get(key) === next) incomingChains.delete(key);
+        });
       }
     });
 
@@ -520,6 +549,8 @@ async function handleMessage(message, socket) {
   const ctx = createContext(jid, message, senderIds, { isGroup, groupMetadata, socket });
   // Mode pribadi: hanya nomor owner yang dilayani.
   if (!ctx.isOwner && isSelfMode()) return;
+  // Mode sewa: di grup, hanya grup dengan sewa aktif yang dilayani (owner tetap).
+  if (isGroup && !ctx.isOwner && isSewaModeEnabled() && !isRentalActive(jid)) return;
   db.touchUser(jid);
 
   if (getAutoRead()) await socket.readMessages([message.key]).catch(() => {});
@@ -714,6 +745,13 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
 }
 
 const INPUT_ORDER_STEPS = new Set(['target', 'zone', 'provider_qty', 'quantity', 'opt_smm', 'comment_smm']);
+
+// Chat dengan sesi order, top up, atau validasi aktif tidak boleh tertunda antiban.
+function hasActiveOrderFlow(jid) {
+  return Boolean(
+    getSession(`order:${jid}`) || getSession(`topup:${jid}`) || getSession(`validate:${jid}`)
+  );
+}
 
 // Cek apakah user sedang mengisi input yang teksnya tidak boleh diubah.
 function hasActiveInputSession(jid) {

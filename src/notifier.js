@@ -16,7 +16,7 @@ export function createNotifier({ api, logger, getSock }) {
 
   async function sendToUser(sock, jid, text) {
     for (const chunk of splitText(text)) {
-      await sock.sendMessage(jid, { text: chunk });
+      await sock.sendMessage(jid, { text: chunk }, { antiban: false });
     }
   }
 

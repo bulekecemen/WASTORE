@@ -49,6 +49,8 @@ const entertainmentLib = await import('../src/lib/entertainment.js');
 const entertainmentModule = await import('../src/plugins/entertainment.js');
 const vamxModule = await import('../src/plugins/vamx.js');
 const rentalModule = await import('../src/plugins/rental.js');
+const rentalService = await import('../src/services/rental.js');
+const { createAntibanQueue } = await import('../src/services/antiban.js');
 const backupLib = await import('../src/services/backup.js');
 const botSettingsModule = await import('../src/services/botSettings.js');
 const { renderQrPng } = await import('../src/services/qrImage.js');
@@ -4166,6 +4168,147 @@ await test('rental: donatur, sewa, pengingat habis, owner-only', async () => {
   rentalModule.resetRentalState();
 });
 
+await test('antiban: antrean, jeda acak, batas global/user/chat, pesan tidak dibuang', async () => {
+  let clock = 0;
+  const sleeps = [];
+  const sleep = async (ms) => {
+    sleeps.push(ms);
+    clock += ms;
+  };
+  const options = {
+    enabled: true,
+    minDelayMs: 1000,
+    maxDelayMs: 2000,
+    perMinute: 20,
+    perUserPerMinute: 2,
+    perChatPerMinute: 2
+  };
+  const queue = createAntibanQueue({ getOptions: () => options, now: () => clock, sleep, random: () => 0.5 });
+  const user = '628999999001@s.whatsapp.net';
+  const group = '1203630000200@g.us';
+  const sent = [];
+
+  // Pesan pertama langsung, pesan berikutnya di chat sama kena jeda acak.
+  await queue.enqueue(user, async () => sent.push({ jid: user, at: clock }));
+  await queue.enqueue(user, async () => sent.push({ jid: user, at: clock }));
+  assert.equal(sent[0].at, 0);
+  assert.equal(sent[1].at, 1500);
+  assert.deepEqual(sleeps, [1500]);
+
+  // Batas per user (2/menit): pesan ketiga menunggu, lalu tetap terkirim.
+  await queue.enqueue(user, async () => sent.push({ jid: user, at: clock }));
+  assert.equal(sent.length, 3);
+  assert.ok(clock >= 60000);
+  assert.ok(sleeps.some((ms) => ms >= 57000));
+
+  // Chat grup punya antrean dan batas sendiri.
+  await queue.enqueue(group, async () => sent.push({ jid: group, at: clock }));
+  const groupFirst = sent[sent.length - 1].at;
+  await queue.enqueue(group, async () => sent.push({ jid: group, at: clock }));
+  assert.equal(sent[sent.length - 1].at, groupFirst + 1500);
+
+  // Antrean berurutan untuk chat yang sama walau dipanggil bersamaan.
+  const order = [];
+  const first = queue.enqueue(group, async () => order.push('a'));
+  const second = queue.enqueue(group, async () => order.push('b'));
+  await Promise.all([first, second]);
+  assert.deepEqual(order, ['a', 'b']);
+
+  // Batas global: semua chat terkena.
+  let globalClock = 0;
+  const globalSleeps = [];
+  const globalOptions = { ...options, minDelayMs: 0, maxDelayMs: 0, perMinute: 2, perUserPerMinute: 0, perChatPerMinute: 0 };
+  const globalQueue = createAntibanQueue({
+    getOptions: () => globalOptions,
+    now: () => globalClock,
+    sleep: async (ms) => {
+      globalSleeps.push(ms);
+      globalClock += ms;
+    }
+  });
+  await globalQueue.enqueue('628999999002@s.whatsapp.net', async () => {});
+  await globalQueue.enqueue('628999999003@s.whatsapp.net', async () => {});
+  await globalQueue.enqueue('628999999004@s.whatsapp.net', async () => {});
+  assert.ok(globalClock >= 60000);
+  assert.ok(globalSleeps.some((ms) => ms >= 60000));
+
+  // Pesan kritis (order/pembayaran) dikirim langsung walau batas penuh.
+  const criticalAt = clock;
+  let criticalSent = false;
+  await queue.enqueue(user, async () => { criticalSent = true; }, { immediate: true });
+  assert.equal(criticalSent, true);
+  assert.equal(clock, criticalAt);
+
+  // Saat antiban mati, pesan langsung dikirim tanpa jeda dan tanpa batas.
+  globalOptions.enabled = false;
+  const before = globalClock;
+  const sleepCount = globalSleeps.length;
+  await globalQueue.enqueue('628999999002@s.whatsapp.net', async () => {});
+  assert.equal(globalClock, before);
+  assert.equal(globalSleeps.length, sleepCount);
+});
+
+await test('sewa: paket, mode sewa, keluar otomatis', async () => {
+  const ownerJid = '6281234567890@s.whatsapp.net';
+  const groupJid = '1203630000201@g.us';
+  const otherJid = '1203630000202@g.us';
+  const ownerCtx = makeGroupCtx({ sender: ownerJid, admin: true });
+  ownerCtx.isOwner = true;
+  ownerCtx.jid = groupJid;
+  const memberCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+  memberCtx.jid = groupJid;
+  memberCtx.isOwner = false;
+  const run = async (ctx, text) => {
+    sent.length = 0;
+    const handled = await plugins.rental.onMessage(ctx, { text, message: ctx.message });
+    return { handled, body: lastBody() };
+  };
+
+  // Info paket.
+  const info = await run(memberCtx, '!sewabot');
+  assert.match(info.body, /Paket Sewa/);
+  assert.match(info.body, /Permanen/);
+  assert.match(info.body, /10\.000/);
+
+  // Tambah sewa memakai nama paket.
+  assert.match((await run(ownerCtx, '!addsewa bulanan Grup Paket')).body, /Paket: \*30 Hari\*/);
+  const rental = db.getRental(groupJid);
+  assert.equal(rental.plan, 'bulanan');
+  assert.equal(rental.price, 10000);
+  assert.ok(rental.expiresAt > Date.now() + 29 * 86_400_000);
+  assert.equal(rentalService.isRentalActive(groupJid), true);
+  assert.equal(rentalService.isRentalActive(otherJid), false);
+
+  // Mode sewa: owner-only, bisa on/off.
+  assert.match((await run(memberCtx, '!sewamode on')).body, /khusus owner/);
+  assert.match((await run(ownerCtx, '!sewamode on')).body, /Mode Sewa ON/);
+  assert.equal(rentalService.isSewaModeEnabled(), true);
+  assert.match((await run(ownerCtx, '!sewamode')).body, /Mode Sewa\*: ✅ ON/);
+  assert.match((await run(ownerCtx, '!sewamode off')).body, /Mode Sewa OFF/);
+  assert.equal(rentalService.isSewaModeEnabled(), false);
+
+  // Keluar otomatis saat sewa habis, hanya sekali.
+  const originalAuto = config.rental.autoLeave;
+  try {
+    config.rental.autoLeave = true;
+    const left = [];
+    const fakeSock = {
+      sendMessage: async () => ({}),
+      groupLeave: async (jid) => left.push(jid)
+    };
+    db.setRental(groupJid, { expiresAt: Date.now() - 1000, expiredNotified: false, leftAt: 0 });
+    await rentalModule.checkRentalExpiry({ sock: fakeSock, now: Date.now() });
+    assert.deepEqual(left, [groupJid]);
+    assert.ok(db.getRental(groupJid).leftAt > 0);
+    await rentalModule.checkRentalExpiry({ sock: fakeSock, now: Date.now() });
+    assert.deepEqual(left, [groupJid]);
+  } finally {
+    config.rental.autoLeave = originalAuto;
+    db.removeRental(groupJid);
+    rentalModule.resetRentalState();
+  }
+});
+
 await test('fitur nonaktif: semua plugin baru tidak diproses', async () => {
   const flags = ['sticker', 'vamx', 'entertainment', 'rental', 'ownerTools', 'tools', 'groupSecurity'];
   const original = Object.fromEntries(flags.map((flag) => [flag, config.features[flag]]));
@@ -4209,6 +4352,7 @@ await test('fitur nonaktif: semua plugin baru tidak diproses', async () => {
       ['rental', rentalCtx, '!donatur'],
       ['rental', rentalCtx, '!sewabot'],
       ['rental', rentalCtx, '!listsewa'],
+      ['rental', rentalCtx, '!sewamode on'],
       ['ownerTools', ownerToolsCtx, '!mode'],
       ['ownerTools', ownerToolsCtx, '!errorlog'],
       ['tools', toolsCtx, '!calc 1+1'],

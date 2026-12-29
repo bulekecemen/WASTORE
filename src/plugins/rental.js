@@ -2,16 +2,26 @@ import config from '../../config.js';
 import db from '../db.js';
 import { formatRupiah, truncate } from '../helpers.js';
 import { parseDurationMs, parseGroupCommand } from '../services/groupStore.js';
+import {
+  MAX_RENTAL_MS,
+  MIN_RENTAL_MS,
+  PERMANENT_RENTAL_MS,
+  findRentalPlan,
+  isAutoLeaveEnabled,
+  isRentalActive,
+  rentalPlans,
+  setSewaMode,
+  isSewaModeEnabled
+} from '../services/rental.js';
 
 /**
  * Donasi dan sewa bot (akszyn). Data terpisah di database (donors, rentals).
  * Tidak ada pembayaran otomatis; verifikasi manual oleh owner.
  */
 
-const COMMANDS = new Set(['donatur', 'listdonatur', 'sewabot', 'listsewa', 'addsewa', 'delsewa']);
+const COMMANDS = new Set(['donatur', 'listdonatur', 'sewabot', 'listsewa', 'addsewa', 'delsewa', 'sewamode']);
 const REMIND_BEFORE_MS = 24 * 60 * 60 * 1000;
 const CHECK_INTERVAL_MS = 5 * 60 * 1000;
-const MAX_RENTAL_MS = 366 * 86_400_000;
 
 let rentalSockProvider = () => null;
 let rentalInterval = null;
@@ -49,7 +59,7 @@ function parseAmount(value = '') {
 
 async function notify(sock, jid, text) {
   if (!sock || typeof sock.sendMessage !== 'function' || !jid) return;
-  await sock.sendMessage(jid, { text }).catch(() => null);
+  await sock.sendMessage(jid, { text }, { antiban: false }).catch(() => null);
 }
 
 async function notifyOwners(sock, text) {
@@ -70,16 +80,29 @@ export async function checkRentalExpiry({ sock = rentalSockProvider(), now = Dat
     const name = rental.name || key;
 
     if (expiresAt <= now) {
-      if (rental.expiredNotified) continue;
-      const text = `⏰ Masa sewa bot untuk *${name}* sudah berakhir pada ${formatDate(expiresAt)} WIB. Hubungi owner untuk perpanjang.`;
-      await notify(sock, key, text);
-      await notifyOwners(sock, text);
-      try {
-        db.setRental(key, { expiredNotified: true, expiredAt: now });
-      } catch (error) {
-        logger?.warn?.({ error: error.message }, 'akszyn: gagal simpan status sewa habis');
+      if (!rental.expiredNotified) {
+        const text = `⏰ Masa sewa bot untuk *${name}* sudah berakhir pada ${formatDate(expiresAt)} WIB. Hubungi owner untuk perpanjang.`;
+        await notify(sock, key, text);
+        await notifyOwners(sock, text);
+        try {
+          db.setRental(key, { expiredNotified: true, expiredAt: now });
+        } catch (error) {
+          logger?.warn?.({ error: error.message }, 'akszyn: gagal simpan status sewa habis');
+        }
+        sent += 1;
       }
-      sent += 1;
+      // Keluar otomatis dari grup setelah masa sewa habis (jika diaktifkan).
+      if (isAutoLeaveEnabled() && !rental.leftAt && String(key).endsWith('@g.us')) {
+        if (sock && typeof sock.groupLeave === 'function') {
+          try {
+            await sock.groupLeave(key);
+            db.setRental(key, { leftAt: now });
+            await notifyOwners(sock, `🚪 Bot keluar otomatis dari grup *${name}* karena sewa habis.`);
+          } catch (error) {
+            logger?.warn?.({ error: error.message, key }, 'akszyn: gagal keluar otomatis dari grup sewa habis');
+          }
+        }
+      }
       continue;
     }
 
@@ -103,10 +126,17 @@ export function resetRentalState() {
 async function handlePrivateInfo(ctx, { cmd, args, rest, prefix }) {
   if (cmd === 'sewabot') {
     const ownerNumber = (config.owner.numbers || [])[0];
+    const planLines = rentalPlans()
+      .map((plan) => `• ${plan.nama} — ${formatRupiah(plan.harga)}`)
+      .join('\n');
+    const active = isRentalActive(ctx.jid);
     await ctx.sendText(
       `🤖 *Sewa Bot ${config.bot.name}*\n\n` +
         `Bot bisa disewa untuk grup kamu (fitur grup, keamanan, sticker, tools, hiburan).\n` +
-        `Masa aktif disimpan per grup dan diingatkan otomatis sebelum habis.\n\n` +
+        `Masa aktif disimpan per grup dan diingatkan otomatis sebelum habis.\n` +
+        `Mode sewa: ${isSewaModeEnabled() ? '✅ ON (hanya grup yang menyewa dilayani)' : '❌ OFF'}\n` +
+        (ctx.isGroup ? `Status grup ini: ${active ? '✅ sewa aktif' : '❌ belum ada sewa aktif'}\n` : '') +
+        `\n*Paket Sewa:*\n${planLines || '-'}\n\n` +
         (ownerNumber
           ? `Hubungi owner: https://wa.me/${ownerNumber}\n`
           : 'Hubungi owner bot untuk info harga.\n') +
@@ -177,7 +207,7 @@ async function handlePrivateInfo(ctx, { cmd, args, rest, prefix }) {
 
 export default {
   name: 'rental',
-  description: 'Donasi dan sewa bot (akszyn): donatur, listdonatur, sewabot, listsewa, addsewa, delsewa.',
+  description: 'Donasi dan sewa bot (akszyn): donatur, listdonatur, sewabot, listsewa, addsewa, delsewa, sewamode.',
 
   init(ctx = {}) {
     if (!config.features.rental) return;
@@ -201,9 +231,30 @@ export default {
       return handlePrivateInfo(ctx, { cmd, args, rest, prefix });
     }
 
-    // Owner-only: listsewa, addsewa, delsewa.
+    // Owner-only: listsewa, addsewa, delsewa, sewamode.
     if (!ctx.isOwner) {
       await ctx.sendText('❌ Perintah ini khusus owner bot.');
+      return true;
+    }
+
+    if (cmd === 'sewamode') {
+      const sub = (args[0] || '').toLowerCase();
+      if (sub !== 'on' && sub !== 'off') {
+        await ctx.sendText(
+          `⚙️ *Mode Sewa*: ${isSewaModeEnabled() ? '✅ ON' : '❌ OFF'}\n` +
+            `Keluar otomatis saat habis: ${isAutoLeaveEnabled() ? '✅ ON' : '❌ OFF'} (atur lewat SEWA_AUTO_LEAVE di .env)\n\n` +
+            `• *${prefix}sewamode on* — bot hanya melayani grup yang punya sewa aktif.\n` +
+            `• *${prefix}sewamode off* — bot melayani semua grup.\n` +
+            `_Owner tetap dilayani walau mode ON._`
+        );
+        return true;
+      }
+      const enabled = setSewaMode(sub === 'on');
+      await ctx.sendText(
+        enabled
+          ? '✅ *Mode Sewa ON*. Bot hanya melayani grup yang punya sewa aktif. Owner tetap dilayani.'
+          : '✅ *Mode Sewa OFF*. Bot melayani semua grup.'
+      );
       return true;
     }
 
@@ -243,9 +294,17 @@ export default {
         );
         return true;
       }
-      const duration = parseDurationMs(restArgs[0]);
-      if (!duration || duration < 60_000 || duration > MAX_RENTAL_MS) {
-        await ctx.sendText(`Durasi tidak valid. Contoh: *${prefix}addsewa 30d Nama Grup* (maks 366 hari).`);
+      const plan = findRentalPlan(restArgs[0]);
+      const duration = plan
+        ? plan.hari === null
+          ? PERMANENT_RENTAL_MS
+          : plan.hari * 86_400_000
+        : parseDurationMs(restArgs[0]);
+      if (!duration || duration < MIN_RENTAL_MS || (!plan && duration > MAX_RENTAL_MS)) {
+        const planIds = rentalPlans().map((item) => item.id).join(', ');
+        await ctx.sendText(
+          `Durasi tidak valid atau paket tidak dikenal. Contoh: *${prefix}addsewa bulanan Nama Grup* atau *${prefix}addsewa 30d Nama Grup* (maks 366 hari).\nPaket: ${planIds || '-'}`
+        );
         return true;
       }
       const now = Date.now();
@@ -258,12 +317,17 @@ export default {
         expiresAt: base + duration,
         createdAt: existing?.createdAt || now,
         by: ctx.senderNumber || ctx.sender || '',
+        plan: plan?.id || '',
+        price: plan ? plan.harga : null,
         remindedAt: 0,
-        expiredNotified: false
+        expiredNotified: false,
+        leftAt: 0
       };
       db.setRental(target, record);
       await ctx.sendText(
-        `✅ Sewa *${name}* disimpan.\nGrup: ${target}\nAktif sampai: *${formatDate(record.expiresAt)} WIB*`
+        `✅ Sewa *${name}* disimpan.\nGrup: ${target}\n` +
+          (plan ? `Paket: *${plan.nama}* (${formatRupiah(plan.harga)})\n` : '') +
+          `Aktif sampai: *${formatDate(record.expiresAt)} WIB*`
       );
       return true;
     }

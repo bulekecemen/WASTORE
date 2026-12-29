@@ -61,6 +61,10 @@ Semua fitur penjaga dan welcome/goodbye nonaktif sampai admin grup mengaktifkann
 - **jpm** (`features.jpm`): `!jpm <teks>` atau reply media dengan `!jpm <caption>` untuk kirim ke semua grup, `!jpmtag <teks>` untuk menandai semua member, `!jpmlist` untuk melihat grup dan jeda, `!jpmstop` untuk berhenti. Jeda default 4000 ms (`JPM_DELAY_MS`, min 1500 ms), batas grup `JPM_MAX_GROUPS` (200), batas tag `JPM_MAX_TAG_MEMBERS` (1000), media maks 16 MB. Hanya owner.
 - **channel** (`features.channel`): `!chinfo <link saluran>` (semua user), `!setch <link|off>` untuk menyimpan saluran tujuan, `!chfollow`, `!chunfollow`, `!chmute`, `!chunmute`, `!chcreate <nama>`, `!chname [link] <nama baru>`, `!chdesc [link] <deskripsi>` (khusus owner). Memakai API newsletter Baileys 7.3.1.
 
+**Antiban dan sewa**
+- **Antiban**: semua pesan keluar lewat antrean per chat dengan jeda acak (`ANTIBAN_MIN_DELAY_MS`–`ANTIBAN_MAX_DELAY_MS`, default 1200–3200 ms), batas total per menit (`ANTIBAN_PER_MINUTE`, default 20), batas chat pribadi per menit (`ANTIBAN_PER_USER_PER_MINUTE`, default 10), dan batas chat grup per menit (`ANTIBAN_PER_CHAT_PER_MINUTE`, default 10). Saat batas penuh, pesan menunggu slot berikutnya dan tidak dibuang. Pesan alur order dan pembayaran (sesi order/top up/validasi, notifikasi pembayaran, dan update status order) dikirim langsung tanpa antrean agar tidak tertunda atau terblokir. Matikan dengan `ANTIBAN_ENABLED=false`.
+- **Sewa bot** (`features.rental`): `!sewabot` (info dan daftar paket), `!donatur`, `!listdonatur`, `!listsewa`, `!addsewa <paket|durasi> [nama]` (paket: `harian`, `mingguan`, `bulanan`, `3bulan`, `permanen`, atau durasi seperti `30d`), `!delsewa`, dan `!sewamode [on|off]` (owner). `SEWAMODE=true` mengaktifkan mode sewa sejak start; saat aktif, bot hanya melayani grup yang punya sewa aktif (owner tetap dilayani). `SEWA_AUTO_LEAVE=true` membuat bot keluar otomatis dari grup saat sewa habis. Paket bisa diganti lewat `SEWA_PLANS` (JSON array).
+
 **Keandalan**
 - Login pairing code 8 digit atau QR, reconnect otomatis dengan backoff, dan deteksi sesi logout.
 - Menu utama bergaya kartu info (bot info, user info, kategori) dengan gambar header `assets/menu.jpg`. Ubah lewat `MENU_IMAGE` di `.env`; kosongkan untuk menu teks saja.
@@ -321,7 +325,7 @@ Semua pengaturan ada di `config.js` dan bisa dioverride lewat `.env` (lihat `.en
 - `catalog.*` (categoryOrder, categoryAliases, categoryLabels, popularGames, popularLimit, pageSize)
 - `menu.*` (title, image, sections, showOwnerNumber), `store.*` (lock, qty, purchase check, input manual/zone/open denom)
 - `payment.*` (mode auto/manual, channel top up pelanggan, buffer biaya, polling, instruksi manual, `MANUAL_DEDUCT_AFTER_APPROVAL`)
-- `notifications.*`, `rateLimit.*`, `database.file`, `logging.level`
+- `notifications.*`, `rateLimit.*`, `antiban.*`, `rental.*` (paket, mode sewa, keluar otomatis), `database.file`, `logging.level`
 
 Jangan menulis API key langsung di `config.js` jika repository dibagikan. Gunakan `.env`.
 

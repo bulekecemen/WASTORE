@@ -81,6 +81,10 @@ function toTimestamp(value, fallback) {
 
 // ---------- Context untuk kirim pesan dari background ----------
 
+// Pesan pembayaran/order langsung kirim (tanpa antrean antiban) agar alur
+// tidak tertunda atau terblokir.
+const CRITICAL = { antiban: false };
+
 export function buildUserCtx({ api, sock, logger, jid }) {
   return {
     sock,
@@ -89,26 +93,26 @@ export function buildUserCtx({ api, sock, logger, jid }) {
     logger,
     async sendText(text) {
       if (!sock) return;
-      await sock.sendMessage(jid, { text });
+      await sock.sendMessage(jid, { text }, CRITICAL);
     },
     async sendButtons(payload) {
       if (!sock) return;
-      return sendButtons(sock, jid, payload);
+      return sendButtons(sock, jid, payload, undefined, CRITICAL);
     },
     async sendList(payload) {
       if (!sock) return;
-      return sendList(sock, jid, payload);
+      return sendList(sock, jid, payload, undefined, CRITICAL);
     },
     async sendImage(image, caption) {
       if (!sock) return;
-      await sock.sendMessage(jid, { image, caption });
+      await sock.sendMessage(jid, { image, caption }, CRITICAL);
     }
   };
 }
 
 async function sendImageMsg(ctx, image, caption) {
   if (typeof ctx.sendImage === 'function') return ctx.sendImage(image, caption);
-  if (ctx.sock) return ctx.sock.sendMessage(ctx.jid, { image, caption });
+  if (ctx.sock) return ctx.sock.sendMessage(ctx.jid, { image, caption }, CRITICAL);
   return null;
 }
 
@@ -1041,7 +1045,7 @@ export function notifyOwners(api, sock, logger, text) {
   if (!sock || !config.owner.numbers.length) return;
   for (const number of config.owner.numbers) {
     const jid = `${number}@s.whatsapp.net`;
-    Promise.resolve(sock.sendMessage(jid, { text })).catch((error) => {
+    Promise.resolve(sock.sendMessage(jid, { text }, CRITICAL)).catch((error) => {
       logger?.warn?.({ jid, error: error.message }, 'Gagal kirim notifikasi ke owner');
     });
   }
