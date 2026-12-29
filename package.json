@@ -1,11 +1,11 @@
 {
-  "name": "whatsapp-store-bot-md",
+  "name": "akszynowner",
   "version": "1.1.0",
   "private": true,
   "type": "module",
-  "description": "Modular WhatsApp MD store bot with Baileys, interactive buttons, plugin system and SekaliPay integration.",
+  "description": "akszyn MD bot with Baileys, Plugin system By Akszyn",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.18.0"
   },
   "scripts": {
     "start": "node src/index.js",
@@ -16,7 +16,7 @@
   "dependencies": {
     "@hapi/boom": "^10.0.1",
     "baileys": "^7.3.1",
-    "pino": "^9.6.0",
+    "pino": "^9.14.0",
     "qrcode-generator": "^2.0.4",
     "qrcode-terminal": "^0.12.0"
   }

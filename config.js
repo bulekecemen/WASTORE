@@ -49,7 +49,7 @@ const config = {
   },
 
   bot: {
-    name: process.env.BOT_NAME || 'Toko Bot MD',
+    name: process.env.BOT_NAME || 'akszyn-Md',
     prefix: process.env.BOT_PREFIX || '!',
     sessionDir: process.env.SESSION_DIR || 'auth_info_baileys',
     // pairing = login dengan kode 8 digit; qr = scan QR.

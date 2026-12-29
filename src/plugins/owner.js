@@ -115,7 +115,7 @@ export function buildOwnerCard({ numbers = config.owner.numbers, name = config.o
   const list = (numbers || []).map((n) => String(n).replace(/\D/g, '')).filter(Boolean);
   const cleanNumber = list.length ? pick(list) : '';
   const ownerName = truncate(name || 'Owner', 30);
-  const safeBotName = botName || 'AKSZYN STORE';
+  const safeBotName = botName || 'akszyn-Md';
 
   const body = [
     pick(TITLES),
@@ -278,7 +278,7 @@ async function sendRichOwner(ctx) {
   if (!list.length) throw new Error('OWNER_NUMBERS kosong');
   const cleanNumber = pick(list);
   const ownerJid = `${cleanNumber}@s.whatsapp.net`;
-  const botName = config.bot?.name || 'AKSZYN STORE';
+  const botName = config.bot?.name || 'akszyn-Md';
   const rawOwnerName = config.owner?.name || 'Owner';
   const prefix = config.bot?.prefix || '!';
 

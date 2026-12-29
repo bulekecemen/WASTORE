@@ -70,7 +70,7 @@ Semua fitur penjaga dan welcome/goodbye nonaktif sampai admin grup mengaktifkann
 
 ## Kebutuhan
 
-- Node.js **20 atau lebih baru**
+- Node.js **22.18 atau lebih baru** (dibutuhkan dependency Baileys 7.3.1)
 - npm
 - Akun SekaliPay dengan API key
 - Nomor WhatsApp khusus untuk bot
