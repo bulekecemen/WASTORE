@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import config from '../../config.js';
 import db from '../db.js';
 import { formatRupiah, footerText, truncate } from '../helpers.js';
@@ -26,6 +29,8 @@ import { startJadibotAdminServer } from '../services/jadibot/adminPanel.js';
  * !listjadibot, !startjadibotuser, !jadibotconfirm, !jadibotreject.
  */
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '../..');
 const USER_COMMANDS = new Set(['jadibot']);
 const OWNER_COMMANDS = new Set([
   'stopjadibotall',
@@ -36,6 +41,9 @@ const OWNER_COMMANDS = new Set([
   'jadibotreject'
 ]);
 const INTERVAL_MS = 5 * 60 * 1000;
+const PROOF_MAX_BYTES = 5 * 1024 * 1024;
+const IMAGE_MIMES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+const DOC_MIMES = [...IMAGE_MIMES, 'application/pdf'];
 const inputKey = (jid) => `jb-input:${jid}`;
 const confirmKey = (jid) => `jb-confirm:${jid}`;
 const manualKey = (jid) => `jb-manual:${jid}`;
@@ -68,8 +76,22 @@ function formatDate(ts) {
   });
 }
 
+function trialPolicyText() {
+  const scope = config.jadibot.trialScope === 'owner' ? 'owner' : 'number';
+  return scope === 'owner'
+    ? `Trial gratis ${config.jadibot.trialHours} jam sekali per pemilik.`
+    : `Trial gratis ${config.jadibot.trialHours} jam sekali untuk setiap nomor bot.`;
+}
+
 function ownerNumber(record) {
   return record?.key || keyFromJid(record?.ownerJid);
+}
+
+function recordsOfOwner(jid) {
+  const key = keyFromJid(jid);
+  return db.listJbInstances().filter(
+    (record) => record.key === key || record.ownerNumber === key || keyFromJid(record.ownerJid) === key
+  );
 }
 
 async function showJadibotMenu(ctx) {
@@ -78,7 +100,7 @@ async function showJadibotMenu(ctx) {
     title: '🤖 Menu Jadi Bot',
     body:
       `Jadikan nomor lain sebagai bot *${config.bot.name}* dengan sesi terpisah dari bot utama.\n` +
-      `Trial gratis ${config.jadibot.trialHours} jam (sekali per nomor).\n\n` +
+      `${trialPolicyText()}\n\n` +
       `Ketik *${prefix}jadibot* untuk membuka menu ini lagi.`,
     footer: footerText(),
     buttonText: 'Pilih Menu',
@@ -105,13 +127,14 @@ function helpText() {
     '',
     `• *${p}jadibot* — buka menu jadi bot`,
     '• *Pairing Code* — masukkan nomor bot format 628xxxxxxxx tanpa +, lalu masukkan kode 8 digit di WhatsApp → Perangkat Tertaut → Tautkan dengan nomor telepon.',
-    '• *QR Code* — scan QR dari WhatsApp → Perangkat Tertaut. QR berlaku 60 detik dan dibatalkan setelah 3 menit tanpa scan.',
-    '• Trial gratis 24 jam hanya sekali per nomor.',
+    '• *QR Code* — masukkan nomor bot format 628xxxxxxxx, lalu scan QR dari WhatsApp → Perangkat Tertaut. QR berlaku 60 detik dan dibatalkan setelah 3 menit tanpa scan.',
+    `• ${trialPolicyText()}`,
     `• Paket berbayar menumpuk ke sisa masa aktif.`,
     `• Add-on Store wajib dibeli terpisah: ${formatRupiah(jbStoreAddon().harga)} / ${jbStoreAddon().hari} hari.`,
+    `• Bukti transfer manual: kirim gambar/dokumen (maks 5 MB) setelah order manual dibuat.`,
     '',
     '*Perintah di nomor bot jadibot:*',
-    `!menu, !store, !daftarproduk, !tambahproduk nama | harga | stok | kategori | gambar, !editproduk <id>, !hapusproduk <id>, !setkategori <id> <kategori>, !checkout <id>, !stok`,
+    `!menu, !store, !checkout <id> [jumlah], !stok, !daftarproduk, !tambahproduk nama | harga | stok | kategori | gambar, !editproduk <id>, !hapusproduk <id>, !setkategori <id> <kategori>, !setgambar <id>, !orderlist, !orderdone <id>, !orderbatal <id>`,
     '',
     '*Perintah owner:*',
     `${p}listjadibot, ${p}stopjadibotuser <nomor>, ${p}stopjadibotall [hapus], ${p}startjadibotuser <nomor>, ${p}jadibotconfirm <id>, ${p}jadibotreject <id>`
@@ -173,20 +196,25 @@ async function showPlanDetail(ctx, planId) {
 }
 
 async function showStatus(ctx) {
-  const key = keyFromJid(ctx.jid);
-  const record = db.getJbInstance(key) || db.findJbInstanceByNumber(key);
-  if (!record) {
+  const records = recordsOfOwner(ctx.jid);
+  if (!records.length) {
     await ctx.sendText('ℹ️ Kamu belum punya bot jadibot. Buka *!jadibot* untuk memulai trial.');
     return;
   }
   const now = Date.now();
-  const left = Math.max(0, Number(record.expiresAt || 0) - now);
+  const lines = records.slice(0, 10).map((record) => {
+    const left = Math.max(0, Number(record.expiresAt || 0) - now);
+    const storeLeft = Math.max(0, Number(record.storeExpiresAt || 0) - now);
+    return (
+      `• Nomor: *${record.number || record.key}*\n` +
+      `  Status: *${instanceStatusText(record, now)}*\n` +
+      `  Paket: ${record.plan || '-'} • aktif sampai ${formatDate(record.expiresAt)} WIB (${left > 0 ? `${Math.ceil(left / 86_400_000)} hari` : 'habis'})\n` +
+      `  Store: ${record.storeActive && storeLeft > 0 ? `aktif ${Math.ceil(storeLeft / 86_400_000)} hari` : 'nonaktif'}`
+    );
+  });
   await ctx.sendText(
-    `🤖 *Status Bot Jadibot*\n\nNomor: *${record.number || record.key}*\n` +
-      `Status: *${instanceStatusText(record, now)}*\n` +
-      `Paket: ${record.plan || '-'}\n` +
-      `Aktif sampai: ${formatDate(record.expiresAt)} WIB (${left > 0 ? `${Math.ceil(left / 86_400_000)} hari` : 'habis'})\n` +
-      `Trial terpakai: ${record.trialUsed ? 'ya' : 'belum'}`
+    `🤖 *Status Bot Jadibot*\n\n${lines.join('\n\n')}` +
+      (records.length > 10 ? `\n\n…dan ${records.length - 10} nomor lain.` : '')
   );
 }
 
@@ -208,18 +236,39 @@ async function startInputPairing(ctx) {
   );
 }
 
-async function handleBuy(ctx, planId, method) {
+async function startInputQr(ctx) {
+  setSession(inputKey(ctx.jid), { step: 'qr' }, 120_000);
+  await ctx.sendText(
+    '📱 *QR Code*\n\nKirim nomor bot yang akan ditautkan, format 628xxxxxxxx tanpa + (contoh *6281234567890*).\nKetik perintah lain untuk batal.'
+  );
+}
+
+async function startInputBuy(ctx, planId, method) {
+  setSession(inputKey(ctx.jid), { step: 'buy-number', planId, method }, 120_000);
+  await ctx.sendText(
+    `🧾 *Order ${planId === 'store' ? 'Add-on Store' : `Paket ${planId}`}*\n\n` +
+      'Kirim nomor bot yang akan diaktifkan, format 628xxxxxxxx tanpa + (contoh *6281234567890*).\n' +
+      'Ketik perintah lain untuk batal.'
+  );
+}
+
+async function handleBuy(ctx, planId, method, botNumber) {
   const manager = runtimeManager();
   if (!manager) {
     await ctx.sendText('❌ Layanan jadibot belum siap.');
     return;
   }
-  const number = keyFromJid(ctx.jid);
+  const target = isValidJbNumber(botNumber);
+  if (!target) {
+    await ctx.sendText('❌ Nomor bot tidak valid. Gunakan format 628xxxxxxxx tanpa + atau spasi. Ketuk paket di menu *jadibot* untuk mencoba lagi.');
+    return;
+  }
   const type = planId === 'store' ? 'store' : 'bot';
   const result = await createJbOrder({
     type,
     ownerJid: ctx.jid,
-    number,
+    number: target,
+    botNumber: target,
     planId,
     method,
     api: ctx.api
@@ -234,6 +283,7 @@ async function handleBuy(ctx, planId, method) {
     const lines = [
       `🧾 *Order ${order.id}*`,
       `Paket: *${order.paket}* • ${formatRupiah(order.harga)}`,
+      `Nomor bot: *${order.number}*`,
       `Ref pembayaran: *${invoice.paymentRef || order.payment_ref}*`,
       '',
       'Selesaikan pembayaran. Bot aktif otomatis setelah pembayaran sukses.'
@@ -252,10 +302,118 @@ async function handleBuy(ctx, planId, method) {
   }
   setSession(manualKey(ctx.jid), { orderId: order.id }, 24 * 60 * 60 * 1000);
   await ctx.sendText(
-    `🧾 *Order Manual ${order.id}*\nPaket: *${order.paket}* • ${formatRupiah(order.harga)}\nNomor: *${order.number}*\n\n` +
+    `🧾 *Order Manual ${order.id}*\nPaket: *${order.paket}* • ${formatRupiah(order.harga)}\nNomor bot: *${order.number}*\n\n` +
       `${config.jadibot.manualInstructions}\n\n` +
       'Setelah bukti dikirim, owner akan mengonfirmasi. Ketik *batal* untuk membatalkan.'
   );
+}
+
+function proofExtension(mimetype = '', type = 'image') {
+  const mime = String(mimetype || '').toLowerCase();
+  if (mime.includes('png')) return 'png';
+  if (mime.includes('webp')) return 'webp';
+  if (mime.includes('pdf')) return 'pdf';
+  if (mime.includes('jpeg') || mime.includes('jpg')) return 'jpg';
+  return type === 'document' ? 'bin' : 'jpg';
+}
+
+async function downloadProofMedia(ctx, message) {
+  if (typeof ctx.downloadMediaMessage === 'function') return ctx.downloadMediaMessage(message);
+  if (typeof ctx.downloadMedia === 'function') return ctx.downloadMedia(message);
+  const baileys = await import('baileys');
+  return baileys.downloadMediaMessage(message, 'buffer', {}, {
+    logger: ctx.logger,
+    reuploadRequest: ctx.sock?.updateMediaMessage
+  });
+}
+
+async function sendOwnersProof(ctx, order, { buffer, type, mimetype, ext, caption }) {
+  const payload =
+    type === 'image'
+      ? { image: buffer, caption }
+      : { document: buffer, mimetype: mimetype || 'application/pdf', fileName: `bukti-${order.id}.${ext}`, caption };
+  for (const number of config.owner.numbers || []) {
+    const jid = `${number}@s.whatsapp.net`;
+    try {
+      if (ctx.sock?.sendMessage) await ctx.sock.sendMessage(jid, payload, { antiban: false });
+      else await ctx.sendText(caption);
+    } catch {
+      try {
+        await ctx.sendText(caption);
+      } catch {
+        // Abaikan.
+      }
+    }
+  }
+}
+
+async function handleManualProof(ctx, order, prefix) {
+  const content = ctx.message?.message || {};
+  const image = content.imageMessage;
+  const doc = content.documentMessage;
+  const media = image || doc;
+  if (!media) return true;
+  const type = image ? 'image' : 'document';
+  const mimetype = String(media.mimetype || (image ? 'image/jpeg' : '')).toLowerCase();
+
+  // Batasi tipe bukti: gambar umum atau PDF.
+  const allowed = type === 'image' ? IMAGE_MIMES.includes(mimetype) : DOC_MIMES.includes(mimetype);
+  if (!allowed) {
+    await ctx.sendText('❌ Tipe bukti tidak didukung. Kirim gambar JPG/PNG/WEBP atau dokumen PDF.');
+    return true;
+  }
+  const declaredSize = Number(media.fileLength || media.fileSize || 0);
+  if (declaredSize > PROOF_MAX_BYTES) {
+    await ctx.sendText('❌ Bukti terlalu besar. Maksimal 5 MB.');
+    return true;
+  }
+  let buffer;
+  try {
+    buffer = await downloadProofMedia(ctx, { key: ctx.message.key, message: ctx.message.message });
+  } catch (error) {
+    await ctx.sendText(`❌ Gagal mengunduh bukti: ${error?.message || 'coba kirim ulang'}`);
+    return true;
+  }
+  if (!buffer || !buffer.length) {
+    await ctx.sendText('❌ Bukti kosong. Coba kirim ulang.');
+    return true;
+  }
+  if (buffer.length > PROOF_MAX_BYTES) {
+    await ctx.sendText('❌ Bukti terlalu besar. Maksimal 5 MB.');
+    return true;
+  }
+
+  const ext = proofExtension(mimetype, type);
+  const dir = path.resolve(ROOT, config.jadibot.proofDir || 'data/jadibot-proof');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    fs.chmodSync(dir, 0o700);
+  } catch {
+    // Abaikan filesystem tanpa chmod.
+  }
+  const safeId = String(order.id).replace(/[^a-zA-Z0-9_-]/g, '');
+  const proofPath = path.join(dir, `${safeId}.${ext}`);
+  fs.writeFileSync(proofPath, buffer, { mode: 0o600 });
+  try {
+    fs.chmodSync(proofPath, 0o600);
+  } catch {
+    // Abaikan.
+  }
+  db.updateJbOrder(order.id, {
+    proofPath,
+    proofType: type,
+    proofMime: mimetype,
+    proofAt: Date.now(),
+    bukti: type
+  });
+  await ctx.sendText(`✅ Bukti untuk order *${order.id}* diterima. Menunggu konfirmasi owner.`);
+  const caption =
+    `💳 *Bukti pembayaran jadibot*\nOrder: *${order.id}*\nNomor bot: ${order.number}\n` +
+    `Paket: ${order.paket} (${formatRupiah(order.harga)})\nTipe: ${type}` +
+    (buffer ? ` • ${Math.round(buffer.length / 1024)} KB` : '') +
+    `\n\nKetik *${prefix}jadibotconfirm ${order.id}* atau *${prefix}jadibotreject ${order.id}*.`;
+  await sendOwnersProof(ctx, order, { buffer, type, mimetype, ext, caption });
+  return true;
 }
 
 async function handleOwnerCommand(ctx, cmd, rest, prefix) {
@@ -281,7 +439,8 @@ async function handleOwnerCommand(ctx, cmd, rest, prefix) {
 
   if (cmd === 'stopjadibotall') {
     const removeSession = /\bhapus\b/i.test(rest);
-    const targets = db.listJbInstances().filter((record) => ['ACTIVE', 'TRIAL'].includes(record.status));
+    // Ambil target dari manager (termasuk socket yang tersambung walau status DB belum final).
+    const targets = manager?.listStopTargets ? manager.listStopTargets() : db.listJbInstances().filter((record) => ['ACTIVE', 'TRIAL'].includes(record.status));
     if (!targets.length) {
       await ctx.sendText('ℹ️ Tidak ada instance aktif untuk dihentikan.');
       return true;
@@ -340,7 +499,8 @@ async function handleOwnerCommand(ctx, cmd, rest, prefix) {
   }
 
   if (cmd === 'jadibotconfirm' || cmd === 'jadibotreject') {
-    const orderId = rest.split(/\s+/)[0];
+    const parts = rest.split(/\s+/);
+    const orderId = parts[0];
     if (!orderId) {
       await ctx.sendText(`Gunakan: *${prefix}${cmd} <id_order>*`);
       return true;
@@ -348,7 +508,7 @@ async function handleOwnerCommand(ctx, cmd, rest, prefix) {
     const result =
       cmd === 'jadibotconfirm'
         ? await confirmManualOrder(orderId, { manager, by: ctx.senderNumber || '' })
-        : await rejectManualOrder(orderId, { manager });
+        : await rejectManualOrder(orderId, { manager, reason: parts.slice(1).join(' ') || 'Ditolak admin.', by: ctx.senderNumber || '' });
     await ctx.sendText(result.ok ? `✅ Order *${orderId}* ${cmd === 'jadibotconfirm' ? 'dikonfirmasi dan diaktifkan' : 'ditolak'}.` : `❌ ${result.error}`);
     return true;
   }
@@ -416,8 +576,8 @@ async function handleInteraction(ctx, id) {
       await ctx.sendText('❌ Layanan jadibot belum siap.');
       return true;
     }
-    const result = await manager.startQr({ userJid: ctx.jid });
-    await ctx.sendText(result.ok ? '📱 QR sedang dibuat dan dikirim di chat ini. Scan lewat WhatsApp → Perangkat Tertaut.' : `❌ ${result.error}`);
+    // Nomor target bot diminta dulu sebelum QR dibuat.
+    await startInputQr(ctx);
     return true;
   }
   if (id === 'jb:paket') {
@@ -441,7 +601,8 @@ async function handleInteraction(ctx, id) {
     return true;
   }
   if (parts[1] === 'buy' && parts[2] && parts[3]) {
-    await handleBuy(ctx, parts[2], parts[3] === 'manual' ? 'manual' : 'auto');
+    // Nomor bot target diminta dulu sebelum order dibuat.
+    await startInputBuy(ctx, parts[2], parts[3] === 'manual' ? 'manual' : 'auto');
     return true;
   }
   if (parts[1] === 'confirm' || parts[1] === 'reject') {
@@ -453,7 +614,7 @@ async function handleInteraction(ctx, id) {
     const result =
       parts[1] === 'confirm'
         ? await confirmManualOrder(orderId, { manager, by: ctx.senderNumber || '' })
-        : await rejectManualOrder(orderId, { manager });
+        : await rejectManualOrder(orderId, { manager, by: ctx.senderNumber || '' });
     await ctx.sendText(result.ok ? `✅ Order *${orderId}* diproses.` : `❌ ${result.error}`);
     return true;
   }
@@ -503,9 +664,20 @@ export default {
     if (!config.features.jadibot) return false;
     const prefix = config.bot.prefix || '!';
     const raw = String(text || '').trim();
+
+    // Bukti pembayaran manual: gambar/dokumen bisa datang tanpa caption, jadi cek sebelum raw kosong.
+    const manualEarly = getSession(manualKey(ctx.jid));
+    const contentEarly = ctx.message?.message || {};
+    if (manualEarly && (contentEarly.imageMessage || contentEarly.documentMessage)) {
+      const order = db.getJbOrder(manualEarly.orderId);
+      if (order && order.status === 'PENDING') {
+        await handleManualProof(ctx, order, prefix);
+      }
+      return true;
+    }
     if (!raw) return false;
 
-    // Balasan konfirmasi owner (YA / YA HAPUS) atau input pairing.
+    // Balasan konfirmasi owner (YA / YA HAPUS) atau input pairing/QR/nomor target order.
     const confirm = getSession(confirmKey(ctx.jid));
     if (confirm) {
       if (raw.startsWith(prefix) || raw.startsWith('/')) {
@@ -541,24 +713,33 @@ export default {
         }
         await ctx.sendText('⏳ Menyiapkan kode pairing...');
         return true;
+      } else if (input.step === 'qr') {
+        const manager = runtimeManager();
+        clearSession(inputKey(ctx.jid));
+        if (!isValidJbNumber(raw)) {
+          await ctx.sendText('❌ Nomor bot tidak valid. Gunakan format 628xxxxxxxx tanpa + atau spasi. Ketuk *QR Code* di menu *jadibot* untuk mencoba lagi.');
+          return true;
+        }
+        if (!manager) {
+          await ctx.sendText('❌ Layanan jadibot belum siap.');
+          return true;
+        }
+        const result = await manager.startQr({ userJid: ctx.jid, number: raw });
+        await ctx.sendText(
+          result.ok
+            ? `📱 QR untuk nomor *${result.number}* sedang dibuat dan dikirim di chat ini. Scan lewat WhatsApp → Perangkat Tertaut.`
+            : `❌ ${result.error}`
+        );
+        return true;
+      } else if (input.step === 'buy-number') {
+        clearSession(inputKey(ctx.jid));
+        await handleBuy(ctx, input.planId, input.method, raw);
+        return true;
       }
     }
 
-    // Bukti pembayaran manual: user mengirim gambar/dokumen.
+    // Sesi manual: batal menunggu bukti.
     const manual = getSession(manualKey(ctx.jid));
-    const content = ctx.message?.message || {};
-    if (manual && (content.imageMessage || content.documentMessage)) {
-      const order = db.getJbOrder(manual.orderId);
-      if (order && order.status === 'PENDING') {
-        db.updateJbOrder(order.id, { bukti: content.documentMessage ? 'document' : 'image', buktiAt: Date.now() });
-        await ctx.sendText(`✅ Bukti untuk order *${order.id}* diterima. Menunggu konfirmasi owner.`);
-        await notifyOwners(
-          ctx,
-          `💳 *Bukti pembayaran jadibot*\nOrder: *${order.id}*\nNomor: ${order.number}\nPaket: ${order.paket} (${formatRupiah(order.harga)})\n\nKetik *${prefix}jadibotconfirm ${order.id}* atau *${prefix}jadibotreject ${order.id}*.`
-        );
-      }
-      return true;
-    }
     if (manual && /^batal$/i.test(raw)) {
       clearSession(manualKey(ctx.jid));
       await ctx.sendText('ℹ️ Menunggu bukti dibatalkan. Order tetap tersimpan.');
@@ -569,9 +750,10 @@ export default {
     if (!parsed) return false;
 
     if (USER_COMMANDS.has(parsed.cmd)) {
-      const arg = parsed.rest.split(/\s+/)[0]?.toLowerCase() || '';
+      const parts = parsed.rest.split(/\s+/);
+      const arg = parts[0]?.toLowerCase() || '';
       if (arg === 'pairing') {
-        const number = parsed.rest.split(/\s+/)[1];
+        const number = parts[1];
         if (number) {
           const manager = runtimeManager();
           const result = manager ? await manager.startPairing({ userJid: ctx.jid, number }) : { ok: false, error: 'Layanan jadibot belum siap.' };
@@ -581,7 +763,25 @@ export default {
         }
         return true;
       }
-      if (arg === 'qr') return (await handleInteraction(ctx, 'jb:qr')) || true;
+      if (arg === 'qr') {
+        const number = parts[1];
+        if (number) {
+          const manager = runtimeManager();
+          if (!manager) {
+            await ctx.sendText('❌ Layanan jadibot belum siap.');
+            return true;
+          }
+          const result = await manager.startQr({ userJid: ctx.jid, number });
+          await ctx.sendText(
+            result.ok
+              ? `📱 QR untuk nomor *${result.number}* sedang dibuat dan dikirim di chat ini.`
+              : `❌ ${result.error}`
+          );
+        } else {
+          await handleInteraction(ctx, 'jb:qr');
+        }
+        return true;
+      }
       if (arg === 'status') {
         await showStatus(ctx);
         return true;

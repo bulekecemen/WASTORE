@@ -2,21 +2,37 @@
  * Handler pesan untuk nomor jadibot. Terpisah total dari handler bot utama:
  * pesan instance tidak pernah diteruskan ke plugin bot utama.
  */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import config from '../../../config.js';
 import db from '../../db.js';
 import { formatRupiah, getText, truncate } from '../../helpers.js';
 import * as store from './store.js';
+import { getJadibotRuntime } from './runtime.js';
 
-const STORE_COMMANDS = new Set([
-  'store',
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '../../..');
+
+// Perintah PUBLIK: siapa saja yang chat ke bot instance boleh memakai.
+const PUBLIC_COMMANDS = new Set(['store', 'checkout', 'stok']);
+// Perintah PEMILIK: hanya pengirim yang nomornya cocok record.ownerJid atau pesan fromMe.
+const OWNER_COMMANDS = new Set([
   'tambahproduk',
   'editproduk',
   'hapusproduk',
-  'daftarproduk',
   'setkategori',
-  'checkout',
-  'stok'
+  'daftarproduk',
+  'orderlist',
+  'orderdone',
+  'orderbatal',
+  'setgambar'
 ]);
+const STORE_COMMANDS = new Set([...PUBLIC_COMMANDS, ...OWNER_COMMANDS]);
+const MENU_COMMANDS = new Set(['menu', 'start', 'help', 'bantuan']);
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+const digitsOf = (value) => String(value || '').replace(/@.*/, '').replace(/\D/g, '');
 
 function formatDate(ts) {
   if (!ts) return '-';
@@ -36,6 +52,30 @@ export function parsePipeArgs(rest = '') {
     .map((item) => item.trim());
 }
 
+function compactHelp(prefix) {
+  return [
+    '❓ Perintah tidak dikenal.',
+    '',
+    '*Perintah tersedia:*',
+    `• ${prefix}menu / ${prefix}bantuan`,
+    `• ${prefix}store — katalog produk`,
+    `• ${prefix}checkout <id> [jumlah]`,
+    `• ${prefix}stok — ringkasan stok`,
+    '',
+    `Perintah pemilik: ${prefix}daftarproduk, ${prefix}tambahproduk, ${prefix}editproduk, ${prefix}hapusproduk, ${prefix}setkategori, ${prefix}setgambar, ${prefix}orderlist, ${prefix}orderdone, ${prefix}orderbatal`
+  ].join('\n');
+}
+
+function mediaExtension(mimetype = '') {
+  const type = String(mimetype || '').toLowerCase();
+  if (type.includes('png')) return 'png';
+  if (type.includes('webp')) return 'webp';
+  if (type.includes('gif')) return 'gif';
+  if (type.includes('pdf')) return 'pdf';
+  if (type.includes('jpeg') || type.includes('jpg')) return 'jpg';
+  return 'jpg';
+}
+
 export function instanceMenuText(record, now = Date.now()) {
   const prefix = record.prefix || config.jadibot?.prefix || '!';
   const active = store.isStoreActive(record, now);
@@ -51,19 +91,79 @@ export function instanceMenuText(record, now = Date.now()) {
     `• ${prefix}menu — menu ini`,
     `• ${prefix}bantuan — bantuan`,
     `• ${prefix}store — katalog produk`,
-    `• ${prefix}daftarproduk — daftar produk (pemilik)`,
+    `• ${prefix}checkout <id> [jumlah]`,
+    `• ${prefix}stok — ringkasan stok`,
+    '',
+    '*Perintah pemilik:*',
+    `• ${prefix}daftarproduk — daftar produk`,
     `• ${prefix}tambahproduk nama | harga | stok | kategori | gambar`,
     `• ${prefix}editproduk <id> nama=.. | harga=.. | stok=.. | kategori=..`,
     `• ${prefix}hapusproduk <id>`,
     `• ${prefix}setkategori <id> <kategori>`,
-    `• ${prefix}checkout <id> [jumlah]`,
-    `• ${prefix}stok — ringkasan stok`,
+    `• ${prefix}setgambar <id> — balas/kirim gambar dengan caption ini`,
+    `• ${prefix}orderlist — daftar order toko`,
+    `• ${prefix}orderdone <id> — tandai order selesai`,
+    `• ${prefix}orderbatal <id> — batalkan order dan kembalikan stok`,
     '',
     `Masa aktif sampai: ${formatDate(record.expiresAt)} WIB`
   ].join('\n');
 }
 
-export function handleInstanceCommand({ record, message, reply, now = Date.now() } = {}) {
+// Unduh gambar produk dari pesan instance (bisa diinjeksi untuk uji).
+async function downloadInstanceMedia(message, args) {
+  if (typeof args.downloadMedia === 'function') return args.downloadMedia(message);
+  const baileys = await import('baileys');
+  return baileys.downloadMediaMessage(message, 'buffer', {}, { logger: args.logger || undefined });
+}
+
+function handleSetGambar({ record, message, reply, prefix, rest, number, args, now }) {
+  const id = rest.split(/\s+/)[0];
+  if (!id) {
+    reply(`Gunakan balasan gambar dengan caption: *${prefix}setgambar <id>*`);
+    return true;
+  }
+  const media = message?.message?.imageMessage;
+  if (!media) {
+    reply(`Kirim/balas gambar produk dengan caption *${prefix}setgambar <id>*.`);
+    return true;
+  }
+  const size = Number(media.fileLength || media.fileSize || 0);
+  if (size && size > MAX_IMAGE_BYTES) {
+    reply('❌ Gambar terlalu besar. Maksimal 5 MB.');
+    return true;
+  }
+  if (!store.getProduct(number, id)) {
+    reply('❌ Produk tidak ditemukan.');
+    return true;
+  }
+  return (async () => {
+    try {
+      const buffer = await downloadInstanceMedia(message, args);
+      if (!buffer || !buffer.length) throw new Error('Buffer kosong');
+      if (buffer.length > MAX_IMAGE_BYTES) {
+        reply('❌ Gambar terlalu besar. Maksimal 5 MB.');
+        return true;
+      }
+      const ext = mediaExtension(media.mimetype);
+      const dir = path.resolve(ROOT, config.jadibot?.mediaDir || 'data/jadibot-media', digitsOf(number));
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      try {
+        fs.chmodSync(dir, 0o700);
+      } catch {
+        // Abaikan filesystem tanpa chmod.
+      }
+      const filePath = path.join(dir, `${String(id).replace(/[^a-zA-Z0-9_-]/g, '')}.${ext}`);
+      fs.writeFileSync(filePath, buffer, { mode: 0o600 });
+      const result = store.setProductImage(number, id, filePath);
+      reply(result.ok ? `✅ Gambar produk *${id}* disimpan.` : `❌ ${result.error}`);
+    } catch (error) {
+      reply(`❌ Gagal mengunduh gambar: ${error?.message || 'tidak diketahui'}`);
+    }
+    return true;
+  })();
+}
+
+export function handleInstanceCommand({ record, message, reply, now = Date.now(), isOwnerDevice = false, ...args } = {}) {
   const text = String(getText(message) || '').trim();
   if (!text) return false;
   const prefix = record.prefix || config.jadibot?.prefix || '!';
@@ -71,12 +171,27 @@ export function handleInstanceCommand({ record, message, reply, now = Date.now()
   const cmd = match ? match[1].toLowerCase() : text.toLowerCase();
   const rest = match ? String(match[2] || '').trim() : '';
 
-  if (['menu', 'start', 'help', 'bantuan'].includes(cmd)) {
+  if (MENU_COMMANDS.has(cmd)) {
     reply(instanceMenuText(record, now));
     return true;
   }
 
+  // Prefix dikenal tetapi command tidak ada: balas bantuan singkat, bukan diam.
+  if (match && !STORE_COMMANDS.has(cmd)) {
+    reply(compactHelp(prefix));
+    return true;
+  }
+
   if (!STORE_COMMANDS.has(cmd)) return false;
+
+  // Otorisasi: perintah pemilik hanya untuk ownerJid atau pesan fromMe akun bot.
+  const ownerDigits = digitsOf(record.ownerJid);
+  const senderDigits = digitsOf(message?.key?.participant || message?.key?.remoteJid || '');
+  const isOwner = Boolean(isOwnerDevice) || (Boolean(ownerDigits) && senderDigits === ownerDigits);
+  if (OWNER_COMMANDS.has(cmd) && !isOwner) {
+    reply('⛔ Perintah ini khusus pemilik bot.');
+    return true;
+  }
 
   if (!store.isStoreActive(record, now)) {
     reply('ℹ️ Add-on *Store* belum aktif atau sudah berakhir. Bot tetap berjalan; beli/perpanjang add-on lewat chat bot utama.');
@@ -84,6 +199,7 @@ export function handleInstanceCommand({ record, message, reply, now = Date.now()
   }
 
   const number = record.number || record.key;
+
   if (cmd === 'store') {
     const products = store.listProducts(number);
     if (!products.length) {
@@ -93,7 +209,19 @@ export function handleInstanceCommand({ record, message, reply, now = Date.now()
     const lines = products
       .slice(0, 30)
       .map((item) => `• *${item.id}* ${truncate(item.nama, 40)} — ${formatRupiah(item.harga)} (stok ${item.stok}) [${item.kategori}]`);
-    reply(`🛒 *Katalog Toko*\n\n${lines.join('\n')}\n\nCheckout: *${prefix}checkout <id> [jumlah]*`);
+    const textKatalog = `🛒 *Katalog Toko*\n\n${lines.join('\n')}\n\nCheckout: *${prefix}checkout <id> [jumlah]*`;
+    // Kirim gambar produk utama bila ada.
+    const withImage = products.find((item) => item.gambar && fs.existsSync(item.gambar));
+    if (withImage) {
+      try {
+        const image = fs.readFileSync(withImage.gambar);
+        reply({ image, caption: textKatalog });
+        return true;
+      } catch {
+        // Gambar gagal dibaca: kirim teks saja.
+      }
+    }
+    reply(textKatalog);
     return true;
   }
 
@@ -163,19 +291,45 @@ export function handleInstanceCommand({ record, message, reply, now = Date.now()
     return true;
   }
 
+  if (cmd === 'setgambar') {
+    return handleSetGambar({ record, message, reply, prefix, rest, number, args, now });
+  }
+
   if (cmd === 'checkout') {
     const [id, qty] = rest.split(/\s+/);
     if (!id) {
       reply(`Gunakan: *${prefix}checkout <id> [jumlah]*`);
       return true;
     }
-    const sender = message?.key?.participant || message?.key?.remoteJid || '';
-    const result = store.checkout(number, id, { buyer: String(sender).split('@')[0], qty });
+    const senderRaw = String(message?.key?.participant || message?.key?.remoteJid || '');
+    const senderNumber = digitsOf(senderRaw);
+    const result = store.checkout(number, id, {
+      buyer: senderNumber || senderRaw.split('@')[0],
+      buyerJid: senderRaw,
+      buyerNumber: senderNumber,
+      qty: qty === undefined ? 1 : qty,
+      now
+    });
     reply(
       result.ok
         ? `✅ Checkout berhasil.\nOrder: *${result.order.id}*\nProduk: *${result.order.nama}* x${result.order.qty}\nTotal: *${formatRupiah(result.order.total)}*\nSisa stok: ${result.product.stok}`
         : `❌ ${result.error}`
     );
+    if (result.ok) {
+      // Notifikasi ke pemilik instance lewat bot utama (tidak menunda balasan pembeli).
+      try {
+        const manager = getJadibotRuntime()?.manager;
+        const ownerJid = record.ownerJid || `${ownerDigits}@s.whatsapp.net`;
+        if (manager?.notifyUser && ownerDigits) {
+          void manager.notifyUser(
+            ownerJid,
+            `🛒 *Order toko baru* di bot *${number}*\nOrder: *${result.order.id}*\nProduk: ${result.order.nama} x${result.order.qty}\nTotal: *${formatRupiah(result.order.total)}*\nPembeli: ${result.order.buyerNumber || result.order.buyer || '-'}`
+          );
+        }
+      } catch {
+        // Notifikasi gagal tidak membatalkan order.
+      }
+    }
     return true;
   }
 
@@ -185,6 +339,45 @@ export function handleInstanceCommand({ record, message, reply, now = Date.now()
       ? products.map((item) => `• *${item.id}* ${truncate(item.nama, 30)}: ${item.stok}`).join('\n')
       : 'Belum ada produk.';
     reply(`📊 *Stok Toko*\n\n${lines}\n\nTotal stok: *${store.totalStock(number)}*`);
+    return true;
+  }
+
+  if (cmd === 'orderlist') {
+    const orders = store.listOrders(number);
+    if (!orders.length) {
+      reply('📋 Belum ada order toko.');
+      return true;
+    }
+    const lines = orders
+      .slice(-20)
+      .reverse()
+      .map(
+        (order) =>
+          `• *${order.id}* — ${order.status} • ${truncate(order.nama, 30)} x${order.qty} • ${formatRupiah(order.total)} • pembeli ${order.buyerNumber || order.buyer || '-'}`
+      );
+    reply(`📋 *Order Toko (${orders.length})*\n\n${lines.join('\n')}\n\nSelesai: *${prefix}orderdone <id>*\nBatal: *${prefix}orderbatal <id>*`);
+    return true;
+  }
+
+  if (cmd === 'orderdone') {
+    const id = rest.split(/\s+/)[0];
+    if (!id) {
+      reply(`Gunakan: *${prefix}orderdone <id>*`);
+      return true;
+    }
+    const result = store.setOrderStatus(number, id, 'DONE', { now });
+    reply(result.ok ? `✅ Order *${result.order.id}* ditandai DONE.` : `❌ ${result.error}`);
+    return true;
+  }
+
+  if (cmd === 'orderbatal') {
+    const id = rest.split(/\s+/)[0];
+    if (!id) {
+      reply(`Gunakan: *${prefix}orderbatal <id>*`);
+      return true;
+    }
+    const result = store.setOrderStatus(number, id, 'CANCELED', { now });
+    reply(result.ok ? `✅ Order *${result.order.id}* dibatalkan dan stok dikembalikan.` : `❌ ${result.error}`);
     return true;
   }
 

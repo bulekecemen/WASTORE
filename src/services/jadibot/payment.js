@@ -4,12 +4,13 @@
  * dikonfirmasi owner lewat chat atau panel admin. Aktivasi selalu idempoten.
  */
 import config from '../../../config.js';
-import db from '../../db.js';
+import db, { flushDatabase } from '../../db.js';
 import { formatRupiah, makeRefId } from '../../helpers.js';
 import { getJadibotRuntime } from './runtime.js';
 import { unwrapData } from '../../sekalipay.js';
 
 export const DAY_MS = 86_400_000;
+const PENDING_ORDER_TTL_MS = 24 * 3_600_000;
 const PAID_STATUSES = new Set(['paid', 'completed', 'success', 'succeeded']);
 const FAILED_STATUSES = new Set(['failed', 'canceled', 'cancelled', 'refunded', 'expired']);
 
@@ -149,10 +150,20 @@ async function verifyPaidAmount(event, order, api) {
   return false;
 }
 
-export async function createJbOrder({ type = 'bot', ownerJid = '', number = '', planId = '', method = 'auto', api, now = Date.now() } = {}) {
-  const key = String(ownerJid || '').replace(/@.*/, '').replace(/\D/g, '') || normalizeJbNumber(number);
-  const target = normalizeJbNumber(number);
-  if (!key || !target) return { ok: false, error: 'Nomor tidak valid.' };
+export async function createJbOrder({
+  type = 'bot',
+  ownerJid = '',
+  number = '',
+  botNumber = '',
+  planId = '',
+  method = 'auto',
+  api,
+  now = Date.now()
+} = {}) {
+  const ownerNumber = String(ownerJid || '').replace(/@.*/, '').replace(/\D/g, '');
+  // number/botNumber = nomor bot target (bukan nomor pemesan).
+  const target = normalizeJbNumber(botNumber || number);
+  if (!ownerNumber || !target) return { ok: false, error: 'Nomor bot tidak valid. Gunakan format 628xxxxxxxx.' };
 
   let paket;
   let harga;
@@ -175,6 +186,7 @@ export async function createJbOrder({ type = 'bot', ownerJid = '', number = '', 
     id,
     type,
     ownerJid: String(ownerJid || ''),
+    ownerNumber,
     number: target,
     paket,
     harga,
@@ -185,10 +197,16 @@ export async function createJbOrder({ type = 'bot', ownerJid = '', number = '', 
     bukti: '',
     waktu: now
   });
+  // Order baru langsung ditulis sinkron agar aman bila proses mati.
+  flushDatabase();
 
   if (order.method === 'auto') {
     const invoice = await createAutoInvoice(order, api);
-    if (!invoice.ok) return { ok: false, error: invoice.error, order: db.getJbOrder(id) };
+    if (!invoice.ok) {
+      flushDatabase();
+      return { ok: false, error: invoice.error, order: db.getJbOrder(id) };
+    }
+    flushDatabase();
     return { ok: true, order: db.getJbOrder(id), invoice };
   }
   return { ok: true, order };
@@ -202,18 +220,24 @@ export async function applyPaidOrder(order, { manager, now = Date.now() } = {}) 
     return { ok: false, error: 'ORDER_NOT_PENDING' };
   }
   db.updateJbOrder(order.id, { status: 'PAID', paidAt: now, updatedAt: now });
+  // Tulis DB sinkron tepat setelah status PAID agar tidak hilang bila proses mati.
+  flushDatabase();
   const days = Number(order.days) || 0;
 
   if (order.type === 'store') {
-    const record = db.findJbInstanceByNumber(order.number) || db.getJbInstance(order.number) || null;
+    const record = db.getJbInstance(order.number) || db.findJbInstanceByNumber(order.number) || null;
     const base = Math.max(now, Number(record?.storeExpiresAt || 0));
-    db.setJbInstance(record?.key || order.number, {
+    const key = record?.key || order.number;
+    db.setJbInstance(key, {
       ...(record || {}),
-      number: order.number,
+      key,
+      ownerJid: record?.ownerJid || order.ownerJid || `${order.ownerNumber || order.number}@s.whatsapp.net`,
+      number: record?.number || order.number,
       status: record?.status || 'PENDING',
       storeActive: true,
       storeExpiresAt: base + days * DAY_MS
     });
+    flushDatabase();
     await notifyUser(manager, order.ownerJid, `✅ Add-on Store aktif untuk *${order.number}* sampai ${new Date(base + days * DAY_MS).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB.`);
   } else {
     await manager?.activate?.({
@@ -224,6 +248,7 @@ export async function applyPaidOrder(order, { manager, now = Date.now() } = {}) 
       orderId: order.id,
       now
     });
+    flushDatabase();
   }
   return { ok: true, order: db.getJbOrder(order.id) };
 }
@@ -237,7 +262,10 @@ export async function handleJadibotWebhook({ event, api, manager, now = Date.now
 
   const status = String(event.status || '').toLowerCase();
   if (FAILED_STATUSES.has(status)) {
-    if (order.status === 'PENDING') db.updateJbOrder(order.id, { status: 'CANCELED', canceledAt: now });
+    if (order.status === 'PENDING') {
+      db.updateJbOrder(order.id, { status: 'CANCELED', canceledAt: now });
+      flushDatabase();
+    }
     return { ok: true, handled: status, order: db.getJbOrder(order.id) };
   }
   if (!PAID_STATUSES.has(status)) return { ok: true, handled: 'pending' };
@@ -258,19 +286,22 @@ export async function confirmManualOrder(orderId, { manager, now = Date.now(), b
   const order = db.getJbOrder(orderId);
   if (!order) return { ok: false, error: 'Order tidak ditemukan.' };
   if (order.status !== 'PENDING') return { ok: false, error: `Order sudah ${order.status}.` };
-  if (!order.bukti) return { ok: false, error: 'Bukti pembayaran belum dikirim user.' };
+  // Bukti harus tersimpan di disk (proofPath), bukan hanya penanda tipe.
+  if (!order.proofPath || !order.bukti) return { ok: false, error: 'Bukti pembayaran belum dikirim user.' };
   db.updateJbOrder(order.id, { confirmedBy: String(by || '') });
   const result = await applyPaidOrder(order, { manager, now });
+  if (result.ok) flushDatabase();
   return result.ok ? { ok: true, order: result.order } : result;
 }
 
-export async function rejectManualOrder(orderId, { manager, now = Date.now(), reason = 'Ditolak admin.' } = {}) {
+export async function rejectManualOrder(orderId, { manager, now = Date.now(), reason = 'Ditolak admin.', by = '' } = {}) {
   manager = manager || getJadibotRuntime()?.manager;
   const order = db.getJbOrder(orderId);
   if (!order) return { ok: false, error: 'Order tidak ditemukan.' };
   if (!['PENDING', 'PAID'].includes(order.status)) return { ok: false, error: `Order sudah ${order.status}.` };
   if (order.status === 'PAID') return { ok: false, error: 'Order sudah PAID dan tidak bisa ditolak.' };
-  db.updateJbOrder(order.id, { status: 'REJECTED', rejectedAt: now, rejectReason: reason });
+  db.updateJbOrder(order.id, { status: 'REJECTED', rejectedAt: now, rejectReason: reason, rejectedBy: String(by || '') });
+  flushDatabase();
   await notifyUser(manager, order.ownerJid, `❌ Pembayaran manual order *${order.id}* ditolak. Alasan: ${reason}`);
   return { ok: true, order: db.getJbOrder(order.id) };
 }
@@ -279,6 +310,23 @@ export async function rejectManualOrder(orderId, { manager, now = Date.now(), re
 export async function checkJadibotExpiry({ manager, now = Date.now(), logger } = {}) {
   let closed = 0;
   let warned = 0;
+  let expiredOrders = 0;
+  // Order PENDING (manual maupun otomatis) lewat 24 jam ditandai EXPIRED.
+  for (const order of db.listJbOrders()) {
+    if (order.status !== 'PENDING') continue;
+    const age = now - Number(order.createdAt || order.waktu || 0);
+    if (age <= PENDING_ORDER_TTL_MS) continue;
+    db.updateJbOrder(order.id, { status: 'EXPIRED', expiredAt: now });
+    expiredOrders += 1;
+    if (order.method === 'manual') {
+      await notifyUser(
+        manager,
+        order.ownerJid,
+        `⌛ Order *${order.id}* kedaluwarsa karena bukti/konfirmasi belum diterima dalam 24 jam. Silakan buat order baru.`
+      );
+    }
+  }
+  if (expiredOrders) flushDatabase();
   for (const record of db.listJbInstances()) {
     try {
       if (['ACTIVE', 'TRIAL'].includes(record.status)) {
@@ -311,7 +359,7 @@ export async function checkJadibotExpiry({ manager, now = Date.now(), logger } =
     }
   }
   manager?.purgeSessions?.(now);
-  return { closed, warned };
+  return { closed, warned, expiredOrders };
 }
 
 /** Polling cadangan untuk order otomatis bila webhook belum masuk. */
@@ -322,7 +370,8 @@ export async function pollPendingJbOrders({ api, manager, logger, now = Date.now
   let paid = 0;
   for (const order of db.listJbOrders()) {
     if (order.status !== 'PENDING' || order.method !== 'auto' || !order.payment_ref) continue;
-    if (now - Number(order.createdAt || 0) > 24 * 3_600_000) continue;
+    // Order lewat 24 jam tidak dipolling lagi (ditandai EXPIRED oleh checkJadibotExpiry).
+    if (now - Number(order.createdAt || 0) > PENDING_ORDER_TTL_MS) continue;
     checked += 1;
     try {
       const response = await api.transaction(order.payment_ref);

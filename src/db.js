@@ -21,7 +21,8 @@ const emptyData = () => ({
   jbInstances: {},
   jbOrders: {},
   jbStoreProducts: {},
-  jbStoreOrders: {}
+  jbStoreOrders: {},
+  jbTrials: {}
 });
 
 function load() {
@@ -45,7 +46,8 @@ function load() {
       jbOrders: parsed.jbOrders && typeof parsed.jbOrders === 'object' ? parsed.jbOrders : {},
       jbStoreProducts:
         parsed.jbStoreProducts && typeof parsed.jbStoreProducts === 'object' ? parsed.jbStoreProducts : {},
-      jbStoreOrders: parsed.jbStoreOrders && typeof parsed.jbStoreOrders === 'object' ? parsed.jbStoreOrders : {}
+      jbStoreOrders: parsed.jbStoreOrders && typeof parsed.jbStoreOrders === 'object' ? parsed.jbStoreOrders : {},
+      jbTrials: parsed.jbTrials && typeof parsed.jbTrials === 'object' ? parsed.jbTrials : {}
     };
   } catch (error) {
     console.error(`Gagal membaca database (${filePath}): ${error.message}. Mulai dengan data kosong.`);
@@ -60,7 +62,9 @@ export function flushDatabase() {
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     const tmp = `${filePath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+    // File DB berisi data pelanggan: tulis dengan permission ketat (0600).
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+    fs.chmodSync(tmp, 0o600);
     fs.renameSync(tmp, filePath);
   } catch (error) {
     console.error(`Gagal menyimpan database: ${error.message}`);
@@ -521,10 +525,38 @@ const db = {
     return data.jbStoreOrders[id];
   },
 
+  getJbStoreOrder(id) {
+    return data.jbStoreOrders[String(id)] || null;
+  },
+
+  updateJbStoreOrder(id, patch = {}) {
+    const record = data.jbStoreOrders[String(id)];
+    if (!record) return null;
+    Object.assign(record, patch, { updatedAt: Date.now() });
+    scheduleSave();
+    return record;
+  },
+
   listJbStoreOrders(number) {
     return Object.values(data.jbStoreOrders || {})
       .filter((order) => String(order.instance_number) === String(number))
       .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+  },
+
+  // Daftar nomor bot yang sudah pernah memakai trial (kebijakan trial per nomor).
+  hasJbTrial(number) {
+    const digits = String(number || '').replace(/\D/g, '');
+    return Boolean(digits && data.jbTrials[digits]);
+  },
+
+  markJbTrial(number) {
+    const digits = String(number || '').replace(/\D/g, '');
+    if (!digits) return false;
+    if (!data.jbTrials[digits]) {
+      data.jbTrials[digits] = { at: Date.now() };
+      scheduleSave();
+    }
+    return true;
   },
 
   // ---------- Setelan bot (akszyn) ----------

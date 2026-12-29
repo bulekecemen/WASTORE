@@ -1,7 +1,7 @@
 # Log Uji Jadibot
 
 Uji otomatis lewat `npm run smoke` (socket WhatsApp tiruan, gateway tiruan, tanpa jaringan).
-Hasil akhir: 132 test lulus, 0 gagal.
+Hasil akhir: 139 test lulus, 0 gagal.
 
 | # | Skenario | Hasil | Catatan / perbaikan |
 |---|----------|-------|---------------------|
@@ -16,5 +16,13 @@ Hasil akhir: 132 test lulus, 0 gagal.
 | 9 | Isolasi: error satu instance tidak keluar ke proses utama dan tercatat di log; pesan instance tidak ke bot utama; instance lain tidak ikut mati | Lulus | Perbaikan: balasan instance dibungkus try/catch agar error kirim tidak bocor. |
 | 10 | Edge: reconnect tanpa instance ganda; dua permintaan nomor sama tidak membuat dua socket; pesan sebelum siap tidak hilang; restore dari DB hanya menyambungkan yang aktif | Lulus | - |
 | 11 | Pembayaran otomatis kontrak gateway: webhook tanpa `price` (hanya `amount` + fee) dicek ke gateway; nominal kurang ditolak tanpa mengunci event ID; webhook tidak masuk dipulihkan polling transaksi; respons invoice hilang dipulihkan dengan ref yang sama | Lulus | Perbaikan: ref invoice = ID order (deterministik), pemulihan saat timeout/5xx, verifikasi nominal lewat `transaction`, polling tiap `PAYMENT_POLL_INTERVAL_MS`, event webhook gagal tidak ditandai selesai. |
+
+| 12 | F1/F7/F12: perintah pemilik toko ditolak untuk pembeli, pemilik `fromMe` diterima; perintah publik tetap jalan; checkout terkunci + qty 1–100; order toko (PENDING/DONE/CANCELED, restock) + notifikasi pemilik; command tak dikenal dibalas bantuan | Lulus | Perbaikan: otorisasi perintah toko, lock stok, status order, image produk. |
+| 13 | F2: order paket terikat nomor bot target; satu pemilik dengan dua nomor bot; bayar B hanya mengaktifkan B; `activate` tidak menimpa nomor/record lain | Lulus | Perbaikan: kunci instance = nomor bot target, `ownerNumber` disimpan terpisah. |
+| 14 | F3/F13/F5: alur beli meminta nomor bot; bukti gambar tanpa caption diunduh, disimpan `0600`, diteruskan ke owner dengan caption lengkap; tipe/ukuran salah ditolak | Lulus | Perbaikan: `proofPath`/`proofType`/`proofAt`, batas 5 MB, typo caption manual. |
+| 15 | F4/F11: flush sinkron setelah order baru dan PAID (dicek dari file DB); order PENDING manual/otomatis lewat 24 jam jadi EXPIRED + notifikasi | Lulus | Perbaikan: `flushDatabase` sinkron dan expiry order. |
+| 16 | F10: `stopjadibotall` menghitung target dari manager (termasuk socket dengan status DB belum final), hanya socket target ditutup, `stoppedAt`/`stoppedBy`/`stopReason` tersimpan | Lulus | Perbaikan: `listStopTargets`, hasil `total/stopped/failed/numbers`. |
+| 17 | F5/F9: alur QR lewat plugin meminta nomor target, folder sesi & caption QR memakai nomor target; scope trial `owner` vs `number` | Lulus | Perbaikan: `JADIBOT_TRIAL_SCOPE`, daftar `jbTrials`. |
+| 18 | F6: panel admin menolak token di query string, login form + cookie HttpOnly, header `x-admin-token` untuk API, CSRF pada aksi, rate limit login gagal, bukti hanya untuk pemegang token, stop semua redirect dengan pesan hasil + `stopReason` | Lulus | Perbaikan: sesi panel, CSRF, rate limit, bind `127.0.0.1`. |
 
 Belum diuji: perilaku nyata di Termux dan WhatsApp asli (pairing/QR ke server WhatsApp, webhook gateway asli, panel admin di browser). Sandbox tidak punya `PAYMENT_API_KEY`/`PAYMENT_WEBHOOK_SECRET`, jadi kontrak gateway diuji dengan server SekaliPay tiruan yang mengikuti format yang sama dengan bot utama.

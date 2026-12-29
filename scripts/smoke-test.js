@@ -4524,7 +4524,7 @@ await test('jadibot 2: QR terkirim sebagai gambar, refresh 60 detik, batal 3 men
   config.jadibot.qrTimeoutMs = 90;
   const { manager, fake } = newJbManager();
   jbMainSent.length = 0;
-  assert.equal((await manager.startQr({ userJid: '6287700000203@s.whatsapp.net' })).ok, true);
+  assert.equal((await manager.startQr({ userJid: '6287700000203@s.whatsapp.net', number: '6287700000203' })).ok, true);
   const sock = fake.created[0];
   sock.emit('qr', 'qr-string-1');
   await sleep(15);
@@ -4535,7 +4535,7 @@ await test('jadibot 2: QR terkirim sebagai gambar, refresh 60 detik, batal 3 men
   assert.ok(jbMainSent.filter((entry) => Buffer.isBuffer(entry.content.image)).length >= 2, 'QR di-refresh setelah interval');
 
   jbMainSent.length = 0;
-  assert.equal((await manager.startQr({ userJid: '6287700000204@s.whatsapp.net' })).ok, true);
+  assert.equal((await manager.startQr({ userJid: '6287700000204@s.whatsapp.net', number: '6287700000204' })).ok, true);
   const sock2 = fake.created[1];
   sock2.emit('qr', 'qr-string-2');
   await sleep(120);
@@ -4631,7 +4631,7 @@ await test('jadibot 5: pembayaran manual konfirmasi aktif, tolak batalkan dan ki
   const order = created.order;
   const beforeConfirm = await jbPayment.confirmManualOrder(order.id, { manager });
   assert.equal(beforeConfirm.ok, false, 'tanpa bukti tidak bisa dikonfirmasi');
-  db.updateJbOrder(order.id, { bukti: 'image' });
+  db.updateJbOrder(order.id, { bukti: 'image', proofPath: 'data/smoke-jadibot/proof-test-5.jpg', proofType: 'image' });
   const confirmed = await jbPayment.confirmManualOrder(order.id, { manager, by: 'owner' });
   assert.equal(confirmed.ok, true, confirmed.error || '');
   assert.equal(db.getJbOrder(order.id).status, 'PAID');
@@ -4639,7 +4639,7 @@ await test('jadibot 5: pembayaran manual konfirmasi aktif, tolak batalkan dan ki
   assert.ok(db.getJbInstance('6287700000207').expiresAt > Date.now() + 29 * 86_400_000, 'paket 30 hari aktif');
 
   const rejectedOrder = (await jbPayment.createJbOrder({ type: 'bot', ownerJid: '6287700000208@s.whatsapp.net', number: '6287700000208', planId: 'mingguan', method: 'manual', api })).order;
-  db.updateJbOrder(rejectedOrder.id, { bukti: 'image' });
+  db.updateJbOrder(rejectedOrder.id, { bukti: 'image', proofPath: 'data/smoke-jadibot/proof-test-5b.jpg', proofType: 'image' });
   jbMainSent.length = 0;
   const rejected = await jbPayment.rejectManualOrder(rejectedOrder.id, { manager, reason: 'Bukti buram' });
   assert.equal(rejected.ok, true);
@@ -4716,7 +4716,7 @@ await test('jadibot 7: add-on store (belum bayar ditolak, PAID jalan, expired no
   const { manager } = newJbManager();
   const order = (await jbPayment.createJbOrder({ type: 'store', ownerJid: `${numberA}@s.whatsapp.net`, number: numberA, method: 'manual', api })).order;
   assert.equal(order.harga, jbPayment.jbStoreAddon().harga);
-  db.updateJbOrder(order.id, { bukti: 'image' });
+  db.updateJbOrder(order.id, { bukti: 'image', proofPath: 'data/smoke-jadibot/proof-test-7.jpg', proofType: 'image' });
   assert.equal((await jbPayment.confirmManualOrder(order.id, { manager })).ok, true);
   const activeA = db.getJbInstance(numberA);
   assert.equal(activeA.storeActive, true);
@@ -4909,7 +4909,8 @@ await test('jadibot 10: edge koneksi (reconnect tanpa dobel, permintaan ganda, p
   // Pesan masuk sebelum sesi siap tidak hilang dan tidak crash.
   await manager.closeAll();
   db.setJbInstance(number, { status: 'TRIAL', expiresAt: Date.now() + 86_400_000, trialUsed: true });
-  await manager.startQr({ userJid: `${number}@s.whatsapp.net` });
+  assert.equal((await manager.startQr({ userJid: `${number}@s.whatsapp.net` })).ok, false, 'QR tanpa nomor target ditolak');
+  await manager.startQr({ userJid: `${number}@s.whatsapp.net`, number });
   const earlySock = fake.created[fake.created.length - 1];
   earlySock.emit('message', { key: { remoteJid: '6287700000666@s.whatsapp.net', fromMe: false }, message: { conversation: '!menu' } });
   earlySock.emit('open');
@@ -5015,6 +5016,482 @@ await test('jadibot 11: webhook asli tanpa price cek gateway, nominal kurang dit
     assert.equal(db.getJbOrder(createdD.order.id).status, 'PAID');
   } finally {
     config.payment.webhook.secret = prevSecret;
+  }
+});
+
+await test('jadibot 12: otorisasi toko (publik vs pemilik/fromMe), checkout terkunci, qty, order toko, prefix tak dikenal', async () => {
+  const { manager, fake } = newJbManager();
+  jbRuntime.setJadibotRuntime({ manager, api, logger, getSock: () => jbMainSock });
+  try {
+    const bot = '6287700000301';
+    const buyer = '6287700000400';
+    const inst = await pairAndOpen(manager, fake, bot, { withFile: true });
+    const active = db.setJbInstance(bot, {
+      status: 'ACTIVE',
+      plan: 'bulanan',
+      trialUsed: true,
+      expiresAt: Date.now() + 30 * 86_400_000,
+      storeActive: true,
+      storeExpiresAt: Date.now() + 30 * 86_400_000,
+      ownerJid: `${bot}@s.whatsapp.net`
+    });
+    const sockRef = manager.getInstance(bot).socket;
+    const send = async (text, { jid = buyer, fromMe = false } = {}) => {
+      const live = manager.getInstance(bot);
+      if (live) live.rate = [];
+      sockRef.sent.length = 0;
+      sockRef.emit('message', {
+        key: { remoteJid: `${jid}@s.whatsapp.net`, fromMe },
+        message: { conversation: text }
+      });
+      await sleep(25);
+      return sockRef.sent.map((entry) => entry.content.text || '').join('\n');
+    };
+
+    // Pemilik dari HP bot (fromMe) menambah produk.
+    let reply = await send('!tambahproduk Kaos | 50000 | 5 | Baju', { fromMe: true });
+    assert.ok(/ditambahkan/.test(reply), `owner fromMe bisa tambah produk: ${reply}`);
+    const product = jbStore.listProducts(bot).find((item) => item.nama === 'Kaos');
+    assert.ok(product, 'produk tersimpan');
+
+    // Pembeli ditolak pada perintah pemilik, DB tidak berubah.
+    reply = await send(`!hapusproduk ${product.id}`);
+    assert.ok(/khusus pemilik bot/.test(reply), `pembeli ditolak hapus: ${reply}`);
+    assert.ok(jbStore.getProduct(bot, product.id), 'produk tidak terhapus oleh pembeli');
+    reply = await send('!daftarproduk');
+    assert.ok(/khusus pemilik bot/.test(reply), 'daftar produk khusus pemilik');
+
+    // Pembeli tetap boleh memakai perintah publik.
+    reply = await send('!store');
+    assert.ok(/Katalog Toko/.test(reply) && /Kaos/.test(reply), 'pembeli bisa lihat katalog');
+    jbMainSent.length = 0;
+    reply = await send(`!checkout ${product.id} 2`);
+    assert.ok(/Checkout berhasil/.test(reply), `pembeli bisa checkout: ${reply}`);
+    assert.equal(jbStore.getProduct(bot, product.id).stok, 3);
+    const order = db.listJbStoreOrders(bot)[0];
+    assert.equal(order.buyerNumber, buyer);
+    assert.equal(order.buyerJid, `${buyer}@s.whatsapp.net`);
+    assert.equal(order.status, 'PENDING');
+    assert.ok(order.createdAt, 'createdAt tercatat');
+    await sleep(10);
+    assert.ok(jbMainSent.some((entry) => /Order toko baru/.test(entry.content.text || '') && entry.content.text.includes(order.id)), 'pemilik dapat notifikasi order');
+
+    // Validasi qty dan lock stok.
+    reply = await send(`!checkout ${product.id} 0`);
+    assert.ok(/Jumlah harus angka 1 sampai 100/.test(reply), 'qty 0 ditolak');
+    reply = await send(`!checkout ${product.id} 101`);
+    assert.ok(/Jumlah harus angka 1 sampai 100/.test(reply), 'qty 101 ditolak');
+    jbStore.editProduct(bot, product.id, {});
+    db.setJbStoreProduct(bot, product.id, { ...jbStore.getProduct(bot, product.id), lockedUntil: Date.now() + 10_000 });
+    reply = await send(`!checkout ${product.id} 1`);
+    assert.ok(/sedang diproses/.test(reply), 'lock menolak checkout bersamaan');
+    assert.equal(jbStore.getProduct(bot, product.id).stok, 3, 'stok tidak berkurang saat terkunci');
+    db.setJbStoreProduct(bot, product.id, { ...jbStore.getProduct(bot, product.id), lockedUntil: 0 });
+    assert.equal(jbStore.checkout(bot, product.id, { qty: 1.5 }).ok, false, 'qty pecahan ditolak');
+
+    // Prefix dikenal tetapi command tidak ada: balas bantuan singkat.
+    reply = await send('!perintahngawur');
+    assert.ok(/Perintah tidak dikenal/.test(reply) && /Perintah tersedia/.test(reply), 'command tak dikenal dibalas bantuan');
+
+    // Perintah order pemilik.
+    reply = await send('!orderlist', { fromMe: true });
+    assert.ok(reply.includes(order.id), 'orderlist menampilkan order');
+    reply = await send(`!orderdone ${order.id}`, { fromMe: true });
+    assert.ok(/ditandai DONE/.test(reply), 'orderdone berhasil');
+    assert.equal(db.getJbStoreOrder(order.id).status, 'DONE');
+    reply = await send(`!checkout ${product.id} 2`);
+    const order2 = db.listJbStoreOrders(bot).find((item) => item.id !== order.id);
+    assert.ok(order2, 'order kedua dibuat');
+    reply = await send(`!orderbatal ${order2.id}`, { fromMe: true });
+    assert.ok(/dibatalkan dan stok dikembalikan/.test(reply), 'orderbatal berhasil');
+    assert.equal(db.getJbStoreOrder(order2.id).status, 'CANCELED');
+    assert.equal(jbStore.getProduct(bot, product.id).stok, 3, 'stok kembali setelah batal');
+
+    // fromMe yang bukan perintah tidak dibalas (mencegah loop balasan bot).
+    reply = await send('halo ini balasan bot', { fromMe: true });
+    assert.equal(reply, '', 'balasan bot non-perintah diabaikan');
+
+    // Pemilik fromMe menghapus produk.
+    reply = await send(`!hapusproduk ${product.id}`, { fromMe: true });
+    assert.ok(/dihapus/.test(reply), 'owner fromMe bisa hapus');
+    assert.equal(jbStore.getProduct(bot, product.id), null);
+    assert.equal(active.number, bot);
+    await manager.closeAll();
+  } finally {
+    jbRuntime.setJadibotRuntime(jbOriginalRuntime);
+  }
+});
+
+await test('jadibot 13: order paket terikat nomor bot target, aktivasi tidak menimpa nomor lain', async () => {
+  const { manager } = newJbManager();
+  const owner = '6287700000500';
+  const ownerJid = `${owner}@s.whatsapp.net`;
+  const botA = '6287700000501';
+  const botB = '6287700000502';
+  const now = Date.now();
+  db.setJbInstance(botA, {
+    ownerJid,
+    ownerNumber: owner,
+    number: botA,
+    status: 'ACTIVE',
+    plan: 'bulanan',
+    trialUsed: true,
+    expiresAt: now + 10 * 86_400_000
+  });
+  const expA = db.getJbInstance(botA).expiresAt;
+  const orderA = (await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: botA, botNumber: botA, planId: 'mingguan', method: 'manual', api })).order;
+  const orderB = (await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: botB, botNumber: botB, planId: 'bulanan', method: 'auto', api })).order;
+  assert.equal(orderA.number, botA, 'order A memakai nomor bot A');
+  assert.equal(orderB.number, botB, 'order B memakai nomor bot B');
+  assert.equal(orderA.ownerNumber, owner, 'nomor pemesan disimpan terpisah');
+  assert.equal(orderB.ownerNumber, owner);
+  assert.ok(!db.getJbInstance(owner), 'nomor pemesan tidak dipakai sebagai record instance');
+  assert.ok(mock.topups.get(orderB.payment_ref), 'invoice order B dibuat');
+
+  // Bayar hanya order B.
+  const paid = await jbPayment.handleJadibotWebhook({ event: { refId: orderB.payment_ref, status: 'paid', price: 25000, amount: 26000 }, api, manager });
+  assert.equal(paid.ok, true, JSON.stringify(paid));
+  assert.equal(db.getJbOrder(orderB.id).status, 'PAID');
+  assert.equal(db.getJbOrder(orderA.id).status, 'PENDING', 'order A tetap pending');
+  const recB = db.getJbInstance(botB);
+  assert.equal(recB.status, 'ACTIVE');
+  assert.equal(recB.number, botB, 'nomor bot B tidak ditimpa');
+  assert.equal(recB.ownerNumber, owner);
+  assert.ok(recB.expiresAt > now + 29 * 86_400_000, 'masa aktif B bertambah');
+  assert.equal(db.getJbInstance(botA).expiresAt, expA, 'masa aktif bot A tidak berubah');
+  assert.ok(!db.findJbInstanceByNumber(owner), 'tidak ada record memakai nomor pemesan');
+
+  // Aktivasi ulang nomor B tidak menimpa nomor dan tidak menyentuh A.
+  const beforeB = db.getJbInstance(botB).expiresAt;
+  await manager.activate({ ownerJid, number: botB, days: 1, plan: 'bulanan' });
+  assert.equal(db.getJbInstance(botB).number, botB);
+  assert.equal(db.getJbInstance(botB).expiresAt, beforeB + 86_400_000, 'perpanjangan menumpuk di B');
+  assert.equal(db.getJbInstance(botA).expiresAt, expA, 'A tetap tidak berubah');
+  await manager.closeAll();
+});
+
+await test('jadibot 14: alur beli minta nomor bot, bukti manual tersimpan dan terkirim ke owner', async () => {
+  const { manager, fake } = newJbManager();
+  jbRuntime.setJadibotRuntime({ manager, api, logger, getSock: () => jbMainSock });
+  try {
+    const buyer = '6287700000600@s.whatsapp.net';
+    const botNumber = '6287700000601';
+    const ctx = makeCtx(buyer);
+    sent.length = 0;
+    await jbPlugin.onButton(ctx, { id: 'jb:buy:mingguan:manual' });
+    assert.ok(/Kirim nomor bot/.test(lastBody()), 'alur beli meminta nomor bot dulu');
+    sent.length = 0;
+    await jbPlugin.onMessage(ctx, { text: botNumber, message: ctx.message });
+    const order = db.listJbOrders().find((item) => item.ownerJid === buyer && item.number === botNumber);
+    assert.ok(order, 'order dibuat dengan nomor bot target');
+    assert.equal(order.ownerNumber, '6287700000600');
+    assert.equal(order.method, 'manual');
+    assert.ok(/Nomor bot: \*6287700000601\*/.test(lastBody()), 'rincian order menampilkan nomor bot');
+
+    // Bukti gambar tanpa caption: diunduh, disimpan 0600, dikirim ke owner.
+    const proofCtx = makeCtx(buyer);
+    proofCtx.message = {
+      key: { remoteJid: buyer, id: 'proof-jb-1', fromMe: false },
+      message: { imageMessage: { mimetype: 'image/jpeg', fileLength: 2048, caption: '' } }
+    };
+    proofCtx.downloadMediaMessage = async () => Buffer.from('fake-proof-content');
+    sent.length = 0;
+    await jbPlugin.onMessage(proofCtx, { text: '', message: proofCtx.message });
+    const saved = db.getJbOrder(order.id);
+    assert.ok(saved.proofPath && fs.existsSync(saved.proofPath), 'file bukti tersimpan');
+    assert.equal(saved.proofType, 'image');
+    assert.equal(saved.bukti, 'image');
+    assert.equal(fs.readFileSync(saved.proofPath, 'utf8'), 'fake-proof-content');
+    assert.equal(fs.statSync(saved.proofPath).mode & 0o777, 0o600, 'permission bukti 0600');
+    const ownerMsg = sent.find((entry) => entry.to === '6281234567890@s.whatsapp.net');
+    assert.ok(ownerMsg, 'bukti diteruskan ke owner');
+    assert.ok(Buffer.isBuffer(ownerMsg.payload.image), 'media gambar dikirim ke owner');
+    assert.ok(ownerMsg.payload.caption.includes(order.id) && /jadibotconfirm/.test(ownerMsg.payload.caption), 'caption memuat id dan perintah konfirmasi');
+    assert.ok(ownerMsg.payload.caption.includes(botNumber) && /mingguan/.test(ownerMsg.payload.caption), 'caption memuat nomor bot dan paket');
+
+    // Batas tipe dan ukuran.
+    const beforePath = saved.proofPath;
+    const badTypeCtx = makeCtx(buyer);
+    badTypeCtx.message = {
+      key: { remoteJid: buyer, id: 'proof-jb-2' },
+      message: { imageMessage: { mimetype: 'image/gif', fileLength: 100 } }
+    };
+    badTypeCtx.downloadMediaMessage = async () => Buffer.from('x');
+    sent.length = 0;
+    await jbPlugin.onMessage(badTypeCtx, { text: '', message: badTypeCtx.message });
+    assert.ok(/tidak didukung/.test(lastBody()), 'tipe bukti salah ditolak');
+    const bigCtx = makeCtx(buyer);
+    bigCtx.message = {
+      key: { remoteJid: buyer, id: 'proof-jb-3' },
+      message: { imageMessage: { mimetype: 'image/png', fileLength: 6 * 1024 * 1024 } }
+    };
+    bigCtx.downloadMediaMessage = async () => Buffer.from('x');
+    sent.length = 0;
+    await jbPlugin.onMessage(bigCtx, { text: '', message: bigCtx.message });
+    assert.ok(/terlalu besar/.test(lastBody()), 'bukti > 5 MB ditolak');
+    assert.equal(db.getJbOrder(order.id).proofPath, beforePath, 'bukti lama tidak tertimpa');
+    await manager.closeAll();
+  } finally {
+    jbRuntime.setJadibotRuntime(jbOriginalRuntime);
+  }
+});
+
+await test('jadibot 15: flush DB setelah PAID bertahan, order PENDING lewat 24 jam jadi EXPIRED', async () => {
+  const { manager } = newJbManager();
+  const ownerJid = '6287700000700@s.whatsapp.net';
+  const bot = '6287700000701';
+  const created = await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: bot, planId: 'mingguan', method: 'auto', api });
+  assert.equal(created.ok, true, created.error || '');
+  const dbFile = process.env.DATABASE_FILE || 'data/smoke-db.json';
+  let disk = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+  assert.ok(disk.jbOrders[created.order.id], 'order baru langsung ditulis sinkron');
+
+  const paid = await jbPayment.handleJadibotWebhook({ event: { refId: created.order.payment_ref, status: 'paid', price: 15000, amount: 16000 }, api, manager });
+  assert.equal(paid.ok, true, JSON.stringify(paid));
+  const expiresAt = db.getJbInstance(bot).expiresAt;
+  disk = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+  assert.equal(disk.jbOrders[created.order.id].status, 'PAID', 'status PAID tertulis ke disk');
+  assert.equal(disk.jbInstances[bot].expiresAt, expiresAt, 'expiresAt tertulis ke disk');
+  assert.equal(disk.jbInstances[bot].status, 'ACTIVE');
+
+  // Order manual PENDING lewat 24 jam -> EXPIRED + notifikasi.
+  const oldManual = (await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: '6287700000702', planId: 'mingguan', method: 'manual', api })).order;
+  db.updateJbOrder(oldManual.id, { createdAt: Date.now() - 25 * 3_600_000 });
+  // Order otomatis PENDING lewat 24 jam -> EXPIRED dan tidak dipolling lagi.
+  const oldAuto = (await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: '6287700000703', planId: 'mingguan', method: 'auto', api })).order;
+  db.updateJbOrder(oldAuto.id, { createdAt: Date.now() - 25 * 3_600_000 });
+  jbMainSent.length = 0;
+  const result = await jbPayment.checkJadibotExpiry({ manager });
+  assert.ok(result.expiredOrders >= 2, 'order lama ditandai expired');
+  assert.equal(db.getJbOrder(oldManual.id).status, 'EXPIRED');
+  assert.equal(db.getJbOrder(oldAuto.id).status, 'EXPIRED');
+  assert.ok(jbMainSent.some((entry) => /kedaluwarsa/.test(entry.content.text || '') && entry.content.text.includes(oldManual.id)), 'user manual diberi tahu');
+  await manager.closeAll();
+});
+
+await test('jadibot 16: stopjadibotall menghitung target dari manager dan hanya menutup socket target', async () => {
+  const a = newJbManager();
+  const b = newJbManager();
+  const x = '6287700000901';
+  const y = '6287700000902';
+  const z = '6287700000903';
+  const w = '6287700000904';
+  // Bersihkan status record lama agar hitungan target pasti.
+  for (const record of db.listJbInstances()) {
+    if (![x, y, z, w].includes(record.key)) db.setJbInstance(record.key, { status: 'STOPPED_OWNER' });
+  }
+  const sockX = await pairAndOpen(a.manager, a.fake, x, { withFile: true });
+  const sockY = await pairAndOpen(a.manager, a.fake, y, { withFile: true });
+  // Socket X masih tersambung walau status DB belum final.
+  db.setJbInstance(x, { status: 'STOPPED_OWNER' });
+  // Record Z aktif tanpa socket.
+  db.setJbInstance(z, { ownerJid: `${z}@s.whatsapp.net`, number: z, status: 'ACTIVE', plan: 'bulanan', trialUsed: true, expiresAt: Date.now() + 5 * 86_400_000 });
+  // Manager B punya socket sendiri yang tidak boleh ikut ditutup.
+  const sockW = await pairAndOpen(b.manager, b.fake, w, { withFile: true });
+  // Socket W milik manager lain; status DB-nya belum final sehingga bukan target manager A.
+  db.setJbInstance(w, { status: 'STOPPED_OWNER' });
+  const targets = a.manager.listStopTargets().map((item) => item.key).sort();
+  assert.deepEqual(targets, [x, y, z].sort(), 'target dari manager termasuk socket non-final dan record aktif');
+  const result = await a.manager.stopAll({ reason: 'uji stopall' });
+  assert.equal(result.total, 3);
+  assert.equal(result.stopped, 3);
+  assert.equal(result.failed.length, 0);
+  assert.deepEqual(result.numbers.slice().sort(), [x, y, z].sort());
+  assert.equal(sockX.closed, true);
+  assert.equal(sockY.closed, true);
+  assert.equal(sockW.closed, false, 'socket manager lain tidak ikut ditutup');
+  assert.ok(b.manager.getInstance(w), 'instance manager lain tetap ada');
+  for (const n of [x, y, z]) {
+    const rec = db.getJbInstance(n);
+    assert.equal(rec.status, 'STOPPED_OWNER');
+    assert.ok(rec.stoppedAt, 'stoppedAt tercatat');
+    assert.equal(rec.stoppedBy, 'owner');
+    assert.equal(rec.stopReason, 'uji stopall');
+  }
+  assert.equal(db.getJbInstance(w).status, 'STOPPED_OWNER', 'record instance lain tidak berubah');
+  assert.equal(db.getJbInstance(w).stopReason || '', '', 'instance lain tidak ikut dihentikan');
+  await a.manager.closeAll();
+  await b.manager.closeAll();
+});
+
+await test('jadibot 17: alur QR meminta nomor target bot dan kebijakan trial per nomor/pemilik', async () => {
+  const { manager, fake } = newJbManager();
+  jbRuntime.setJadibotRuntime({ manager, api, logger, getSock: () => jbMainSock });
+  const prevScope = config.jadibot.trialScope;
+  try {
+    const owner = '6287700000800';
+    const ownerJid = `${owner}@s.whatsapp.net`;
+    const bot = '6287700000801';
+    const ctx = makeCtx(ownerJid);
+    sent.length = 0;
+    await jbPlugin.onList(ctx, { id: 'jb:qr' });
+    assert.ok(/Kirim nomor bot/.test(lastBody()), 'QR meminta nomor target dulu');
+    sent.length = 0;
+    await jbPlugin.onMessage(ctx, { text: bot, message: ctx.message });
+    const sockQr = fake.created[fake.created.length - 1];
+    assert.equal(sockQr.number, bot, 'socket memakai nomor target');
+    assert.ok(sockQr.sessionDir.endsWith(bot), 'folder sesi memakai nomor target');
+    const recQr = db.getJbInstance(bot);
+    assert.equal(recQr.number, bot);
+    assert.equal(recQr.ownerJid, ownerJid, 'pemilik tersimpan terpisah dari nomor bot');
+    jbMainSent.length = 0;
+    sockQr.emit('qr', 'qr-target');
+    await sleep(15);
+    const qrImage = jbMainSent.find((entry) => Buffer.isBuffer(entry.content.image));
+    assert.ok(qrImage, 'QR terkirim');
+    assert.ok(qrImage.content.caption.includes(`Nomor bot: *${bot}*`), 'caption QR menampilkan nomor target');
+    await manager.closeAll();
+    db.setJbInstance(bot, { status: 'STOPPED_OWNER' });
+
+    // Nomor target tidak valid ditolak sebelum socket dibuat.
+    await jbPlugin.onList(ctx, { id: 'jb:qr' });
+    const before = fake.created.length;
+    sent.length = 0;
+    await jbPlugin.onMessage(ctx, { text: '12345', message: ctx.message });
+    assert.ok(/tidak valid/.test(lastBody()), 'nomor target tidak valid ditolak');
+    assert.equal(fake.created.length, before, 'tidak ada socket dibuat');
+
+    const openFor = async (ownerJidValue, botNumber) => {
+      const started = await manager.startPairing({ userJid: ownerJidValue, number: botNumber });
+      assert.equal(started.ok, true, started.error || '');
+      const s = fake.created[fake.created.length - 1];
+      s.emit('qr', 'q');
+      await sleep(10);
+      s.emit('open');
+      await sleep(10);
+      return s;
+    };
+
+    // Scope owner: satu pemilik hanya sekali trial.
+    config.jadibot.trialScope = 'owner';
+    const ownerA = '6287700000810@s.whatsapp.net';
+    const ownerB = '6287700000820@s.whatsapp.net';
+    fc1: {
+      await openFor(ownerA, '6287700000811');
+      assert.equal(db.getJbInstance('6287700000811').status, 'TRIAL');
+      assert.equal(db.getJbInstance('6287700000811').trialScope, 'owner');
+      const second = await openFor(ownerA, '6287700000812');
+      assert.equal(db.getJbInstance('6287700000812').status !== 'TRIAL' || second.closed, true, 'pemilik sama tidak dapat trial kedua');
+      assert.equal(second.closed, true, 'socket ditutup karena trial pemilik sudah dipakai');
+      await openFor(ownerB, '6287700000821');
+      assert.equal(db.getJbInstance('6287700000821').status, 'TRIAL', 'pemilik lain tetap dapat trial');
+      await manager.closeAll();
+    }
+
+    // Scope number (default): nomor bot lain milik pemilik sama tetap dapat trial.
+    config.jadibot.trialScope = 'number';
+    await openFor(ownerA, '6287700000813');
+    assert.equal(db.getJbInstance('6287700000813').status, 'TRIAL', 'trial per nomor bot');
+    assert.equal(db.getJbInstance('6287700000813').trialScope, 'number');
+    await manager.closeAll();
+    for (const n of ['6287700000811', '6287700000812', '6287700000821', '6287700000813']) {
+      db.setJbInstance(n, { status: 'STOPPED_OWNER' });
+    }
+  } finally {
+    config.jadibot.trialScope = prevScope;
+    jbRuntime.setJadibotRuntime(jbOriginalRuntime);
+  }
+});
+
+await test('jadibot 18: panel admin (token via form/header, tanpa query, CSRF, rate limit, bukti, stop dengan alasan)', async () => {
+  const http = await import('node:http');
+  const { createJadibotAdminHandler } = await import('../src/services/jadibot/adminPanel.js');
+  const { manager } = newJbManager();
+  const adminToken = 'smoke-admin-token-123';
+  const proofDir = 'data/smoke-jadibot/proofs-admin';
+  const cfg = { ...config, jadibot: { ...config.jadibot, adminToken, proofDir, adminHost: '127.0.0.1' } };
+  const handler = createJadibotAdminHandler({ manager, config: cfg, logger });
+  const server = http.createServer(handler);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const request = (method, path, { headers = {}, body = null } = {}) =>
+    new Promise((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, method, path, headers }, (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+      });
+      req.on('error', reject);
+      if (body !== null) req.write(body);
+      req.end();
+    });
+  try {
+    // Siapkan instance aktif dan order manual dengan bukti gambar.
+    for (const record of db.listJbInstances()) {
+      if (record.key !== '6287700000950') db.setJbInstance(record.key, { status: 'STOPPED_OWNER' });
+    }
+    db.setJbInstance('6287700000950', {
+      ownerJid: '6287700000950@s.whatsapp.net',
+      number: '6287700000950',
+      status: 'ACTIVE',
+      plan: 'mingguan',
+      trialUsed: true,
+      expiresAt: Date.now() + 5 * 86_400_000
+    });
+    const order = (await jbPayment.createJbOrder({ type: 'bot', ownerJid: '6287700000960@s.whatsapp.net', number: '6287700000961', planId: 'mingguan', method: 'manual', api })).order;
+    fs.mkdirSync(proofDir, { recursive: true });
+    const proofFile = `${proofDir}/${order.id}.jpg`;
+    fs.writeFileSync(proofFile, Buffer.from('admin-proof-bytes'));
+    db.updateJbOrder(order.id, { bukti: 'image', proofType: 'image', proofPath: proofFile, proofAt: Date.now() });
+
+    let res = await request('GET', '/');
+    assert.equal(res.status, 200);
+    assert.ok(res.body.toString().includes('Token admin'), 'tanpa sesi menampilkan form login');
+    res = await request('GET', `/?token=${adminToken}`);
+    assert.equal(res.status, 401, 'token di query string ditolak');
+    res = await request('POST', '/login', { body: 'token=salah', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    assert.equal(res.status, 401);
+    res = await request('POST', '/login', { body: `token=${adminToken}`, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    assert.equal(res.status, 303, 'login berhasil redirect');
+    const cookie = String(res.headers['set-cookie'] || '').split(';')[0];
+    assert.ok(cookie.startsWith('jadibot_admin='), 'cookie sesi HttpOnly diset');
+    assert.ok(/HttpOnly/i.test(String(res.headers['set-cookie'])), 'cookie HttpOnly');
+
+    res = await request('GET', '/', { headers: { Cookie: cookie } });
+    const page = res.body.toString();
+    assert.equal(res.status, 200);
+    assert.ok(page.includes(order.id) && page.includes(`/proof?id=${order.id}`), 'panel menampilkan order dan bukti');
+    const csrf = (page.match(/name="_csrf" value="([a-f0-9]+)"/) || [])[1];
+    assert.ok(csrf, 'nonce CSRF ada di form');
+
+    // Bukti hanya untuk pemegang sesi/token.
+    res = await request('GET', `/proof?id=${order.id}`);
+    assert.equal(res.status, 401, 'bukti tanpa token ditolak');
+    res = await request('GET', `/proof?id=${order.id}`, { headers: { Cookie: cookie } });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.toString(), 'admin-proof-bytes');
+    assert.equal(res.headers['content-type'], 'image/jpeg');
+    const headerRes = await request('GET', `/proof?id=${order.id}`, { headers: { 'x-admin-token': adminToken } });
+    assert.equal(headerRes.status, 200, 'header x-admin-token diterima');
+
+    // CSRF wajib untuk aksi berbasis sesi.
+    res = await request('POST', '/stop-all', { headers: { Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' }, body: '' });
+    assert.equal(res.status, 403, 'aksi tanpa CSRF ditolak');
+    res = await request('POST', '/stop-all', {
+      headers: { Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `_csrf=${csrf}`
+    });
+    assert.equal(res.status, 303, 'aksi sukses redirect memuat ulang halaman');
+    res = await request('GET', '/', { headers: { Cookie: cookie } });
+    assert.ok(res.body.toString().includes('Stop semua:'), 'pesan hasil tampil di halaman');
+    const stopped = db.getJbInstance('6287700000950');
+    assert.equal(stopped.status, 'STOPPED_OWNER');
+    assert.equal(stopped.stopReason, 'Stop semua dari panel admin');
+    assert.ok(stopped.stoppedAt);
+
+    // Rate limit percobaan auth gagal.
+    let limited = false;
+    for (let i = 0; i < 12; i += 1) {
+      const attempt = await request('POST', '/login', { body: 'token=tebakan', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      if (attempt.status === 429) {
+        limited = true;
+        break;
+      }
+    }
+    assert.equal(limited, true, 'percobaan login gagal dibatasi');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await manager.closeAll();
   }
 });
 

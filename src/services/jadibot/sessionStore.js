@@ -34,7 +34,7 @@ export function createSessionStore({
     }
     if (!raw) {
       raw = crypto.randomBytes(32).toString('hex');
-      fs.mkdirSync(path.dirname(resolvedKeyFile), { recursive: true });
+      fs.mkdirSync(path.dirname(resolvedKeyFile), { recursive: true, mode: 0o700 });
       fs.writeFileSync(resolvedKeyFile, raw, { mode: 0o600 });
     }
     cachedKey = crypto.createHash('sha256').update(String(raw)).digest();
@@ -44,6 +44,21 @@ export function createSessionStore({
   const safeNumber = (number) => String(number || '').replace(/[^\d]/g, '');
   const sessionDir = (number) => path.join(root, safeNumber(number));
   const archiveFile = (number) => path.join(archiveDir, `${safeNumber(number)}.enc`);
+
+  // Folder sesi dibuat dengan permission ketat (0700).
+  function ensureDir(dir) {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try {
+      fs.chmodSync(dir, 0o700);
+    } catch {
+      // Windows/FS tanpa chmod: abaikan.
+    }
+    return dir;
+  }
+
+  function ensureSessionDir(number) {
+    return ensureDir(sessionDir(number));
+  }
 
   function collectFiles(dir, prefix = '', out = {}) {
     if (!fs.existsSync(dir)) return out;
@@ -80,7 +95,8 @@ export function createSessionStore({
     const payload = cipher.update(JSON.stringify(files), 'utf8');
     const encrypted = Buffer.concat([payload, cipher.final()]);
     const tag = cipher.getAuthTag();
-    fs.mkdirSync(archiveDir, { recursive: true });
+    ensureDir(root);
+    ensureDir(archiveDir);
     const record = {
       number: id,
       archivedAt: Date.now(),
@@ -108,11 +124,11 @@ export function createSessionStore({
       decipher.setAuthTag(Buffer.from(record.tag, 'base64'));
       const plain = Buffer.concat([decipher.update(Buffer.from(record.data, 'base64')), decipher.final()]);
       const files = JSON.parse(plain.toString('utf8'));
-      const dir = sessionDir(id);
+      const dir = ensureDir(sessionDir(id));
       for (const [rel, base64] of Object.entries(files || {})) {
         const dest = path.join(dir, rel);
         if (!dest.startsWith(dir)) continue;
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        ensureDir(path.dirname(dest));
         fs.writeFileSync(dest, Buffer.from(base64, 'base64'), { mode: 0o600 });
       }
       return true;
@@ -154,6 +170,7 @@ export function createSessionStore({
     hasArchive,
     archive,
     restore,
+    ensureSessionDir,
     deleteSession,
     purgeExpired,
     graceDays

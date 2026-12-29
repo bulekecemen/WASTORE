@@ -413,8 +413,9 @@ const config = {
     logDir: process.env.JADIBOT_LOG_DIR || 'logs/jadibot',
     // Batas instance aktif (ACTIVE/TRIAL) dalam satu waktu.
     maxInstances: Math.max(1, toNumber(process.env.JADIBOT_MAX_INSTANCES, 10)),
-    // Trial gratis 24 jam, sekali per nomor.
+    // Trial gratis 24 jam. Scope: 'number' = sekali per nomor bot (default), 'owner' = sekali per pemilik.
     trialHours: Math.max(1, toNumber(process.env.JADIBOT_TRIAL_HOURS, 24)),
+    trialScope: String(process.env.JADIBOT_TRIAL_SCOPE || 'number').toLowerCase() === 'owner' ? 'owner' : 'number',
     // Paket berbayar bot. Harga bisa diganti lewat JADIBOT_PLANS (JSON array).
     plans: parseJadibotPlans(process.env.JADIBOT_PLANS),
     // Add-on Store (wajib beli terpisah dari paket bot).
@@ -437,7 +438,12 @@ const config = {
     secret: process.env.JADIBOT_SECRET || '',
     // Panel admin web sederhana. Kosongkan port untuk menonaktifkan.
     adminPort: toNumber(process.env.JADIBOT_ADMIN_PORT, 0),
+    // Default hanya localhost; isi JADIBOT_ADMIN_HOST=0.0.0.0 untuk membuka ke LAN.
+    adminHost: process.env.JADIBOT_ADMIN_HOST || '127.0.0.1',
     adminToken: process.env.JADIBOT_ADMIN_TOKEN || '',
+    // Folder bukti pembayaran manual dan gambar produk instance.
+    proofDir: process.env.JADIBOT_PROOF_DIR || 'data/jadibot-proof',
+    mediaDir: process.env.JADIBOT_MEDIA_DIR || 'data/jadibot-media',
     // Pembayaran otomatis memakai gateway yang sama dengan bot utama (SekaliPay).
     autoChannel: process.env.JADIBOT_PAYMENT_CHANNEL || process.env.DEFAULT_PAYMENT_CHANNEL || 'QRIS_CUSTOM',
     // Teks pembayaran manual.

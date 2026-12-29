@@ -1,12 +1,15 @@
 /**
  * Manager instance jadibot: satu socket, listener, antrean, dan sesi per instance.
  * Error satu instance tidak pernah keluar ke proses bot utama.
+ *
+ * Kunci instance = nomor bot (nomor target yang ditautkan). Pemilik chat disimpan
+ * di ownerJid, sehingga satu pemilik bisa menyiapkan lebih dari satu nomor bot.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import config from '../../../config.js';
-import db from '../../db.js';
+import db, { flushDatabase } from '../../db.js';
 import { getText } from '../../helpers.js';
 import { renderQrPng } from '../qrImage.js';
 import { createSessionStore } from './sessionStore.js';
@@ -42,7 +45,7 @@ export function createJadibotManager({
       graceDays: config.jadibot.archiveGraceDays
     });
   const logsRoot = logDir ? path.resolve(logDir) : path.resolve(ROOT, config.jadibot.logDir);
-  const sockets = new Map(); // key -> instance state
+  const sockets = new Map(); // key (nomor bot) -> instance state
   const counters = { socketsCreated: 0, socketsClosed: 0 };
 
   function writeLog(number, level, message, meta) {
@@ -114,12 +117,6 @@ export function createJadibotManager({
     }
   }
 
-  function resetState(inst) {
-    clearTimers(inst);
-    inst.pairing = { code: '', failures: 0, expiresAt: 0 };
-    inst.qr = { last: '', refreshCount: 0, startedAt: 0 };
-  }
-
   function detachSocket(inst) {
     if (!inst) return;
     clearTimers(inst);
@@ -171,6 +168,7 @@ export function createJadibotManager({
       await notifyUser(
         inst.ownerJid,
         `${reason ? `${reason}\n\n` : ''}🔐 *Kode Pairing: ${formatted}*\n\n` +
+          `Nomor bot: *${inst.number}*\n` +
           `1. Buka WhatsApp → Setelan → Perangkat Tertaut\n` +
           `2. Tautkan Perangkat → Tautkan dengan nomor telepon\n` +
           `3. Masukkan kode di atas (berlaku ${Math.round(ttl / 1000)} detik).\n\n` +
@@ -198,6 +196,7 @@ export function createJadibotManager({
             image: png,
             caption:
               `${refresh ? '🔄 QR diperbarui' : '📱 Scan QR untuk Jadi Bot'}\n\n` +
+              `Nomor bot: *${inst.number}*\n` +
               `Buka WhatsApp → Perangkat Tertaut → Tautkan Perangkat → Scan QR ini.\n` +
               `QR berlaku ${Math.round(config.jadibot.qrRefreshMs / 1000)} detik dan dibatalkan otomatis setelah ${Math.round(config.jadibot.qrTimeoutMs / 60000)} menit tanpa scan.`
           },
@@ -239,6 +238,12 @@ export function createJadibotManager({
     inst.qrRefreshTimer.unref?.();
   }
 
+  function ownerHasTrial(ownerJid) {
+    const ownerKey = keyFromJid(ownerJid);
+    if (!ownerKey) return false;
+    return db.listJbInstances().some((item) => keyFromJid(item.ownerJid) === ownerKey && item.trialUsed);
+  }
+
   async function handleOpen(inst) {
     if (inst.closing) return;
     clearTimers(inst);
@@ -247,8 +252,15 @@ export function createJadibotManager({
     let record = db.getJbInstance(inst.key);
     if (!record) record = db.setJbInstance(inst.key, { ownerJid: inst.ownerJid, number: inst.number });
 
+    // Kebijakan trial: scope 'number' (sekali per nomor bot) atau 'owner' (sekali per pemilik).
+    const trialScope = config.jadibot.trialScope === 'owner' ? 'owner' : 'number';
+    const trialAlreadyUsed =
+      trialScope === 'owner'
+        ? ownerHasTrial(inst.ownerJid)
+        : Boolean(record.trialUsed) || db.hasJbTrial(inst.number);
+
     let startedTrial = false;
-    if (!record.trialUsed) {
+    if (!trialAlreadyUsed) {
       const trialMs = config.jadibot.trialHours * 3_600_000;
       record = db.setJbInstance(inst.key, {
         number: inst.number,
@@ -256,12 +268,14 @@ export function createJadibotManager({
         status: 'TRIAL',
         plan: record.plan || 'trial',
         trialUsed: true,
+        trialScope,
         trialStartedAt: at,
         expiresAt: at + trialMs,
         warned1: 0,
         warned3: 0,
         cooldownUntil: 0
       });
+      db.markJbTrial(inst.number);
       startedTrial = true;
     } else if (!activeStatus(record, at)) {
       // Trial sudah pernah dipakai dan tidak ada paket aktif: tutup lagi.
@@ -366,12 +380,13 @@ export function createJadibotManager({
   }
 
   async function createInstance({ key, ownerJid, number, mode, pairingPhone = '', restoreSession = true }) {
-    const record = db.getJbInstance(key) || {};
     const sessionKey = number || key;
     if (restoreSession) {
       store.restore(sessionKey);
       if (sessionKey !== key) store.restore(key);
     }
+    // Folder sesi selalu 0700 sebelum Baileys menulis kredensial.
+    if (typeof store.ensureSessionDir === 'function') store.ensureSessionDir(sessionKey);
     const inst = {
       key,
       ownerJid,
@@ -403,10 +418,12 @@ export function createJadibotManager({
   }
 
   async function startPairing({ userJid, number: rawNumber, now: at = now() } = {}) {
-    const key = keyFromJid(userJid);
+    const ownerKey = keyFromJid(userJid);
     const number = isValidJbNumber(rawNumber);
-    if (!key) return { ok: false, error: 'Nomor pengirim tidak valid.' };
+    if (!ownerKey) return { ok: false, error: 'Nomor pengirim tidak valid.' };
     if (!number) return { ok: false, error: 'Nomor tidak valid. Gunakan format 628xxxxxxxx tanpa + atau spasi.' };
+    // Kunci instance = nomor bot target, bukan nomor pemesan.
+    const key = number;
     const existing = db.getJbInstance(key);
     if (Number(existing?.cooldownUntil || 0) > at) {
       return { ok: false, error: 'COOLDOWN', retryInMs: Number(existing.cooldownUntil) - at };
@@ -415,10 +432,10 @@ export function createJadibotManager({
     if (countOtherActive(key, at) >= config.jadibot.maxInstances) {
       return { ok: false, error: 'Batas jumlah instance aktif tercapai. Coba lagi nanti.' };
     }
-    const ownerJid = key.includes('@') ? String(userJid) : `${key}@s.whatsapp.net`;
+    const ownerJid = String(userJid || '').includes('@') ? String(userJid) : `${ownerKey}@s.whatsapp.net`;
     if (!activeStatus(existing, at)) {
       // Pertahankan status lama (mis. EXPIRED/STOPPED_OWNER) agar tidak dianggap trial baru.
-      db.setJbInstance(key, { ownerJid, number, ...(existing?.status ? {} : { status: 'PENDING' }) });
+      db.setJbInstance(key, { ownerJid, ownerNumber: ownerKey, number, ...(existing?.status ? {} : { status: 'PENDING' }) });
     }
     let inst;
     try {
@@ -431,34 +448,48 @@ export function createJadibotManager({
     return { ok: true, status: 'PENDING' };
   }
 
-  async function startQr({ userJid, now: at = now() } = {}) {
-    const key = keyFromJid(userJid);
-    if (!key) return { ok: false, error: 'Nomor pengirim tidak valid.' };
+  async function startQr({ userJid, number: rawNumber, now: at = now() } = {}) {
+    const ownerKey = keyFromJid(userJid);
+    if (!ownerKey) return { ok: false, error: 'Nomor pengirim tidak valid.' };
+    const number = isValidJbNumber(rawNumber);
+    if (!number) return { ok: false, error: 'Nomor bot tidak valid. Gunakan format 628xxxxxxxx tanpa + atau spasi.' };
+    // Nomor target dari input user dipakai sebagai kunci instance dan folder sesi.
+    const key = number;
     if (sockets.has(key)) return { ok: false, error: 'IN_PROGRESS' };
     if (countOtherActive(key, at) >= config.jadibot.maxInstances) {
       return { ok: false, error: 'Batas jumlah instance aktif tercapai. Coba lagi nanti.' };
     }
-    const ownerJid = `${key}@s.whatsapp.net`;
+    const ownerJid = String(userJid || '').includes('@') ? String(userJid) : `${ownerKey}@s.whatsapp.net`;
+    const existing = db.getJbInstance(key);
+    if (!activeStatus(existing, at)) {
+      db.setJbInstance(key, { ownerJid, ownerNumber: ownerKey, number, ...(existing?.status ? {} : { status: 'PENDING' }) });
+    }
     try {
-      await createInstance({ key, ownerJid, number: key, mode: 'qr' });
+      await createInstance({ key, ownerJid, number, mode: 'qr' });
     } catch (error) {
-      writeLog(key, 'error', 'gagal membuat socket QR', { error: error?.message });
+      writeLog(number, 'error', 'gagal membuat socket QR', { error: error?.message });
       return { ok: false, error: 'Gagal memulai QR. Coba lagi.' };
     }
-    writeLog(key, 'info', 'QR dimulai');
-    return { ok: true, status: 'PENDING' };
+    writeLog(number, 'info', 'QR dimulai');
+    return { ok: true, status: 'PENDING', number };
   }
 
   async function activate({ ownerJid = '', number = '', days = 0, plan = '', orderId = '', now: at = now() } = {}) {
-    const key = keyFromJid(ownerJid) || normalizeJbNumber(number);
-    const target = normalizeJbNumber(number) || key;
-    if (!key) return { ok: false, error: 'Nomor tidak valid.' };
-    const existing = db.getJbInstance(key) || db.findJbInstanceByNumber(target) || {};
+    const ownerKey = keyFromJid(ownerJid) || normalizeJbNumber(ownerJid);
+    const target = normalizeJbNumber(number);
+    if (!target) return { ok: false, error: 'Nomor bot tidak valid.' };
+    // Cari record berdasarkan nomor bot target (kunci instance). Jangan menimpa
+    // record nomor bot lain milik pemilik yang sama.
+    const existing = db.getJbInstance(target) || db.findJbInstanceByNumber(target) || {};
     const base = Math.max(at, Number(existing.expiresAt || 0) > at ? Number(existing.expiresAt) : 0);
     const expiresAt = base + Math.max(0, Number(days) || 0) * DAY_MS;
-    const record = db.setJbInstance(existing.key || key, {
+    const finalOwnerJid =
+      ownerJid || existing.ownerJid || (ownerKey ? `${ownerKey}@s.whatsapp.net` : `${target}@s.whatsapp.net`);
+    const record = db.setJbInstance(target, {
       ...existing,
-      ownerJid: ownerJid || existing.ownerJid || `${key}@s.whatsapp.net`,
+      key: target,
+      ownerJid: finalOwnerJid,
+      ownerNumber: ownerKey || existing.ownerNumber || keyFromJid(finalOwnerJid),
       number: target,
       status: 'ACTIVE',
       plan: plan || existing.plan || 'mingguan',
@@ -469,15 +500,15 @@ export function createJadibotManager({
       cooldownUntil: 0,
       lastOrderId: orderId || existing.lastOrderId || ''
     });
-
     let connected = Boolean(sockets.get(record.key)?.ready);
     if (!sockets.has(record.key)) {
-      const hasSession = store.hasSession(target) || store.hasArchive(target) || store.hasSession(record.key) || store.hasArchive(record.key);
+      const hasSession =
+        store.hasSession(target) || store.hasArchive(target) || store.hasSession(record.key) || store.hasArchive(record.key);
       if (hasSession) {
         try {
           await createInstance({
             key: record.key,
-            ownerJid: record.ownerJid || `${record.key}@s.whatsapp.net`,
+            ownerJid: record.ownerJid || `${target}@s.whatsapp.net`,
             number: target,
             mode: 'restore'
           });
@@ -487,6 +518,7 @@ export function createJadibotManager({
         }
       }
     }
+    flushDatabase();
     await notifyUser(
       record.ownerJid,
       `✅ Pembayaran berhasil. Bot *${target}* aktif sampai ${new Date(expiresAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB.` +
@@ -525,7 +557,13 @@ export function createJadibotManager({
       stoppedBy: byOwner ? 'owner' : 'system',
       stopReason: reason || ''
     });
-    writeLog(record.number || record.key, 'info', removeSession ? 'instance dihentikan dan sesi dihapus' : 'instance dihentikan, sesi diarsipkan');
+    flushDatabase();
+    writeLog(
+      record.number || record.key,
+      'info',
+      removeSession ? 'instance dihentikan dan sesi dihapus' : 'instance dihentikan, sesi diarsipkan',
+      { stoppedBy: byOwner ? 'owner' : 'system', stopReason: reason || '' }
+    );
     if (!silent) {
       await notifyUser(
         record.ownerJid,
@@ -535,15 +573,32 @@ export function createJadibotManager({
     return { ok: true, record: db.getJbInstance(record.key), hadSocket: Boolean(inst) };
   }
 
-  async function stopAll({ removeSession = false, now: at = now() } = {}) {
-    const targets = db
-      .listJbInstances()
-      .filter((record) => ['ACTIVE', 'TRIAL'].includes(record.status) || sockets.has(record.key));
+  // Daftar target stop: record aktif ATAU socket yang tersambung walau status DB belum final.
+  function listStopTargets() {
+    const seen = new Set();
+    const targets = [];
+    for (const record of db.listJbInstances()) {
+      if (['ACTIVE', 'TRIAL'].includes(record.status) || sockets.has(record.key)) {
+        targets.push(record);
+        seen.add(record.key);
+      }
+    }
+    for (const key of sockets.keys()) {
+      if (!seen.has(key)) {
+        targets.push(db.getJbInstance(key) || { key, number: key });
+        seen.add(key);
+      }
+    }
+    return targets;
+  }
+
+  async function stopAll({ removeSession = false, now: at = now(), reason = 'Stop semua oleh owner' } = {}) {
+    const targets = listStopTargets();
     let stopped = 0;
     const failed = [];
     for (const record of targets) {
       try {
-        const result = await stopInstance(record.key, { removeSession, now: at, byOwner: true });
+        const result = await stopInstance(record.key, { removeSession, now: at, byOwner: true, reason });
         if (result.ok) stopped += 1;
         else failed.push(record.key);
       } catch (error) {
@@ -551,7 +606,13 @@ export function createJadibotManager({
         failed.push(record.key);
       }
     }
-    return { ok: true, total: targets.length, stopped, failed };
+    return {
+      ok: true,
+      total: targets.length,
+      stopped,
+      failed,
+      numbers: targets.map((record) => record.number || record.key)
+    };
   }
 
   async function expireInstance(keyOrNumber, at = now()) {
@@ -566,6 +627,7 @@ export function createJadibotManager({
     const sessionKey = sessionKeyFor(record);
     if (store.hasSession(sessionKey)) store.archive(sessionKey);
     db.setJbInstance(record.key, { status: 'EXPIRED', expiredAt: at });
+    flushDatabase();
     writeLog(record.number || record.key, 'info', 'instance kedaluwarsa, socket ditutup dan sesi diarsipkan');
     return { ok: true, record: db.getJbInstance(record.key) };
   }
@@ -603,7 +665,7 @@ export function createJadibotManager({
   function handleInstanceMessage(inst, message) {
     try {
       if (!inst || !message) return;
-      if (message?.key?.fromMe) return;
+      const fromMe = Boolean(message?.key?.fromMe);
       const jid = message?.key?.remoteJid;
       if (!jid || jid === 'status@broadcast' || String(jid).endsWith('@newsletter')) return;
       if (!inst.ready) {
@@ -614,6 +676,9 @@ export function createJadibotManager({
       if (!activeStatus(record)) return;
       const text = getText(message);
       if (!text) return;
+      // Pesan fromMe dari akun bot: teruskan ke handler dengan flag isOwnerDevice,
+      // tetapi abaikan pesan yang bukan perintah agar balasan bot tidak memicu loop.
+      if (fromMe && !/^[.*?!$#/][a-z0-9]+/i.test(text.trim())) return;
 
       // Rate limit per instance.
       const at = now();
@@ -634,7 +699,13 @@ export function createJadibotManager({
                 writeLog(inst.number, 'error', 'gagal kirim balasan instance', { error: error?.message });
               }
             };
-            await handleInstanceCommand({ record: fresh, message, reply, now: now() });
+            await handleInstanceCommand({
+              record: fresh,
+              message,
+              reply,
+              now: now(),
+              isOwnerDevice: fromMe
+            });
           } catch (error) {
             writeLog(inst.number, 'error', 'gagal memproses pesan instance', { error: error?.message });
           }
@@ -665,6 +736,7 @@ export function createJadibotManager({
     activate,
     stopInstance,
     stopAll,
+    listStopTargets,
     expireInstance,
     restoreActive,
     handleInstanceMessage,
