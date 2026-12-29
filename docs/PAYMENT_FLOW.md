@@ -1,7 +1,7 @@
 # Alur Pembayaran Otomatis & Manual
 
 Dokumen ini merangkum implementasi alur pembayaran di bot sesuai spesifikasi
-pembayaran SekaliPay (reseller).
+pembayaran payment gateway (reseller).
 
 ## Mode pembayaran
 
@@ -24,7 +24,7 @@ PaymentGateway:
   refund?(refId, reason)
 ```
 
-Implementasi saat ini: `SekaliPayBalanceGateway` (memakai `POST /v1/balance` dan `GET /v1/trx/{ref_id}`). Untuk pelanggan yang membayar langsung ke merchant (QRIS/e-wallet tanpa saldo reseller), buat adapter baru (Midtrans/Xendit/Duitku) dengan interface yang sama dan daftarkan di `getPaymentGateway()`.
+Implementasi saat ini: gateway saldo bawaan (memakai `POST /v1/balance` dan `GET /v1/trx/{ref_id}`). Untuk pelanggan yang membayar langsung ke merchant (QRIS/e-wallet tanpa saldo reseller), buat adapter baru (Midtrans/Xendit/Duitku) dengan interface yang sama dan daftarkan di `getPaymentGateway()`.
 
 Webhook opsional (`PAYMENT_WEBHOOK_ENABLED=true`, `PAYMENT_WEBHOOK_PORT`, `PAYMENT_WEBHOOK_PATH`, `PAYMENT_WEBHOOK_SECRET`) berjalan sebagai server HTTP kecil di `src/index.js`:
 
@@ -83,7 +83,7 @@ Lihat `.env.example`: `CUSTOMER_TOPUP_*`,
 
 ## Batasan yang perlu dikonfirmasi ke API
 
-- `POST /v1/balance` adalah top up saldo reseller, bukan checkout produk pelanggan. Jika pelanggan harus membayar langsung via QRIS/e-wallet, perlu endpoint invoice/customer payment SekaliPay yang sesuai atau payment gateway lain (lihat interface `PaymentGateway`).
-- Request `amount` ke `POST /v1/balance` = nominal top up (saldo) di luar biaya, yaitu harga order atau kekurangannya. Biaya channel ditambahkan otomatis oleh SekaliPay. Respons: `amount` = total tagihan yang dibayar, `price` = saldo masuk, `fees` = biaya.
+- `POST /v1/balance` adalah top up saldo reseller, bukan checkout produk pelanggan. Jika pelanggan harus membayar langsung via QRIS/e-wallet, perlu endpoint invoice/customer payment dari payment gateway yang sesuai atau payment gateway lain (lihat interface `PaymentGateway`).
+- Request `amount` ke `POST /v1/balance` = nominal top up (saldo) di luar biaya, yaitu harga order atau kekurangannya. Biaya channel ditambahkan otomatis oleh payment gateway. Respons: `amount` = total tagihan yang dibayar, `price` = saldo masuk, `fees` = biaya.
 - Produk open denom: total order = `provider_qty` + harga produk di katalog (biaya/admin produk). Bila API sudah mengembalikan harga total (>= nominal), harga itu yang dipakai.
 - `qr_link` dikirim sebagai gambar header bila berupa URL gambar; bila null dan ada `payment_link`/`payment_url`, bot membuat QR PNG dari link tersebut memakai `qrcode-generator` (JS murni, tanpa canvas/modul native) lewat `src/services/qrImage.js`. QR, detail tagihan, dan tombol (Buka Link / Batal / Bantuan) dikirim dalam satu pesan agar tidak dianggap spam.

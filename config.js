@@ -132,9 +132,9 @@ const config = {
   },
 
   sekalipay: {
-    baseUrl: process.env.SEKALIPAY_BASE_URL || 'https://sekalipay.com/api',
-    apiKey: process.env.SEKALIPAY_API_KEY || '',
-    timeoutMs: toNumber(process.env.SEKALIPAY_TIMEOUT_MS, 20000),
+    baseUrl: process.env.PAYMENT_BASE_URL || process.env.SEKALIPAY_BASE_URL || 'https://sekalipay.com/api',
+    apiKey: process.env.PAYMENT_API_KEY || process.env.SEKALIPAY_API_KEY || '',
+    timeoutMs: toNumber(process.env.PAYMENT_TIMEOUT_MS || process.env.SEKALIPAY_TIMEOUT_MS, 20000),
     // Dokumentasi resmi menggunakan carts[] untuk POST /v1/trx.
     // Jika provider/akun kamu memakai payload lama, ubah ke "legacy".
     orderPayloadStyle: process.env.ORDER_PAYLOAD_STYLE || 'carts',

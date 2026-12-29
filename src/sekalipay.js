@@ -56,7 +56,7 @@ export class SekaliPayClient {
           : this.retryDelayMs ?? Math.min(4000, (error.code === 'CATALOG_REBUILDING' ? 1500 : 400) * 2 ** attempt);
         this.logger?.debug?.(
           { path, method, attempt: attempt + 1, code: error.code, delay },
-          'SekaliPay sibuk; mencoba lagi'
+          'Payment gateway sibuk; mencoba lagi'
         );
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
@@ -67,7 +67,7 @@ export class SekaliPayClient {
 
   async requestOnce(path, { method = 'GET', body, query = {}, headers = {}, timeoutMs } = {}) {
     if (!this.apiKey) {
-      throw new SekaliPayError('SEKALIPAY_API_KEY belum diisi. Isi .env atau config.js.', {
+      throw new SekaliPayError('PAYMENT_API_KEY belum diisi. Isi .env atau config.js.', {
         code: 'MISSING_API_KEY'
       });
     }
@@ -114,7 +114,7 @@ export class SekaliPayClient {
     } catch (error) {
       if (error instanceof SekaliPayError) throw error;
       if (error.name === 'AbortError') {
-        throw new SekaliPayError('Request ke SekaliPay timeout.', { code: 'TIMEOUT' });
+        throw new SekaliPayError('Request ke payment gateway timeout.', { code: 'TIMEOUT' });
       }
       throw new SekaliPayError(error.message || 'Network error.', { code: 'NETWORK_ERROR' });
     } finally {
@@ -204,7 +204,7 @@ export class SekaliPayClient {
           status: error.status,
           ageMinutes: Math.round((now - stale.at) / 60000)
         },
-        'Katalog SekaliPay gagal dimuat; memakai cache terakhir'
+        'Katalog payment gateway gagal dimuat; memakai cache terakhir'
       );
       return stale.data;
     }

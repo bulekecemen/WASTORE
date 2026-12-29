@@ -128,7 +128,7 @@ export default {
       return;
     }
     await ctx.sendText(
-      `🌐 *IP Publik Perangkat*\n\n${ip}\n\nWhitelist IP ini di SekaliPay jika API menolak akses (401/403).`
+      `🌐 *IP Publik Perangkat*\n\n${ip}\n\nWhitelist IP ini di payment gateway jika API menolak akses (401/403).`
     );
   },
 
@@ -142,7 +142,7 @@ export default {
         {
           title: 'Saldo & Transaksi',
           rows: [
-            { id: 'admin:balance', title: '💰 Cek Saldo', description: 'Saldo reseller SekaliPay' },
+            { id: 'admin:balance', title: '💰 Cek Saldo', description: 'Saldo reseller' },
             { id: 'admin:mutations', title: '📜 Mutasi Saldo', description: 'Riwayat top up dan pembayaran' },
             { id: 'admin:stats', title: '📊 Statistik', description: 'Order dan top up hari ini' },
             { id: 'admin:locks', title: '🔒 Stok Lock', description: 'Lock stok yang masih aktif' }
@@ -152,7 +152,7 @@ export default {
           title: 'Lainnya',
           rows: [
             { id: 'admin:leaderboard', title: '🏆 Leaderboard', description: 'Top 10 reseller (disensor)' },
-            { id: 'admin:ip', title: '🌐 IP Publik', description: 'IP untuk whitelist di SekaliPay' },
+            { id: 'admin:ip', title: '🌐 IP Publik', description: 'IP untuk whitelist payment gateway' },
             { id: 'admin:settings', title: '⚙️ Pengaturan', description: 'Konfigurasi aktif tanpa API key' }
           ]
         }

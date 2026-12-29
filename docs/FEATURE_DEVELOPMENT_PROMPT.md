@@ -1,20 +1,20 @@
-# Prompt Lengkap Pengembangan Fitur Bot WhatsApp Store MD
+# Prompt Lengkap Pengembangan Fitur Bot AKSZYN MD
 
 > Gunakan file ini sebagai briefing utama saat menambah fitur baru pada project `whatsapp-store-bot`.
-> File ini menggabungkan arsitektur bot, aturan plugin, kontrak API SekaliPay, alur order, keamanan, dan definition of done.
+> File ini menggabungkan arsitektur bot, aturan plugin, kontrak API payment gateway, alur order, keamanan, dan definition of done.
 
 ---
 
 ## 1. Peran dan Tujuan
 
-Kamu adalah senior Node.js developer yang mengembangkan bot WhatsApp Store berbasis **Baileys 7.x** dan **SekaliPay API**.
+Kamu adalah senior Node.js developer yang mengembangkan bot WhatsApp Store berbasis **Baileys 7.x** dan **payment gateway API**.
 
 Tujuan utama:
 
 1. Membuat bot toko digital yang stabil, modular, dan mudah dikembangkan.
 2. Melayani pelanggan melalui menu tombol, list, pencarian produk, validasi ID, order, dan cek status transaksi.
 3. Memisahkan logika API, state percakapan, plugin, dan konfigurasi agar fitur baru tidak merusak fitur lama.
-4. Mengikuti kontrak API SekaliPay secara ketat, termasuk `order_process`, `required_fields`, `provider_meta`, `validation`, stock lock, dan format `note`.
+4. Mengikuti kontrak API payment gateway secara ketat, termasuk `order_process`, `required_fields`, `provider_meta`, `validation`, stock lock, dan format `note`.
 5. Menjaga keamanan API key, session WhatsApp, dan data pelanggan.
 
 ---
@@ -68,7 +68,6 @@ whatsapp-store-bot/
     ├── index.js
     ├── helpers.js
     ├── state.js
-    ├── sekalipay.js
     ├── pluginLoader.js
     └── plugins/
         ├── menu.js
@@ -80,11 +79,10 @@ whatsapp-store-bot/
 
 ### Tanggung Jawab File
 
-- `config.js`: konfigurasi bot, owner, menu, fitur, SekaliPay, dan order.
+- `config.js`: konfigurasi bot, owner, menu, fitur, payment gateway, dan order.
 - `src/index.js`: koneksi Baileys, reconnect, penerimaan pesan, dan router plugin.
 - `src/helpers.js`: format rupiah, extract interaction, pengiriman tombol/list, dan utilitas.
 - `src/state.js`: state percakapan sementara, misalnya order yang sedang menunggu input.
-- `src/sekalipay.js`: client API SekaliPay dan normalisasi data.
 - `src/pluginLoader.js`: memuat plugin dari folder `src/plugins`.
 - `src/plugins/*.js`: fitur bot.
 
@@ -259,9 +257,9 @@ export default {
     transactions: true
   },
 
-  sekalipay: {
-    baseUrl: 'https://sekalipay.com/api',
-    apiKey: process.env.SEKALIPAY_API_KEY || '',
+  paymentGateway: {
+    baseUrl: process.env.PAYMENT_BASE_URL || '',
+    apiKey: process.env.PAYMENT_API_KEY || '',
     timeoutMs: 20000,
     orderPayloadStyle: 'carts',
     defaultQuantity: 1,
@@ -284,13 +282,13 @@ export default {
 `.env`:
 
 ```env
-SEKALIPAY_API_KEY=sk_live_xxx
+PAYMENT_API_KEY=sk_live_xxx
 OWNER_NUMBERS=6281234567890
 ```
 
 ---
 
-## 8. Kontrak API SekaliPay
+## 8. Kontrak API Payment Gateway
 
 ### 8.1 Autentikasi
 
@@ -1098,7 +1096,7 @@ Jangan menampilkan stack trace atau API key ke user.
 5. Jangan mengirim nomor target, ID akun, atau transaksi ke grup publik.
 6. Gunakan whitelist IP server.
 7. Gunakan package Baileys resmi dan periksa dependensi.
-8. Untuk webhook, verifikasi signature jika SekaliPay menyediakan mekanisme verifikasi.
+8. Untuk webhook, verifikasi signature jika payment gateway menyediakan mekanisme verifikasi.
 9. Jangan menjalankan bot dengan nomor pribadi utama.
 
 ---
@@ -1166,7 +1164,7 @@ Sebuah fitur dianggap selesai jika:
 - Tidak ada API key atau session yang ter-commit.
 - `node --check` berhasil.
 - Dokumentasi perintah dan konfigurasi diperbarui.
-- Jika ada endpoint baru, method client ditambahkan di `sekalipay.js`.
+- Jika ada endpoint baru, method client ditambahkan di modul client payment gateway.
 - Jika ada alur order baru, response formatter diperbarui.
 
 ---
@@ -1176,14 +1174,14 @@ Sebuah fitur dianggap selesai jika:
 Salin bagian ini ke AI coding assistant:
 
 ```text
-Kamu adalah senior Node.js developer. Kembangkan project WhatsApp Store Bot MD di folder ini.
+Kamu adalah senior Node.js developer. Kembangkan project AKSZYN MD di folder ini.
 
-Gunakan Baileys 7.x resmi, ESM, plugin system yang sudah ada, dan SekaliPay API. Jangan mengubah arsitektur plugin tanpa alasan yang jelas.
+Gunakan Baileys 7.x resmi, ESM, plugin system yang sudah ada, dan payment gateway API. Jangan mengubah arsitektur plugin tanpa alasan yang jelas.
 
 Tugas:
 1. Tambahkan fitur [NAMAKAN FITUR].
-2. Baca dokumentasi SekaliPay berikut: [TEMPELKAN DOKUMENTASI TERKAIT].
-3. Tambahkan method API yang dibutuhkan di src/sekalipay.js.
+2. Baca dokumentasi payment gateway berikut: [TEMPELKAN DOKUMENTASI TERKAIT].
+3. Tambahkan method API yang dibutuhkan di modul client payment gateway.
 4. Buat plugin baru di src/plugins jika perlu.
 5. Tambahkan feature flag di config.js.
 6. Gunakan tombol native flow dan list sesuai batas Baileys 7.x.

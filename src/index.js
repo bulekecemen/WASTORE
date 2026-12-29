@@ -822,7 +822,7 @@ loadPlugins({ api, config, logger, getSock: () => (connected ? sock : null) })
     console.log(`✅ ${plugins.length} plugin dimuat.`);
 
     if (!config.sekalipay.apiKey) {
-      logger.warn('SEKALIPAY_API_KEY belum diisi. Fitur SekaliPay tidak akan berfungsi.');
+      logger.warn('PAYMENT_API_KEY belum diisi. Fitur payment gateway tidak akan berfungsi.');
     }
     if (!config.owner.numbers.length) {
       logger.warn('OWNER_NUMBERS belum diisi. Perintah owner tidak akan bisa dipakai siapa pun.');
@@ -831,8 +831,8 @@ loadPlugins({ api, config, logger, getSock: () => (connected ? sock : null) })
     const publicIp = await getPublicIp({ force: true });
     if (publicIp) {
       console.log(`\n🌐 IP publik perangkat: ${publicIp}`);
-      console.log(`   Whitelist IP ini di dashboard SekaliPay (Menu > Whitelist IP).\n`);
-      logger.info({ ip: publicIp }, `IP publik perangkat: ${publicIp} (whitelist IP ini di SekaliPay jika perlu)`);
+      console.log(`   Whitelist IP ini di dashboard payment gateway (Menu > Whitelist IP).\n`);
+      logger.info({ ip: publicIp }, `IP publik perangkat: ${publicIp} (whitelist IP ini di payment gateway jika perlu)`);
     } else {
       console.log('\n⚠️ IP publik perangkat tidak bisa dideteksi. Cek koneksi internet.\n');
       logger.warn('IP publik perangkat tidak bisa dideteksi. Cek koneksi internet.');

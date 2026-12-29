@@ -1,6 +1,6 @@
-# WhatsApp Store Bot MD
+# AKSZYN MD
 
-Bot toko digital WhatsApp berbasis **Baileys 7.x** dengan menu tombol/list native flow, sistem plugin, penyimpanan lokal, dan integrasi **SekaliPay API**.
+Bot toko digital WhatsApp berbasis **Baileys 7.x** dengan menu tombol/list native flow, sistem plugin, penyimpanan lokal, dan integrasi payment gateway.
 
 > ⚠️ **Penting:** Baileys adalah library tidak resmi untuk WhatsApp Web. Gunakan nomor bisnis atau nomor khusus bot. Jangan pakai nomor pribadi utama. Patuhi ketentuan WhatsApp dan hukum yang berlaku. Untuk produksi berskala besar, gunakan **WhatsApp Cloud API** resmi atau provider resmi.
 
@@ -21,7 +21,7 @@ Bot toko digital WhatsApp berbasis **Baileys 7.x** dengan menu tombol/list nativ
 - Manual: bot mengirim instruksi pembayaran, user mengirim bukti transfer, owner menerima notifikasi dengan tombol **✅ Approve** / **❌ Reject**. Approve memproses order dan memotong saldo jika `MANUAL_DEDUCT_AFTER_APPROVAL=true`; Reject tidak memotong saldo dan melepas lock.
 - Order `postpaid` (PLN/BPJS/tagihan) memakai `POST /v1/trx/inquiry` lalu order dikirim dengan `inquiry_token`.
 
-**Alur order sesuai kontrak SekaliPay**
+**Alur order**
 - Input dinamis mengikuti `required_fields`, `provider_meta`, dan `validation`: target/User ID/link SMM, `zone_id`, `provider_qty` untuk open denom, opsi/komentar SMM, dan field tambahan dari katalog. Field wajib tidak bisa di-skip; field opsional bisa diketik `skip`.
 - Format `note` otomatis: SMM memakai JSON `{target, opt_smm, comment_smm}`, open denom memakai JSON `{target, provider_qty, zone_id?}`, produk biasa/H2H memakai string target.
 - `purchase_check` (`GET /v1/item/{id}?quantity=`) sebelum konfirmasi. Hasil `purchasable: null` atau error cek tidak memblokir order.
@@ -72,7 +72,7 @@ Semua fitur penjaga dan welcome/goodbye nonaktif sampai admin grup mengaktifkann
 
 - Node.js **22.18 atau lebih baru** (dibutuhkan dependency Baileys 7.3.1)
 - npm
-- Akun SekaliPay dengan API key
+- Akun payment gateway dengan API key
 - Nomor WhatsApp khusus untuk bot
 
 ## Instalasi
@@ -87,7 +87,7 @@ cp .env.example .env
 Isi minimal `.env`:
 
 ```env
-SEKALIPAY_API_KEY=sk_live_xxx
+PAYMENT_API_KEY=xxx
 OWNER_NUMBERS=6281234567890
 LOGIN_METHOD=pairing
 PAIRING_PHONE_NUMBER=6281234567890
@@ -145,7 +145,7 @@ Tekan `Ctrl+C` untuk berhenti.
 | `!admin` | Panel admin: saldo, mutasi, statistik, locks, leaderboard, settings (owner) |
 | `!mutasi` | Mutasi saldo terakhir (owner) |
 | `!checkpayment <ref_id>` | Cek tagihan/pembayaran; jika lunas, lanjutkan order pending (owner) |
-| `!ip` | Tampilkan IP publik perangkat untuk whitelist SekaliPay (owner) |
+| `!ip` | Tampilkan IP publik perangkat untuk whitelist payment gateway (owner) |
 | `!rvo` / `rvo` | Buka media view once (reply pesan view once-nya) |
 | `!stop` | Berhenti menerima broadcast |
 | `!owner` | Kontak admin |
@@ -219,7 +219,6 @@ ID tombol tidak bergantung pada teks tampilan dan stabil untuk routing.
     ├── errors.js
     ├── state.js
     ├── db.js
-    ├── sekalipay.js
     ├── order.js
     ├── notifier.js
     ├── transactions-service.js
@@ -258,9 +257,8 @@ ID tombol tidak bergantung pada teks tampilan dan stabil untuk routing.
 ### Tanggung jawab file
 
 - `src/index.js`: koneksi Baileys, pairing/QR, reconnect, rate limit, routing pesan dan interaksi ke plugin.
-- `src/sekalipay.js`: client SekaliPay (semua endpoint + timeout + error code) dan normalisasi katalog (categories → products → variants, direct variants, flat rows).
 - `src/services/catalogGroups.js`: kategori baku + alias, prioritas game populer, pengelompokan game/layanan dan region dari katalog API.
-- `src/services/paymentGateway.js`: abstraksi `PaymentGateway` (`createInvoice`, `getInvoice`, `verifyWebhook`, `refund`) dengan implementasi `SekaliPayBalanceGateway` dan handler webhook idempoten.
+- `src/services/paymentGateway.js`: abstraksi `PaymentGateway` (`createInvoice`, `getInvoice`, `verifyWebhook`, `refund`) dengan implementasi gateway saldo dan handler webhook idempoten.
 - `src/services/catalogForm.js`: form dinamis dari `required_fields`/`provider_meta`/`validation`, validasi input per field, `buildNote`/`buildCart`, estimasi nominal invoice.
 - `src/services/orderService.js`: stock lock, `ref_id` idempoten, `POST /v1/trx`, snapshot order.
 - `src/services/paymentService.js`: channel QRIS/e-wallet, invoice `POST /v1/balance`, QR/link, polling status, verifikasi `price`/saldo, lanjut order setelah bayar, tagihan tambahan.
@@ -319,7 +317,7 @@ Semua pengaturan ada di `config.js` dan bisa dioverride lewat `.env` (lihat `.en
 - `bot.*`, `owner.numbers`
 - `features.*` (flag plugin)
 - `balance.ownerOnly`
-- `sekalipay.*` (baseUrl, apiKey, timeoutMs, orderPayloadStyle, cache, pageSize)
+- konfigurasi payment gateway (baseUrl, apiKey, timeoutMs, orderPayloadStyle, cache, pageSize)
 - `catalog.*` (categoryOrder, categoryAliases, categoryLabels, popularGames, popularLimit, pageSize)
 - `menu.*` (title, image, sections, showOwnerNumber), `store.*` (lock, qty, purchase check, input manual/zone/open denom)
 - `payment.*` (mode auto/manual, channel top up pelanggan, buffer biaya, polling, instruksi manual, `MANUAL_DEDUCT_AFTER_APPROVAL`)
@@ -327,29 +325,12 @@ Semua pengaturan ada di `config.js` dan bisa dioverride lewat `.env` (lihat `.en
 
 Jangan menulis API key langsung di `config.js` jika repository dibagikan. Gunakan `.env`.
 
-## Catatan Kontrak SekaliPay
-
-Acuan utama: dokumentasi resmi SekaliPay (lihat daftar referensi). Poin penting yang diterapkan di kode:
-
-- `item_id` pada order, validasi, dan stock lock adalah **ID variant** dari `GET /v1/item?per_page=all`.
-- `carts.*.item_id` = ID variant; `zone_id` dan `provider_qty` dikirim sebagai field cart; `lock_token` di level atas body transaksi.
-- `note` open denom dan SMM berupa **JSON string**; produk biasa/H2H berupa string (maks. 50 karakter).
-- `GET /v1/item/{id}?quantity=N&provider_qty=M` mengembalikan `purchase_check`; `purchasable: true` bukan reservasi stok.
-- Stock lock maksimal 600 detik dan tidak diperlukan untuk produk stok tak terbatas (manual/H2H). Bot mengabaikan error `LOCK_NOT_REQUIRED`.
-- Top up: `amount` pada request adalah nominal top up (di luar biaya, batas mengikuti channel). Yang dibayar user adalah field `amount` pada **respons** (total tagihan), sedangkan `price` = nominal saldo dan `fees` = biaya. Bot menampilkan ketiganya. Jika `payment_link`/`qr_link` null, bot tidak membuat ref baru; user bisa cek status dengan ref yang sama.
-- Polling transaksi memakai `GET /v1/trx/{ref_id}`. Jika webhook `order.item.sent` tersedia, polling ini tetap kompatibel karena membaca status dan lisensi dari detail transaksi yang sama.
-- `POST /v1/balance` adalah top up saldo reseller, bukan checkout produk. Request `amount` = nominal top up (saldo) di luar biaya, yaitu sebesar harga order (atau kekurangannya); biaya channel ditambahkan otomatis oleh SekaliPay. Nilai final mengikuti field `amount`/`price` dari respons API. Jika `price` masuk kurang dari harga order, bot tidak memanggil `/v1/trx`.
-- Produk open denom: total order = nominal `provider_qty` + harga produk di katalog (biaya/admin produk), misalnya nominal 10.000 + biaya 234 = 10.234. Bila API sudah mengembalikan harga total (>= nominal), harga itu yang dipakai.
-- `order_process=manual` (produk diproses admin) berbeda dengan pembayaran manual (verifikasi owner). Keduanya bisa aktif bersamaan.
-
-Payload order memakai `carts[]` (default). Jika akun memakai payload lama, set `ORDER_PAYLOAD_STYLE=legacy`.
-
 ## Pengujian
 
 ```bash
 npm run check   # cek sintaks semua file JS
-npm run smoke   # 103 test alur dengan server SekaliPay tiruan (tanpa WhatsApp/jaringan)
-node scripts/catalog-preview.js   # cek pengelompokan katalog SekaliPay asli tanpa WhatsApp
+npm run smoke   # 103 test alur dengan server payment gateway tiruan (tanpa WhatsApp/jaringan)
+node scripts/catalog-preview.js   # cek pengelompokan katalog asli tanpa WhatsApp
 ```
 
 `catalog-preview.js` membaca katalog dari `.env` Anda lalu menampilkan kategori, kategori yang masuk Lainnya (alias belum cocok), urutan game populer, region, dan layanan non-game. Tidak menampilkan API key.
@@ -370,7 +351,3 @@ Smoke test mencakup: normalisasi katalog, batas tombol/list, kategori lebih dulu
 - Hasil riset dan pemilihan fitur: `docs/RESEARCH.md`
 - Baileys interactive messages: <https://baileys.wiki/messaging/interactive-messages>
 - Baileys pairing code: <https://baileys.wiki/authentication/pairing-code>
-- SekaliPay API docs: <https://sekalipay.com/api-docs>
-- SekaliPay create transaction: <https://sekalipay.com/api-docs/transactions/create>
-- SekaliPay stock lock: <https://sekalipay.com/api-docs/items/stock-lock>
-- SekaliPay top up: <https://sekalipay.com/api-docs/balance/topup>

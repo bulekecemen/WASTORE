@@ -18,7 +18,7 @@ const api = new SekaliPayClient();
 
 function main() {
   if (!config.sekalipay.apiKey) {
-    console.error('SEKALIPAY_API_KEY belum diisi di .env');
+    console.error('PAYMENT_API_KEY belum diisi di .env');
     process.exit(1);
   }
   return api.items({ force: true });

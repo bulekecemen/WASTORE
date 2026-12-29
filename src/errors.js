@@ -2,9 +2,9 @@
 
 const MESSAGES = {
   INVALID_API_KEY: 'Ada masalah pada konfigurasi API key. Hubungi admin.',
-  MISSING_API_KEY: 'API key SekaliPay belum diatur. Hubungi admin.',
+  MISSING_API_KEY: 'API key payment gateway belum diatur. Hubungi admin.',
   ACCOUNT_MUST_BE_RESELLER: 'Akun API bukan akun reseller. Hubungi admin.',
-  INVALID_IP: 'IP server belum di-whitelist di SekaliPay. Hubungi admin.',
+  INVALID_IP: 'IP server belum di-whitelist di payment gateway. Hubungi admin.',
   THE_ACCOUNT_HAS_BEEN_SUSPENDED: 'Akun reseller sedang disuspend. Hubungi admin.',
   BALANCE_IS_INSUFFICIENT: 'Saldo reseller tidak mencukupi. Silakan hubungi admin untuk top up.',
   REF_ID_ALREADY_EXIST: 'Order ini sudah pernah dibuat. Cek status transaksi terlebih dahulu.',
@@ -35,10 +35,10 @@ const MESSAGES = {
   PROVIDER_QTY_NOT_ALLOWED: 'Nominal tidak diizinkan untuk produk ini.',
   TIMEOUT: 'Server tidak merespons (timeout). Silakan coba lagi.',
   NETWORK_ERROR: 'Tidak bisa terhubung ke server. Periksa koneksi lalu coba lagi.',
-  HTTP_401: 'Akses ke SekaliPay ditolak (401). Periksa API key dan whitelist IP di dashboard SekaliPay.',
-  HTTP_403: 'Akses ke SekaliPay ditolak (403). Periksa izin akun atau whitelist IP di dashboard SekaliPay.',
-  HTTP_429: 'Terlalu banyak permintaan ke SekaliPay. Coba lagi beberapa saat.',
-  CATALOG_REBUILDING: 'Katalog SekaliPay sedang diperbarui server. Coba lagi sebentar.',
+  HTTP_401: 'Akses ke payment gateway ditolak (401). Periksa API key dan whitelist IP di dashboard payment gateway.',
+  HTTP_403: 'Akses ke payment gateway ditolak (403). Periksa izin akun atau whitelist IP di dashboard payment gateway.',
+  HTTP_429: 'Terlalu banyak permintaan ke payment gateway. Coba lagi beberapa saat.',
+  CATALOG_REBUILDING: 'Katalog payment gateway sedang diperbarui server. Coba lagi sebentar.',
   HTTP_5XX: 'Server sedang mengalami gangguan. Coba lagi beberapa saat.',
   INTERNAL_SERVER_ERROR: 'Server sedang mengalami gangguan. Coba lagi beberapa saat.'
 };

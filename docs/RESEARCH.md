@@ -35,7 +35,7 @@ Dokumen ini merangkum riset referensi (YouTube, TikTok, GitHub, dokumentasi resm
 - **Baileys Wiki — Buttons and interactive messages** — <https://baileys.wiki/messaging/interactive-messages>
   Format `interactive` + `nativeFlow` (quick reply, `single_select`), pengganti `buttonsMessage` yang sudah ditolak.
 - **Baileys Wiki — Pairing code** — <https://baileys.wiki/authentication/pairing-code>
-- **SekaliPay API Docs** — <https://sekalipay.com/api-docs>
+- **Payment gateway API Docs** — <https://sekalipay.com/api-docs>
   Items list/detail, `required_fields`, `provider_meta`, `validation`, `purchase_check`, item validate, stock lock, transaksi (`carts[]`, `note` JSON open denom/SMM, `lock_token`, `inquiry_token`), top up & channels, leaderboard, webhook `order.item.sent`.
 - **Baileys 7.3.1 (npm)** — source `lib/Utils/interactive-messages.js` dan `lib/Socket/socket.js` diperiksa langsung untuk memastikan format tombol, `requestPairingCode`, `connect()`, dan perilaku reconnect.
 
@@ -47,22 +47,22 @@ Dokumen ini merangkum riset referensi (YouTube, TikTok, GitHub, dokumentasi resm
 | Tombol native flow + list single select | Baileys wiki, wabot-aq | Satu-satunya format yang dirender Baileys 7.x | `src/helpers.js` |
 | Login pairing code + fallback QR | Tutorial pairing, host guide | Headless/VPS tanpa scan QR; tetap punya cadangan | `src/index.js` |
 | Reconnect backoff & deteksi logout | Host guide, Baileys source | Bot 24/7 tetap hidup saat jaringan putus, tanpa koneksi ganda | `src/index.js` |
-| Cek ID sebelum beli | SekaliPay validation docs | Cegah salah User ID/zone pada produk game/e-wallet | `src/plugins/validation.js` |
-| Stok lock + lepas saat batal | SekaliPay stock lock docs | Cegah overselling, hemat kuota lock | `src/order.js`, `store.js` |
-| `ref_id` idempoten + cek transaksi | SekaliPay create/docs | Cegah saldo terpotong dua kali saat timeout | `store.js`, `topup.js` |
-| Top up QRIS/VA + cek status | TikTok QRIS, SekaliPay topup docs | Reseller bisa isi saldo tanpa keluar bot | `src/plugins/topup.js` |
+| Cek ID sebelum beli | Payment gateway validation docs | Cegah salah User ID/zone pada produk game/e-wallet | `src/plugins/validation.js` |
+| Stok lock + lepas saat batal | Payment gateway stock lock docs | Cegah overselling, hemat kuota lock | `src/order.js`, `store.js` |
+| `ref_id` idempoten + cek transaksi | Payment gateway create/docs | Cegah saldo terpotong dua kali saat timeout | `store.js`, `topup.js` |
+| Top up QRIS/VA + cek status | TikTok QRIS, payment gateway topup docs | Reseller bisa isi saldo tanpa keluar bot | `src/plugins/topup.js` |
 | Riwayat & lacak pesanan mandiri | YouTube order tracking | User tidak perlu tanya admin | `src/plugins/transactions.js` |
-| Notifikasi otomatis order manual/pending | OpenBot (webhook), SekaliPay `order.item.sent` | Pengganti webhook tanpa perlu server publik: polling detail transaksi | `src/notifier.js` |
+| Notifikasi otomatis order manual/pending | OpenBot (webhook), payment gateway `order.item.sent` | Pengganti webhook tanpa perlu server publik: polling detail transaksi | `src/notifier.js` |
 | Favorit produk | Pola toko modern | Repeat order lebih cepat | `store.js`, `db.js` |
-| Katalog per kategori + pagination | Katalog 2891 item SekaliPay | List WhatsApp maks. 10 baris | `store.js` |
+| Katalog per kategori + pagination | Katalog 2891 item payment gateway | List WhatsApp maks. 10 baris | `store.js` |
 | Rate limit & proteksi broadcast opt-out | wabot-aq, aturan WhatsApp | Kurangi risiko spam/blokir | `index.js`, `admin.js` |
-| Cek bisa dibeli (`purchase_check`) | SekaliPay changelog | Cegah user membayar item yang langsung ditolak | `order.js`, `store.js` |
+| Cek bisa dibeli (`purchase_check`) | Payment gateway changelog | Cegah user membayar item yang langsung ditolak | `order.js`, `store.js` |
 
 ### Fitur referensi yang sengaja tidak diambil
-- **AI agent / LLM customer service** (OpenBot, video AI agent): menambah biaya & dependensi eksternal; di luar kebutuhan toko SekaliPay saat ini.
-- **Katalog + keranjang multi-item native WhatsApp / Pix**: bergantung pada penyedia pembayaran dan Cloud API; bot memakai saldo reseller SekaliPay dengan `carts[]` satu item per transaksi.
+- **AI agent / LLM customer service** (OpenBot, video AI agent): menambah biaya & dependensi eksternal; di luar kebutuhan toko saat ini.
+- **Katalog + keranjang multi-item native WhatsApp / Pix**: bergantung pada penyedia pembayaran dan Cloud API; bot memakai saldo reseller payment gateway dengan `carts[]` satu item per transaksi.
 - **WhatsApp Cloud API adapter**: butuh akun Meta Business dan template approval; README tetap menyarankan migrasi ini untuk skala besar.
-- **Webhook HTTP server**: polling transaksi memberi fungsi notifikasi yang sama tanpa hosting domain/HTTPS publik. Jika webhook SekaliPay diaktifkan nanti, payload `order.item.sent` dapat memakai formatter `formatTransaction` yang sama.
+- **Webhook HTTP server**: polling transaksi memberi fungsi notifikasi yang sama tanpa hosting domain/HTTPS publik. Jika webhook payment gateway diaktifkan nanti, payload `order.item.sent` dapat memakai formatter `formatTransaction` yang sama.
 
 ## 3. Temuan pada kode lama (sebelum perubahan)
 

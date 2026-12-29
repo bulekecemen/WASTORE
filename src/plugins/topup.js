@@ -15,7 +15,7 @@ const MENU_TEXTS = new Set(['menu', 'start', 'mulai']);
 
 export default {
   name: 'topup',
-  description: 'Top up saldo reseller lewat channel pembayaran SekaliPay (QRIS/VA/e-wallet).',
+  description: 'Top up saldo reseller lewat channel pembayaran (QRIS/VA/e-wallet).',
 
   async onMessage(ctx, { text }) {
     const trimmed = text.trim();

@@ -388,7 +388,7 @@ export function ownerMenuText() {
     `• ${p}admin — panel owner`,
     `• ${p}saldo / ${p}mutasi / ${p}stats / ${p}locks / ${p}leaderboard`,
     `• ${p}checkpayment <ref_id> / ${p}settings / ${p}broadcast confirm <pesan>`,
-    `• ${p}ip — IP publik untuk whitelist SekaliPay`
+    `• ${p}ip — IP publik untuk whitelist payment gateway`
   ].join('\n');
 }
 

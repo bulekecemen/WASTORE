@@ -75,7 +75,7 @@ export class SekaliPayBalanceGateway {
   }
 
   async refund() {
-    throw Object.assign(new Error('Refund tidak didukung untuk gateway saldo SekaliPay.'), {
+    throw Object.assign(new Error('Refund tidak didukung untuk gateway saldo.'), {
       code: 'REFUND_NOT_SUPPORTED'
     });
   }

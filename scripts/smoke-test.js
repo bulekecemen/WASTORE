@@ -8,8 +8,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 
-process.env.SEKALIPAY_API_KEY = 'test_key_smoke';
-process.env.SEKALIPAY_BASE_URL = 'https://sekalipay.test/api';
+process.env.PAYMENT_API_KEY = 'test_key_smoke';
+process.env.PAYMENT_BASE_URL = 'https://sekalipay.test/api';
 process.env.DATABASE_FILE = 'data/smoke-db.json';
 process.env.OWNER_NUMBERS = '6281234567890';
 process.env.LOG_LEVEL = 'silent';

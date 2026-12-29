@@ -3,7 +3,7 @@ import { toUserMessage } from '../errors.js';
 
 export default {
   name: 'balance',
-  description: 'Cek saldo reseller SekaliPay.',
+  description: 'Cek saldo reseller.',
 
   async onMessage(ctx, { text }) {
     const command = text.trim().toLowerCase();
@@ -32,7 +32,7 @@ export default {
     try {
       const response = await ctx.api.balance();
       const balance = response.data?.balance ?? response.balance ?? response.data?.amount;
-      await ctx.sendText(`💰 *Saldo SekaliPay*\n\n${formatRupiah(balance)}`);
+      await ctx.sendText(`💰 *Saldo Reseller*\n\n${formatRupiah(balance)}`);
     } catch (error) {
       ctx.logger?.warn?.(
         { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },

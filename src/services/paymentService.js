@@ -261,7 +261,7 @@ export async function showChannelPicker(ctx, order, flow) {
   const isCustomerTopup = flow === 'customer_topup';
   const title = isCustomerTopup ? '💳 Pilih Metode Pembayaran' : '💳 Top Up Saldo';
   const body = isCustomerTopup
-    ? `Total order: *${formatRupiah(order.orderPrice)}*\nPilih channel QRIS/e-wallet. Nominal top up = harga order; biaya channel ditambahkan otomatis oleh SekaliPay di total tagihan.`
+    ? `Total order: *${formatRupiah(order.orderPrice)}*\nPilih channel QRIS/e-wallet. Nominal top up = harga order; biaya channel ditambahkan otomatis oleh payment gateway di total tagihan.`
     : `Saldo reseller belum cukup untuk order *${formatRupiah(order.orderPrice)}*. Pilih channel untuk top up saldo.`;
 
   await ctx.sendList({

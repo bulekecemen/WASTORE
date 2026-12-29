@@ -1,4 +1,4 @@
-# Prompt Pengembangan Bot WhatsApp Store MD
+# Prompt Pengembangan Bot AKSZYN MD
 
 Gunakan prompt ini sebagai briefing untuk AI coding assistant atau developer.
 
@@ -10,7 +10,7 @@ Buat sebuah bot WhatsApp Store MD menggunakan Node.js dan Baileys versi terbaru 
 
 ### Tujuan
 
-Bot digunakan untuk toko digital/reseller yang menjual produk seperti pulsa, token PLN, e-wallet, game voucher, akun premium, dan produk manual. Bot harus melayani pelanggan dengan menu tombol, katalog, pencarian produk, alur order, dan integrasi API SekaliPay.
+Bot digunakan untuk toko digital/reseller yang menjual produk seperti pulsa, token PLN, e-wallet, game voucher, akun premium, dan produk manual. Bot harus melayani pelanggan dengan menu tombol, katalog, pencarian produk, alur order, dan integrasi API payment gateway.
 
 ### Stack
 
@@ -30,13 +30,13 @@ Buat `config.js` yang berisi:
 - Nama bot, prefix, session directory, dan pengaturan chat.
 - Nomor owner.
 - Feature flags untuk menu, store, balance, admin, dan auto reply.
-- Base URL dan API key SekaliPay.
+- Base URL dan API key payment gateway.
 - Gaya payload order: `carts` atau `legacy`.
 - Jumlah item per halaman, cache TTL, dan masa berlaku order.
 - Teks menu, judul, footer, dan tombol.
 - Pengaturan currency dan pesan sukses.
 
-API key harus dibaca dari `process.env.SEKALIPAY_API_KEY`, bukan ditulis langsung ke repository.
+API key harus dibaca dari `process.env.PAYMENT_API_KEY`, bukan ditulis langsung ke repository.
 
 ### Plugin System
 
@@ -55,7 +55,7 @@ Contoh plugin yang wajib dibuat:
 
 1. `menu.js`: menu utama, bantuan, dan navigasi tombol.
 2. `store.js`: katalog, pencarian, pemilihan variant, input target/note, konfirmasi, dan pembuatan order.
-3. `balance.js`: cek saldo SekaliPay.
+3. `balance.js`: cek saldo reseller.
 4. `admin.js`: settings, cek transaksi, dan perintah owner.
 5. `example.js`: contoh menambah plugin baru.
 
@@ -104,9 +104,9 @@ Payload default mengikuti dokumentasi resmi:
 
 Sediakan opsi `legacy` jika API key tertentu memakai payload lama.
 
-### SekaliPay Client
+### Client Payment Gateway
 
-Buat class `SekaliPayClient` dengan method:
+Buat class client payment gateway dengan method:
 
 - `balance()`
 - `channels()`
@@ -147,7 +147,6 @@ Error harus dibedakan untuk API key invalid, IP tidak terdaftar, saldo kurang, r
 - `src/index.js`
 - `src/helpers.js`
 - `src/state.js`
-- `src/sekalipay.js`
 - `src/pluginLoader.js`
 - `src/plugins/*.js`
 - `docs/PROMPT.md`
@@ -161,4 +160,4 @@ Semua kode harus bisa dijalankan setelah `npm install` dan `npm start`, dengan c
 - Baileys 7.3.1 dirilis 26 Desember 2026.
 - Baileys 7.2.4 menghapus pengiriman `buttonsMessage`; gunakan `replyButtons` atau `interactive`.
 - WhatsApp Cloud API menggunakan tombol reply maksimal 3 dan list maksimal 10 baris.
-- SekaliPay menggunakan `X-APIKEY`, IP whitelist, `carts[]`, dan memiliki proses `auto`, `manual`, `h2h`, serta `smm`.
+- Payment gateway menggunakan `X-APIKEY`, IP whitelist, `carts[]`, dan memiliki proses `auto`, `manual`, `h2h`, serta `smm`.
