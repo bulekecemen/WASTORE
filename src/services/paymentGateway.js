@@ -134,6 +134,16 @@ export async function handleWebhook({ payload, signature, api, sock = null, logg
 
   const record = db.getPendingPurchase(event.refId);
   if (!record) {
+    // Coba order jadibot (pembayaran otomatis instance bot).
+    const jbOrder = db.findJbOrderByRef(event.refId);
+    if (jbOrder) {
+      const jadibotPayment = await import('./jadibot/payment.js');
+      const result = await jadibotPayment.handleJadibotWebhook({ event, api, logger });
+      // Tolak validasi (mis. nominal salah) tidak menandai event selesai,
+      // agar webhook sah berikutnya dengan event ID sama tetap bisa diproses.
+      if (!result.ok) db.unmarkWebhookEvent(event.eventId);
+      return { ...result, eventId: event.eventId, refId: event.refId };
+    }
     return { ok: true, ignored: true, eventId: event.eventId, refId: event.refId };
   }
 

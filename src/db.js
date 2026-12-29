@@ -17,7 +17,11 @@ const emptyData = () => ({
   groups: {},
   settings: {},
   donors: {},
-  rentals: {}
+  rentals: {},
+  jbInstances: {},
+  jbOrders: {},
+  jbStoreProducts: {},
+  jbStoreOrders: {}
 });
 
 function load() {
@@ -36,7 +40,12 @@ function load() {
       groups: parsed.groups && typeof parsed.groups === 'object' ? parsed.groups : {},
       settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {},
       donors: parsed.donors && typeof parsed.donors === 'object' ? parsed.donors : {},
-      rentals: parsed.rentals && typeof parsed.rentals === 'object' ? parsed.rentals : {}
+      rentals: parsed.rentals && typeof parsed.rentals === 'object' ? parsed.rentals : {},
+      jbInstances: parsed.jbInstances && typeof parsed.jbInstances === 'object' ? parsed.jbInstances : {},
+      jbOrders: parsed.jbOrders && typeof parsed.jbOrders === 'object' ? parsed.jbOrders : {},
+      jbStoreProducts:
+        parsed.jbStoreProducts && typeof parsed.jbStoreProducts === 'object' ? parsed.jbStoreProducts : {},
+      jbStoreOrders: parsed.jbStoreOrders && typeof parsed.jbStoreOrders === 'object' ? parsed.jbStoreOrders : {}
     };
   } catch (error) {
     console.error(`Gagal membaca database (${filePath}): ${error.message}. Mulai dengan data kosong.`);
@@ -318,6 +327,14 @@ const db = {
     return Boolean(data.webhookEvents[String(eventId)]);
   },
 
+  unmarkWebhookEvent(eventId) {
+    const id = String(eventId);
+    if (!(id in data.webhookEvents)) return false;
+    delete data.webhookEvents[id];
+    scheduleSave();
+    return true;
+  },
+
   markWebhookEvent(eventId) {
     const id = String(eventId);
     data.webhookEvents[id] = Date.now();
@@ -400,6 +417,114 @@ const db = {
     delete data.rentals[id];
     scheduleSave();
     return true;
+  },
+
+  // ---------- Jadibot (tabel jb_instances, jb_orders, jb_store_products, jb_store_orders) ----------
+  getJbInstance(key) {
+    return data.jbInstances[String(key)] || null;
+  },
+
+  setJbInstance(key, patch = {}) {
+    const id = String(key);
+    data.jbInstances[id] = { ...(data.jbInstances[id] || {}), ...patch, key: id, updatedAt: Date.now() };
+    scheduleSave();
+    return data.jbInstances[id];
+  },
+
+  removeJbInstance(key) {
+    const id = String(key);
+    if (!data.jbInstances[id]) return false;
+    delete data.jbInstances[id];
+    scheduleSave();
+    return true;
+  },
+
+  listJbInstances() {
+    return Object.values(data.jbInstances || {});
+  },
+
+  findJbInstanceByNumber(number) {
+    const digits = String(number || '').replace(/\D/g, '');
+    if (!digits) return null;
+    return (
+      Object.values(data.jbInstances || {}).find(
+        (record) => String(record.key) === digits || String(record.number || '') === digits
+      ) || null
+    );
+  },
+
+  addJbOrder(record) {
+    const id = String(record.id);
+    data.jbOrders[id] = {
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      status: 'PENDING',
+      ...(data.jbOrders[id] || {}),
+      ...record,
+      id
+    };
+    scheduleSave();
+    return data.jbOrders[id];
+  },
+
+  updateJbOrder(id, patch = {}) {
+    const key = String(id);
+    if (!data.jbOrders[key]) return null;
+    Object.assign(data.jbOrders[key], patch, { updatedAt: Date.now() });
+    scheduleSave();
+    return data.jbOrders[key];
+  },
+
+  getJbOrder(id) {
+    return data.jbOrders[String(id)] || null;
+  },
+
+  findJbOrderByRef(ref) {
+    const target = String(ref || '');
+    if (!target) return null;
+    return (
+      Object.values(data.jbOrders || {}).find(
+        (order) => order.payment_ref === target || order.id === target
+      ) || null
+    );
+  },
+
+  listJbOrders() {
+    return Object.values(data.jbOrders || {}).sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+  },
+
+  getJbStoreProducts(number) {
+    return data.jbStoreProducts[String(number)] || {};
+  },
+
+  setJbStoreProduct(number, id, record) {
+    const owner = String(number);
+    if (!data.jbStoreProducts[owner]) data.jbStoreProducts[owner] = {};
+    data.jbStoreProducts[owner][String(id)] = { ...record, id: String(id), instance_number: owner };
+    scheduleSave();
+    return data.jbStoreProducts[owner][String(id)];
+  },
+
+  deleteJbStoreProduct(number, id) {
+    const owner = String(number);
+    const bucket = data.jbStoreProducts[owner];
+    if (!bucket || !bucket[String(id)]) return false;
+    delete bucket[String(id)];
+    scheduleSave();
+    return true;
+  },
+
+  addJbStoreOrder(record) {
+    const id = String(record.id);
+    data.jbStoreOrders[id] = { createdAt: Date.now(), ...record, id };
+    scheduleSave();
+    return data.jbStoreOrders[id];
+  },
+
+  listJbStoreOrders(number) {
+    return Object.values(data.jbStoreOrders || {})
+      .filter((order) => String(order.instance_number) === String(number))
+      .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
   },
 
   // ---------- Setelan bot (akszyn) ----------

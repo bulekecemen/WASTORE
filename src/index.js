@@ -801,7 +801,14 @@ function startWebhookServer() {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(payload));
     };
-    if (req.method !== 'POST' || req.url !== webhook.path) {
+    const pathname = (() => {
+      try {
+        return new URL(req.url, 'http://localhost').pathname;
+      } catch {
+        return req.url;
+      }
+    })();
+    if (req.method !== 'POST' || pathname !== webhook.path) {
       respond(404, { ok: false, error: 'NOT_FOUND' });
       return;
     }
@@ -822,6 +829,9 @@ function startWebhookServer() {
       logger.warn({ error: error.message }, 'Webhook gagal diproses');
       respond(500, { ok: false, error: 'INTERNAL_ERROR' });
     }
+  });
+  server.on('error', (error) => {
+    logger.error({ error: error.message, port: webhook.port }, 'Server webhook pembayaran gagal start');
   });
   server.listen(webhook.port, '0.0.0.0', () => {
     logger.info({ port: webhook.port, path: webhook.path }, 'Server webhook pembayaran aktif');

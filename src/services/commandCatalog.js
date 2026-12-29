@@ -77,7 +77,14 @@ export const COMMAND_CATALOG = [
   { cmd: 'delsewa', desc: 'Hapus masa sewa bot (owner)' },
   { cmd: 'sewamode', desc: 'Mode sewa: hanya layani grup yang menyewa (owner)' },
   { cmd: 'jpm', desc: 'Broadcast pesan owner ke semua grup (owner)' },
-  { cmd: 'chinfo', desc: 'Info saluran WhatsApp' }
+  { cmd: 'chinfo', desc: 'Info saluran WhatsApp' },
+  { cmd: 'jadibot', desc: 'Jadi bot: pairing/QR, paket, add-on store' },
+  { cmd: 'stopjadibotall', desc: 'Hentikan semua bot jadibot aktif (owner)' },
+  { cmd: 'stopjadibotuser', desc: 'Hentikan satu bot jadibot (owner)' },
+  { cmd: 'listjadibot', desc: 'Daftar bot jadibot aktif (owner)' },
+  { cmd: 'startjadibotuser', desc: 'Nyalakan ulang bot jadibot (owner)' },
+  { cmd: 'jadibotconfirm', desc: 'Konfirmasi pembayaran manual jadibot (owner)' },
+  { cmd: 'jadibotreject', desc: 'Tolak pembayaran manual jadibot (owner)' }
 ];
 
 export function searchCommands(query = '', limit = 20) {

@@ -76,6 +76,39 @@ const parseRentalPlans = (raw) => {
   }
 };
 
+// Paket jadibot bawaan. Bisa diganti lewat JADIBOT_PLANS (JSON array) di .env.
+const DEFAULT_JADIBOT_PLANS = [
+  { id: 'mingguan', nama: 'Mingguan (7 Hari)', hari: 7, harga: 15000 },
+  { id: 'bulanan', nama: 'Bulanan (30 Hari)', hari: 30, harga: 25000 }
+];
+
+const parseJadibotPlans = (raw) => {
+  if (!raw) return DEFAULT_JADIBOT_PLANS;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.length) return DEFAULT_JADIBOT_PLANS;
+    const plans = parsed
+      .map((item) => ({
+        id: String(item?.id || '').trim().toLowerCase(),
+        nama: String(item?.nama || '').trim(),
+        hari: Number(item?.hari),
+        harga: Number(item?.harga)
+      }))
+      .filter(
+        (item) =>
+          item.id &&
+          item.nama &&
+          Number.isFinite(item.harga) &&
+          item.harga >= 0 &&
+          Number.isFinite(item.hari) &&
+          item.hari > 0
+      );
+    return plans.length ? plans : DEFAULT_JADIBOT_PLANS;
+  } catch {
+    return DEFAULT_JADIBOT_PLANS;
+  }
+};
+
 const config = {
   // API key layanan pihak ketiga. Jangan tulis key langsung di file ini.
   // Isi lewat .env: VAMX_API_KEY=...
@@ -141,7 +174,8 @@ const config = {
     vamx: true,
     entertainment: true,
     rental: true,
-    jpm: true
+    jpm: true,
+    jadibot: true
   },
 
   // Broadcast owner ke semua grup (JPM). Jeda menjaga agar akun tidak cepat diblokir.
@@ -370,6 +404,46 @@ const config = {
     perMinute: Math.max(0, toNumber(process.env.ANTIBAN_PER_MINUTE, 20)),
     perUserPerMinute: Math.max(0, toNumber(process.env.ANTIBAN_PER_USER_PER_MINUTE, 10)),
     perChatPerMinute: Math.max(0, toNumber(process.env.ANTIBAN_PER_CHAT_PER_MINUTE, 10))
+  },
+
+  // Jadibot: bot kedua per nomor, instance dan sesi terpisah dari bot utama.
+  jadibot: {
+    // Folder sesi instance (relatif ke folder project).
+    sessionDir: process.env.JADIBOT_SESSION_DIR || 'sessions/jadibot',
+    logDir: process.env.JADIBOT_LOG_DIR || 'logs/jadibot',
+    // Batas instance aktif (ACTIVE/TRIAL) dalam satu waktu.
+    maxInstances: Math.max(1, toNumber(process.env.JADIBOT_MAX_INSTANCES, 10)),
+    // Trial gratis 24 jam, sekali per nomor.
+    trialHours: Math.max(1, toNumber(process.env.JADIBOT_TRIAL_HOURS, 24)),
+    // Paket berbayar bot. Harga bisa diganti lewat JADIBOT_PLANS (JSON array).
+    plans: parseJadibotPlans(process.env.JADIBOT_PLANS),
+    // Add-on Store (wajib beli terpisah dari paket bot).
+    storeAddon: {
+      harga: Math.max(0, toNumber(process.env.JADIBOT_STORE_PRICE, 20000)),
+      hari: Math.max(1, toNumber(process.env.JADIBOT_STORE_DAYS, 30))
+    },
+    // Pairing code: kode berlaku 60 detik, maks 5 percobaan lalu cooldown.
+    pairingCodeTtlMs: Math.max(1000, toNumber(process.env.JADIBOT_PAIRING_TTL_MS, 60000)),
+    maxPairingAttempts: Math.max(1, toNumber(process.env.JADIBOT_MAX_PAIRING_ATTEMPTS, 5)),
+    pairingCooldownMs: Math.max(1000, toNumber(process.env.JADIBOT_PAIRING_COOLDOWN_MS, 10 * 60 * 1000)),
+    // QR: refresh tiap 60 detik, batal setelah 3 menit tanpa scan.
+    qrRefreshMs: Math.max(1000, toNumber(process.env.JADIBOT_QR_REFRESH_MS, 60000)),
+    qrTimeoutMs: Math.max(1000, toNumber(process.env.JADIBOT_QR_TIMEOUT_MS, 3 * 60 * 1000)),
+    // Sesi masa tenggang setelah expired/stop (hari), lalu dihapus.
+    archiveGraceDays: Math.max(1, toNumber(process.env.JADIBOT_ARCHIVE_GRACE_DAYS, 3)),
+    // Prefix default bot instance.
+    prefix: process.env.JADIBOT_PREFIX || '!',
+    // Kunci enkripsi sesi. Kosong = dibuat otomatis di data/jadibot.key.
+    secret: process.env.JADIBOT_SECRET || '',
+    // Panel admin web sederhana. Kosongkan port untuk menonaktifkan.
+    adminPort: toNumber(process.env.JADIBOT_ADMIN_PORT, 0),
+    adminToken: process.env.JADIBOT_ADMIN_TOKEN || '',
+    // Pembayaran otomatis memakai gateway yang sama dengan bot utama (SekaliPay).
+    autoChannel: process.env.JADIBOT_PAYMENT_CHANNEL || process.env.DEFAULT_PAYMENT_CHANNEL || 'QRIS_CUSTOM',
+    // Teks pembayaran manual.
+    manualInstructions:
+      process.env.JADIBOT_MANUAL_INSTRUCTIONS ||
+      'Transfer ke rekening/e-wallet admin, lalu kirim foto bukti pembayaran di chat ini.'
   },
 
   // Sewa bot untuk grup.
