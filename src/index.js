@@ -55,7 +55,16 @@ import {
   rememberViewOnce
 } from './services/viewOnceStore.js';
 import { welcomeText } from './plugins/menu.js';
-import { getBotMode, isSelfMode } from './services/botSettings.js';
+import {
+  getAntiCall,
+  getAutoBio,
+  getAutoRead,
+  getAutoTyping,
+  getBotMode,
+  isSelfMode
+} from './services/botSettings.js';
+import { recordCommand } from './services/commandStats.js';
+import { logError } from './services/errorLog.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -104,6 +113,19 @@ const notifier = createNotifier({
   logger,
   getSock: () => (connected ? sock : null)
 });
+
+// Bio otomatis owner: dipanggil saat connect dan berkala.
+async function applyAutoBio(socket) {
+  const auto = getAutoBio();
+  if (!auto.enabled || !auto.text) return;
+  if (typeof socket?.updateProfileStatus !== 'function') return;
+  try {
+    await socket.updateProfileStatus(auto.text);
+    logger.info('Bio otomatis diperbarui.');
+  } catch (error) {
+    logger.warn({ error: error.message }, 'Gagal memperbarui bio otomatis');
+  }
+}
 
 // ---------- Rate limit sederhana per user ----------
 const rateBuckets = new Map();
@@ -233,6 +255,27 @@ async function startBot() {
 
     socket.ev.on('creds.update', saveCreds);
 
+    // Anticall: tolak panggilan masuk jika fitur aktif.
+    socket.ev.on('call', async (calls) => {
+      if (socket !== sock) return;
+      if (!getAntiCall()) return;
+      for (const call of calls || []) {
+        if (call?.status !== 'offer') continue;
+        try {
+          await socket.rejectCall(call.id, call.from);
+        } catch (error) {
+          logger.warn({ error: error.message }, 'Gagal menolak panggilan');
+        }
+        try {
+          await socket.sendMessage(call.from, {
+            text: '📵 Maaf, bot tidak menerima panggilan. Silakan chat saja ya.'
+          });
+        } catch {
+          // Abaikan jika pesan penolakan gagal dikirim.
+        }
+      }
+    });
+
     const showQr = (qr) => {
       console.log('\nScan QR berikut dengan WhatsApp > Perangkat Tertaut:\n');
       qrcode.generate(qr, { small: true });
@@ -289,6 +332,7 @@ async function startBot() {
         reconnectAttempt = 0;
         logger.info('Bot WhatsApp terhubung.');
         notifier.start();
+        void applyAutoBio(socket);
       }
 
       if (connection === 'close') {
@@ -346,6 +390,7 @@ async function startBot() {
             );
           } catch (error) {
             logger.error({ plugin: plugin.name, error: error.message }, 'Plugin error (group-participants)');
+            logError({ scope: 'group-participants', plugin: plugin.name, error });
           }
         }
       } catch (error) {
@@ -400,6 +445,7 @@ async function startBot() {
           await handleMessage(message, socket);
         } catch (error) {
           logger.error({ error: error.message, code: error.code }, 'Gagal memproses pesan');
+          logError({ scope: 'message', error });
         }
       }
     });
@@ -439,7 +485,9 @@ async function handleMessage(message, socket) {
       config.features.groupAdmin ||
       config.features.groupGuard ||
       config.features.groupTools ||
-      config.features.groupWelcome;
+      config.features.groupWelcome ||
+      config.features.groupSecurity ||
+      config.features.tools;
     if (!groupFeatures) return;
   } else if (config.bot.onlyDirectChat && !(isPnUser(jid) || isLidUser(jid))) {
     return;
@@ -474,7 +522,7 @@ async function handleMessage(message, socket) {
   if (!ctx.isOwner && isSelfMode()) return;
   db.touchUser(jid);
 
-  await socket.readMessages([message.key]).catch(() => {});
+  if (getAutoRead()) await socket.readMessages([message.key]).catch(() => {});
 
   if (interaction) {
     const handled = await routeInteraction(ctx, interaction);
@@ -497,9 +545,13 @@ async function handleMessage(message, socket) {
     if (typeof plugin.onMessage !== 'function') continue;
     try {
       const handled = await plugin.onMessage(ctx, { text, message });
-      if (handled) return;
+      if (handled) {
+        recordCommand(ctx.command);
+        return;
+      }
     } catch (error) {
       logger.error({ plugin: plugin.name, error: error.message, code: error.code }, 'Plugin error');
+      logError({ scope: 'onMessage', plugin: plugin.name, error });
     }
   }
 
@@ -518,6 +570,7 @@ async function routeInteraction(ctx, interaction) {
       }
     } catch (error) {
       logger.error({ plugin: plugin.name, error: error.message, code: error.code }, 'Plugin error (onList)');
+      logError({ scope: 'onList', plugin: plugin.name, error });
       return true;
     }
 
@@ -528,6 +581,7 @@ async function routeInteraction(ctx, interaction) {
       }
     } catch (error) {
       logger.error({ plugin: plugin.name, error: error.message, code: error.code }, 'Plugin error (onButton)');
+      logError({ scope: 'onButton', plugin: plugin.name, error });
       return true;
     }
   }
@@ -565,6 +619,17 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
   const restText = isCommand ? trimmedText.slice(firstToken.length).trim() : trimmedText;
   const args = restText ? restText.split(/\s+/) : [];
 
+  // Autotyping: tampilkan status mengetik sebelum balas jika fitur aktif.
+  const withTyping = async (send) => {
+    const presence = typeof activeSock?.sendPresenceUpdate === 'function' && getAutoTyping();
+    if (presence) await activeSock.sendPresenceUpdate('composing', jid).catch(() => {});
+    try {
+      return await send();
+    } finally {
+      if (presence) await activeSock.sendPresenceUpdate('paused', jid).catch(() => {});
+    }
+  };
+
   return {
     sock: activeSock,
     jid,
@@ -595,11 +660,11 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
     restText,
 
     async sendText(text, options = {}) {
-      return activeSock.sendMessage(jid, { text }, { quoted: message, ...options });
+      return withTyping(() => activeSock.sendMessage(jid, { text }, { quoted: message, ...options }));
     },
 
     async reply(text, options = {}) {
-      return activeSock.sendMessage(jid, { text, ...options }, { quoted: message });
+      return withTyping(() => activeSock.sendMessage(jid, { text, ...options }, { quoted: message }));
     },
 
     async deleteMessage(target = message) {
@@ -727,6 +792,10 @@ function startWebhookServer() {
 }
 
 // ---------- Housekeeping ----------
+setInterval(() => {
+  if (connected && sock) void applyAutoBio(sock);
+}, 10 * 60_000).unref?.();
+
 setInterval(() => {
   cleanupSessions();
   const now = Date.now();

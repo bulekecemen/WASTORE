@@ -15,7 +15,9 @@ const emptyData = () => ({
   pendingPurchases: {},
   webhookEvents: {},
   groups: {},
-  settings: {}
+  settings: {},
+  donors: {},
+  rentals: {}
 });
 
 function load() {
@@ -32,7 +34,9 @@ function load() {
       webhookEvents:
         parsed.webhookEvents && typeof parsed.webhookEvents === 'object' ? parsed.webhookEvents : {},
       groups: parsed.groups && typeof parsed.groups === 'object' ? parsed.groups : {},
-      settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {}
+      settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {},
+      donors: parsed.donors && typeof parsed.donors === 'object' ? parsed.donors : {},
+      rentals: parsed.rentals && typeof parsed.rentals === 'object' ? parsed.rentals : {}
     };
   } catch (error) {
     console.error(`Gagal membaca database (${filePath}): ${error.message}. Mulai dengan data kosong.`);
@@ -351,6 +355,51 @@ const db = {
 
   listGroups() {
     return data.groups;
+  },
+
+  // ---------- Donatur & sewa bot (akszyn) ----------
+  listDonors() {
+    return Object.entries(data.donors || {})
+      .map(([id, record]) => ({ id, ...record }))
+      .sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0));
+  },
+
+  addDonor(record) {
+    const id = String(record.id);
+    data.donors[id] = { ...(data.donors[id] || {}), ...record, id, updatedAt: Date.now() };
+    scheduleSave();
+    return data.donors[id];
+  },
+
+  removeDonor(id) {
+    const key = String(id);
+    if (!data.donors[key]) return false;
+    delete data.donors[key];
+    scheduleSave();
+    return true;
+  },
+
+  listRentals() {
+    return Object.values(data.rentals || {}).sort((a, b) => Number(a.expiresAt || 0) - Number(b.expiresAt || 0));
+  },
+
+  getRental(key) {
+    return data.rentals[String(key)] || null;
+  },
+
+  setRental(key, record) {
+    const id = String(key);
+    data.rentals[id] = { ...(data.rentals[id] || {}), ...record, key: id, updatedAt: Date.now() };
+    scheduleSave();
+    return data.rentals[id];
+  },
+
+  removeRental(key) {
+    const id = String(key);
+    if (!data.rentals[id]) return false;
+    delete data.rentals[id];
+    scheduleSave();
+    return true;
   },
 
   // ---------- Setelan bot (akszyn) ----------

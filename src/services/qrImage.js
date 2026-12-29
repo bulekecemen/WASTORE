@@ -42,7 +42,7 @@ function pngChunk(type, data) {
   return Buffer.concat([length, typeBuf, data, crcBuf]);
 }
 
-function encodeGrayscalePng(width, height, pixels) {
+export function encodeGrayscalePng(width, height, pixels) {
   const stride = width + 1;
   const raw = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y += 1) {

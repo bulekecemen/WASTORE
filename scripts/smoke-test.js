@@ -40,6 +40,18 @@ const { rememberViewOnce, getViewOnce, findViewOnce, clearViewOnceCache, isViewO
 const groupStore = await import('../src/services/groupStore.js');
 const groupTimer = await import('../src/services/groupTimer.js');
 const botSettings = await import('../src/services/botSettings.js');
+const toolsLib = await import('../src/lib/reusableTools.js');
+const { recordCommand, getTopCommands, resetCommandStats } = await import('../src/services/commandStats.js');
+const { logError, listErrors, clearErrors } = await import('../src/services/errorLog.js');
+const groupSecurity = await import('../src/services/groupSecurity.js');
+const stickerLib = await import('../src/services/sticker.js');
+const entertainmentLib = await import('../src/lib/entertainment.js');
+const entertainmentModule = await import('../src/plugins/entertainment.js');
+const vamxModule = await import('../src/plugins/vamx.js');
+const rentalModule = await import('../src/plugins/rental.js');
+const backupLib = await import('../src/services/backup.js');
+const botSettingsModule = await import('../src/services/botSettings.js');
+const { renderQrPng } = await import('../src/services/qrImage.js');
 
 // ---------- Mock SekaliPay server ----------
 const mock = {
@@ -3283,6 +3295,14 @@ await test('ownerTools: mode, setbio, plugins only for owner', async () => {
     assert.match(lastBody(), /groupTools/);
     assert.match(lastBody(), /jpm/);
     assert.equal(await plugins.ownerTools.onMessage(ownerCtx, { text: '!halo', message: ownerCtx.message }), false);
+
+    // Parsing: prefix campuran, spasi ganda, dan body dipertahankan.
+    sent.length = 0;
+    assert.equal(await plugins.ownerTools.onMessage(ownerCtx, { text: '  /mode   public  ', message: ownerCtx.message }), true);
+    assert.match(lastBody(), /Publik/);
+    await plugins.ownerTools.onMessage(ownerCtx, { text: '!setbio  Toko   digital  ', message: ownerCtx.message });
+    assert.deepEqual(bioCalls.at(-1), 'Toko digital');
+    assert.equal(await plugins.ownerTools.onMessage(ownerCtx, { text: 'mode', message: ownerCtx.message }), false);
   } finally {
     delete sock.updateProfileStatus;
     botSettings.setBotMode('Publik');
@@ -3415,6 +3435,811 @@ await test('groupAdmin open/close with duration schedules automatic toggle', asy
     delete sock.groupSettingUpdate;
     db.deleteGroup(GROUP_JID);
     groupStore.clearGroupCache();
+  }
+});
+
+console.log('\n▶ Buyer tools, command stats, error log');
+
+await test('tools: calc, base64, terbilang, konversi, zakat, readmore, worldclock', async () => {
+  const ctx = makeCtx('628900000091@s.whatsapp.net');
+  const run = async (text) => {
+    sent.length = 0;
+    const handled = await plugins.tools.onMessage(ctx, { text, message: ctx.message });
+    assert.equal(handled, true, `${text} harus ditangani plugin tools`);
+    return lastBody();
+  };
+  assert.match(await run('!calc 2+3*4'), /14/);
+  assert.match(await run('.calc (2+3)*4'), /20/);
+  assert.match(await run('!calc process.exit()'), /Hanya angka/);
+  assert.match(await run('!base64 encode halo dunia'), new RegExp(toolsLib.encodeBase64('halo dunia')));
+  assert.match(await run(`!base64 decode ${toolsLib.encodeBase64('halo dunia')}`), /halo dunia/);
+  assert.match(await run('!terbilang 125000'), /seratus dua puluh lima ribu/);
+  assert.match(await run('!konversi 10 km m'), /10000 m/);
+  assert.match(await run('!zakat maal 150000000'), /Zakat: Rp3\.750\.000/);
+  assert.ok((await run('!readmore Judul | Isi panjang')).includes('\u200e'));
+  assert.match(await run('!worldclock jakarta'), /Jakarta \(WIB\)/);
+  assert.match(await run('!worldclock mars'), /Kota tidak dikenal/);
+});
+
+await test('tools: qrcode, barcode, todo, pomodoro', async () => {
+  const jid = '628900000092@s.whatsapp.net';
+  const ctx = makeCtx(jid);
+  const run = async (text) => {
+    sent.length = 0;
+    const handled = await plugins.tools.onMessage(ctx, { text, message: ctx.message });
+    assert.equal(handled, true, `${text} harus ditangani plugin tools`);
+    return sent[sent.length - 1];
+  };
+
+  const qr = await run('!qrcode halo');
+  assert.ok(Buffer.isBuffer(qr.payload.image), 'qrcode harus kirim gambar');
+  assert.equal(qr.payload.image.subarray(0, 4).toString('hex'), '89504e47');
+
+  const bar = await run('!barcode AKSZYN-123');
+  assert.ok(Buffer.isBuffer(bar.payload.image), 'barcode harus kirim gambar');
+  assert.equal(bar.payload.image.subarray(0, 4).toString('hex'), '89504e47');
+  assert.match((await run('!barcode \u4e2d\u6587')).payload?.text || '', /ASCII/);
+
+  assert.match((await run('!todo add Belajar')).payload.text, /ditambahkan/);
+  assert.match((await run('!todo add Olahraga')).payload.text, /ditambahkan/);
+  assert.match((await run('!todo list')).payload.text, /1\. Belajar/);
+  assert.match((await run('!todo done 1')).payload.text, /Selesai/);
+  assert.match((await run('!todo list')).payload.text, /1\. Olahraga/);
+  assert.match((await run('!todo clear')).payload.text, /dikosongkan/);
+  assert.match((await run('!todo list')).payload.text, /kosong/);
+
+  assert.match((await run('!pomodoro 1 Fokus')).payload.text, /Pomodoro dimulai/);
+  assert.match((await run('!pomodoro status')).payload.text, /sedang berjalan/);
+  assert.match((await run('!pomodoro off')).payload.text, /dihentikan/);
+  assert.match((await run('!pomodoro off')).payload.text, /Tidak ada/);
+  assert.match((await run('!pomodoro 0')).payload.text, /Pomodoro/);
+});
+
+await test('command stats and owner topcmd/errorlog', async () => {
+  resetCommandStats();
+  recordCommand('calc');
+  recordCommand('calc');
+  recordCommand('menu');
+  assert.equal(recordCommand(' '), null);
+  const top = getTopCommands(1);
+  assert.equal(top[0].name, 'calc');
+  assert.equal(top[0].count, 2);
+
+  const owner = makeCtx('6281234567890@s.whatsapp.net', ['6281234567890@s.whatsapp.net']);
+  const other = makeCtx('628900000093@s.whatsapp.net');
+  sent.length = 0;
+  await plugins.ownerTools.onMessage(owner, { text: '!topcmd 1', message: owner.message });
+  assert.match(lastBody(), /calc.*2x/);
+  sent.length = 0;
+  await plugins.ownerTools.onMessage(other, { text: '!topcmd', message: other.message });
+  assert.match(lastBody(), /khusus owner/);
+
+  clearErrors();
+  logError({
+    scope: 'test',
+    plugin: 'demo',
+    error: new Error('Authorization: Bearer abc123def dan sk_live_secret123 bocor\nbaris dua')
+  });
+  const entries = listErrors(5);
+  assert.equal(entries.length, 1);
+  assert.ok(!entries[0].message.includes('sk_live_secret123'), 'token harus disensor');
+  assert.ok(!entries[0].message.includes('abc123def'), 'bearer harus disensor');
+  assert.ok(!entries[0].message.includes('\n'), 'pesan error satu baris');
+  assert.match(entries[0].message, /\[disensor\]/);
+
+  sent.length = 0;
+  await plugins.ownerTools.onMessage(owner, { text: '!errorlog', message: owner.message });
+  assert.match(lastBody(), /Error Log/);
+  assert.match(lastBody(), /demo/);
+  sent.length = 0;
+  await plugins.ownerTools.onMessage(other, { text: '!errorlog', message: other.message });
+  assert.match(lastBody(), /khusus owner/);
+  sent.length = 0;
+  await plugins.ownerTools.onMessage(owner, { text: '!errorlog clear', message: owner.message });
+  assert.match(lastBody(), /dikosongkan/);
+  assert.equal(listErrors().length, 0);
+  resetCommandStats();
+
+  assert.match(ownerMenuText(), /topcmd/);
+  assert.match(ownerMenuText(), /errorlog/);
+  assert.match(groupMenuText(), /Buyer tools/);
+});
+
+console.log('\n▶ Keamanan grup');
+
+await test('groupSecurity: toggle commands, filterkata, whitelistlink, trusted', async () => {
+  db.deleteGroup(GROUP_JID);
+  groupStore.clearGroupCache();
+  groupSecurity.resetJoinWindows();
+  plugins.groupSecurity && (await import('../src/plugins/groupSecurity.js')).resetRaidAlerts();
+
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  const run = async (ctx, text) => {
+    sent.length = 0;
+    const handled = await plugins.groupSecurity.onMessage(ctx, { text, message: ctx.message });
+    return { handled, body: lastBody() };
+  };
+
+  assert.equal((await run(adminCtx, '!antivirtex on')).body.includes('diaktifkan'), true);
+  assert.equal((await run(adminCtx, '!antiraid set 3 30')).handled, true);
+  assert.equal((await run(adminCtx, '!captcha on')).handled, true);
+  assert.equal((await run(adminCtx, '!captcha timeout 90')).handled, true);
+  assert.equal((await run(adminCtx, '!filterkata add judi')).handled, true);
+  assert.equal((await run(adminCtx, '!whitelistlink add https://www.YouTube.com/watch')).handled, true);
+
+  const memberCmd = makeGroupCtx({ sender: GROUP_MEMBER });
+  assert.match((await run(memberCmd, '!filterkata off')).body, /khusus admin/i);
+  assert.equal(groupStore.getGroupSettings(GROUP_JID).filterKata.enabled, false);
+  assert.equal((await run(adminCtx, '!filterkata on')).handled, true);
+  assert.equal((await run(adminCtx, '!whitelistlink on')).handled, true);
+
+  const settings = groupStore.getGroupSettings(GROUP_JID);
+  assert.equal(settings.antivirtex, true);
+  assert.deepEqual(settings.antiraid, { enabled: false, maxJoins: 3, windowSec: 30 });
+  assert.equal(settings.captcha.enabled, true);
+  assert.equal(settings.captcha.timeoutSec, 90);
+  assert.deepEqual(settings.filterKata.words, ['judi']);
+  assert.deepEqual(settings.whitelistLink.domains, ['youtube.com']);
+
+  const trustCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  trustCtx.mentionedJids = [GROUP_MEMBER];
+  assert.match((await run(trustCtx, '!trusted add @628900000002')).body, /trusted/i);
+  assert.ok(groupStore.getGroupSettings(GROUP_JID).trusted.includes('628900000002'));
+  assert.match((await run(adminCtx, '!trusted list')).body, /627?|@/);
+});
+
+await test('groupSecurity: antivirtex, filterkata, whitelistlink block only untrusted members', async () => {
+  const makeMember = (text, id) => {
+    const id2 = id || '628900000004@s.whatsapp.net';
+    const ctx = makeGroupCtx({ sender: id2 });
+    ctx.message = {
+      key: { remoteJid: GROUP_JID, id: `SEC-${Math.random()}`, participant: id2 },
+      message: { extendedTextMessage: { text } }
+    };
+    return { ctx, text };
+  };
+
+  // Member trusted (GROUP_MEMBER) tidak terkena filter.
+  let item = makeMember('ayo main judi https://tokopedia.com/x', GROUP_MEMBER);
+  assert.equal(await plugins.groupSecurity.onMessage(item.ctx, { text: item.text, message: item.ctx.message }), false);
+
+  // Member biasa: filterkata.
+  item = makeMember('ayo main judi');
+  sent.length = 0;
+  assert.equal(await plugins.groupSecurity.onMessage(item.ctx, { text: item.text, message: item.ctx.message }), true);
+  assert.ok(sent.some((entry) => entry.payload?.delete?.id), 'pesan filterkata dihapus');
+  assert.match(textsSince(0), /filterkata/i);
+  groupStore.resetWarn(GROUP_JID, '628900000004@s.whatsapp.net');
+
+  // Link di luar whitelist.
+  item = makeMember('beli di https://tokopedia.com/x');
+  sent.length = 0;
+  assert.equal(await plugins.groupSecurity.onMessage(item.ctx, { text: item.text, message: item.ctx.message }), true);
+  assert.ok(sent.some((entry) => entry.payload?.delete?.id), 'link asing dihapus');
+  assert.match(textsSince(0), /whitelist|tidak diizinkan/i);
+  groupStore.resetWarn(GROUP_JID, '628900000004@s.whatsapp.net');
+
+  // Link yang diizinkan.
+  item = makeMember('tonton https://youtube.com/watch?v=1');
+  assert.equal(await plugins.groupSecurity.onMessage(item.ctx, { text: item.text, message: item.ctx.message }), false);
+
+  // Antivirtex.
+  item = makeMember('a'.repeat(4100));
+  sent.length = 0;
+  assert.equal(await plugins.groupSecurity.onMessage(item.ctx, { text: item.text, message: item.ctx.message }), true);
+  assert.ok(sent.some((entry) => entry.payload?.delete?.id), 'pesan besar dihapus');
+  assert.match(textsSince(0), /antivirtex/i);
+  groupStore.resetWarn(GROUP_JID, '628900000004@s.whatsapp.net');
+
+  assert.equal(groupSecurity.findDisallowedLink('cek youtube.com/video', ['youtube.com']), null);
+  assert.equal(groupSecurity.findDisallowedLink('cek https://contoh.com', ['youtube.com']).host, 'contoh.com');
+  assert.equal(groupSecurity.normalizeDomain('https://www.Contoh.com/path?x=1'), 'contoh.com');
+});
+
+await test('groupSecurity: activity, listinaktif, rekapgrup, kickinaktif', async () => {
+  db.deleteGroup(GROUP_JID);
+  groupStore.clearGroupCache();
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  await plugins.groupSecurity.onMessage(adminCtx, { text: '!antivirtex off', message: adminCtx.message });
+
+  // Member aktif mengirim 2 pesan.
+  for (let i = 0; i < 2; i += 1) {
+    const memberCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+    const text = `halo ${i}`;
+    assert.equal(await plugins.groupSecurity.onMessage(memberCtx, { text, message: memberCtx.message }), false);
+  }
+  const activity = groupStore.getGroupSettings(GROUP_JID).activity;
+  const today = Object.values(activity)[0];
+  assert.equal(today['628900000002'], 2);
+
+  // Member kedua tidak pernah bicara.
+  const idleJid = '628900000005@s.whatsapp.net';
+  const baseParticipants = adminCtx.participants;
+  baseParticipants.push({ id: idleJid, jid: idleJid, admin: null });
+  const adminCtx2 = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  adminCtx2.participants = baseParticipants;
+  adminCtx2.groupMetadata.participants = baseParticipants;
+
+  sent.length = 0;
+  await plugins.groupSecurity.onMessage(adminCtx2, { text: '!listinaktif 7', message: adminCtx2.message });
+  assert.match(lastBody(), /Member Tidak Aktif/);
+  assert.match(lastBody(), /@628900000005/);
+
+  sent.length = 0;
+  await plugins.groupSecurity.onMessage(adminCtx2, { text: '!rekapgrup 7', message: adminCtx2.message });
+  assert.match(lastBody(), /Rekap Grup 7 Hari/);
+  assert.match(lastBody(), /Total pesan: \*2\*/);
+  assert.match(lastBody(), /@628900000002/);
+
+  const before = groupCalls.length;
+  const originalUpdate = sock.groupParticipantsUpdate;
+  sock.groupParticipantsUpdate = async (jid, ids, action) => {
+    groupCalls.push([jid, ids, action]);
+    return ids.map(() => ({ status: 200 }));
+  };
+  try {
+    sent.length = 0;
+    await plugins.groupSecurity.onMessage(adminCtx2, { text: '!kickinaktif 7', message: adminCtx2.message });
+    assert.match(lastBody(), /Akan mengeluarkan \*1\*/);
+    assert.equal(groupCalls.length, before, 'tanpa confirm tidak boleh kick');
+
+    sent.length = 0;
+    await plugins.groupSecurity.onMessage(adminCtx2, { text: '!kickinaktif 7 confirm', message: adminCtx2.message });
+    assert.match(lastBody(), /1\* dari 1/);
+    assert.ok(groupCalls.length > before, 'kick dipanggil setelah confirm');
+    const call = groupCalls[groupCalls.length - 1];
+    assert.equal(call[0], GROUP_JID);
+    assert.deepEqual(call[1], [idleJid]);
+    assert.equal(call[2], 'remove');
+  } finally {
+    sock.groupParticipantsUpdate = originalUpdate;
+  }
+});
+
+await test('groupSecurity: captcha add, wrong answer, correct answer, expired sweep', async () => {
+  db.deleteGroup(GROUP_JID);
+  groupStore.clearGroupCache();
+  groupSecurity.resetJoinWindows();
+  const newJid = '628900000006@s.whatsapp.net';
+  const botId = '628900000003@s.whatsapp.net';
+  const calls = [];
+  const testSock = {
+    user: { id: botId },
+    sendMessage: async (to, payload) => {
+      sent.push({ to, payload });
+      return {};
+    },
+    groupMetadata: async () => ({
+      participants: [
+        { id: GROUP_ADMIN, jid: GROUP_ADMIN, admin: 'admin' },
+        { id: botId, jid: botId, admin: 'admin' },
+        { id: newJid, jid: newJid, admin: null }
+      ]
+    }),
+    groupParticipantsUpdate: async (jid, ids, action) => {
+      calls.push([jid, ids, action]);
+      return ids.map(() => ({ status: 200 }));
+    }
+  };
+
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  await plugins.groupSecurity.onMessage(adminCtx, { text: '!captcha on', message: adminCtx.message });
+  await plugins.groupSecurity.onMessage(adminCtx, { text: '!captcha timeout 60', message: adminCtx.message });
+
+  sent.length = 0;
+  await plugins.groupSecurity.onGroupParticipants({
+    sock: testSock,
+    logger,
+    groupJid: GROUP_JID,
+    action: 'add',
+    participants: [{ id: newJid, jid: newJid, admin: null }],
+    groupMetadata: { participants: [{ id: botId, jid: botId, admin: 'admin' }] }
+  });
+  assert.ok(sent.some((entry) => /selesaikan captcha/i.test(String(entry.payload?.text || ''))));
+  let pending = groupStore.getGroupSettings(GROUP_JID).captchaPending['628900000006'];
+  assert.ok(pending && pending.answer, 'captcha tersimpan');
+  const answer = pending.answer;
+
+  // Jawaban salah.
+  const memberCtx = makeGroupCtx({ sender: newJid });
+  sent.length = 0;
+  assert.equal(await plugins.groupSecurity.onMessage(memberCtx, { text: '999', message: memberCtx.message }), true);
+  assert.match(lastBody(), /Jawaban salah/);
+  assert.equal(groupStore.getGroupSettings(GROUP_JID).captchaPending['628900000006'].attempts, 1);
+
+  // Jawaban benar.
+  sent.length = 0;
+  assert.equal(await plugins.groupSecurity.onMessage(memberCtx, { text: answer, message: memberCtx.message }), true);
+  assert.match(lastBody(), /Captcha benar/);
+  assert.equal(groupStore.getGroupSettings(GROUP_JID).captchaPending['628900000006'], undefined);
+
+  // Kedaluwarsa: sweep kick member.
+  await plugins.groupSecurity.onGroupParticipants({
+    sock: testSock,
+    logger,
+    groupJid: GROUP_JID,
+    action: 'add',
+    participants: [{ id: newJid, jid: newJid, admin: null }],
+    groupMetadata: { participants: [{ id: botId, jid: botId, admin: 'admin' }] }
+  });
+  const removed = await groupSecurity.sweepExpiredCaptchas(testSock, { logger, now: Date.now() + 10 * 60_000 });
+  assert.ok(removed >= 1);
+  assert.ok(calls.some((call) => call[1].includes(newJid) && call[2] === 'remove'), 'captcha kedaluwarsa dikick');
+  assert.equal(groupStore.getGroupSettings(GROUP_JID).captchaPending['628900000006'], undefined);
+});
+
+await test('groupSecurity: antiraid closes group on join wave', async () => {
+  db.deleteGroup(GROUP_JID);
+  groupStore.clearGroupCache();
+  groupSecurity.resetJoinWindows();
+  plugins.groupSecurity && (await import('../src/plugins/groupSecurity.js')).resetRaidAlerts();
+  const botId = '628900000003@s.whatsapp.net';
+  const actions = [];
+  const testSock = {
+    user: { id: botId },
+    sendMessage: async (to, payload) => {
+      sent.push({ to, payload });
+      return {};
+    },
+    groupSettingUpdate: async (jid, action) => {
+      actions.push([jid, action]);
+    }
+  };
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  await plugins.groupSecurity.onMessage(adminCtx, { text: '!antiraid set 2 60', message: adminCtx.message });
+  await plugins.groupSecurity.onMessage(adminCtx, { text: '!antiraid on', message: adminCtx.message });
+
+  const event = (id) => ({
+    sock: testSock,
+    logger,
+    groupJid: GROUP_JID,
+    action: 'add',
+    participants: [{ id, jid: id, admin: null }],
+    groupMetadata: { participants: [{ id: botId, jid: botId, admin: 'admin' }] }
+  });
+  sent.length = 0;
+  await plugins.groupSecurity.onGroupParticipants(event('628900000007@s.whatsapp.net'));
+  assert.equal(actions.length, 0);
+  await plugins.groupSecurity.onGroupParticipants(event('628900000008@s.whatsapp.net'));
+  assert.deepEqual(actions, [[GROUP_JID, 'announcement']]);
+  assert.match(textsSince(0), /Antiraid aktif/);
+});
+
+await test('groupSecurity: temagc and jadwalgc', async () => {
+  db.deleteGroup(GROUP_JID);
+  groupStore.clearGroupCache();
+  const descCalls = [];
+  const originalUpdate = sock.groupUpdateDescription;
+  sock.groupUpdateDescription = async (jid, text) => {
+    descCalls.push([jid, text]);
+  };
+  try {
+    const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+    sent.length = 0;
+    await plugins.groupSecurity.onMessage(adminCtx, { text: '!temagc set Belajar bareng setiap hari', message: adminCtx.message });
+    assert.match(lastBody(), /diperbarui/i);
+    assert.equal(groupStore.getGroupSettings(GROUP_JID).theme.description, 'Belajar bareng setiap hari');
+    assert.deepEqual(descCalls[0], [GROUP_JID, 'Belajar bareng setiap hari']);
+
+    sent.length = 0;
+    await plugins.groupSecurity.onMessage(adminCtx, { text: '!temagc reset', message: adminCtx.message });
+    assert.match(lastBody(), /dikembalikan/i);
+    assert.equal(descCalls[1][1], 'Deskripsi grup');
+
+    // jadwalgc: set lalu off.
+    sent.length = 0;
+    await plugins.groupSecurity.onMessage(adminCtx, { text: '!jadwalgc set open 07:00', message: adminCtx.message });
+    assert.match(lastBody(), /07:00 WIB/);
+    const settings = groupStore.getGroupSettings(GROUP_JID);
+    assert.equal(settings.gcSchedule.enabled, true);
+    assert.equal(settings.gcSchedule.openAt, '07:00');
+    assert.ok(groupSecurity.pendingScheduleCount() >= 1);
+
+    sent.length = 0;
+    await plugins.groupSecurity.onMessage(adminCtx, { text: '!jadwalgc off', message: adminCtx.message });
+    assert.match(lastBody(), /dinonaktifkan/i);
+    assert.equal(groupStore.getGroupSettings(GROUP_JID).gcSchedule.enabled, false);
+
+    // Waktu jadwal dihitung dalam WIB (UTC+7).
+    const now = Date.UTC(2026, 0, 1, 1, 0, 0); // 08:00 WIB
+    const next = groupSecurity.nextScheduleTime(
+      { enabled: true, openAt: '07:00', closeAt: '' },
+      now
+    );
+    assert.equal(next.action, 'open');
+    assert.equal(next.at, Date.UTC(2026, 0, 2, 0, 0, 0));
+    assert.equal(groupSecurity.normalizeClock('7:05'), '07:05');
+    assert.equal(groupSecurity.normalizeClock('25:00'), '');
+  } finally {
+    sock.groupUpdateDescription = originalUpdate;
+    db.deleteGroup(GROUP_JID);
+    groupStore.clearGroupCache();
+  }
+});
+
+console.log('\n▶ Sticker, Vamx, hiburan, owner tools, sewa');
+
+function makeToolCtx(jid = '628900000100@s.whatsapp.net') {
+  const ctx = makeCtx(jid);
+  ctx.reply = async (text, options = {}) => {
+    sent.push({ to: jid, payload: { text, ...options } });
+  };
+  return ctx;
+}
+
+await test('sticker: image -> webp, swm exif, toimg, tovideo, error jelas', async () => {
+  const png = renderQrPng('sticker test', { width: 256 });
+  const jid = '628900000101@s.whatsapp.net';
+  const ctx = makeToolCtx(jid);
+  ctx.downloadMedia = async () => png;
+  ctx.message = {
+    key: { remoteJid: jid, id: 'STK-1' },
+    message: { imageMessage: { mimetype: 'image/png' } }
+  };
+
+  sent.length = 0;
+  assert.equal(await plugins.sticker.onMessage(ctx, { text: '!sticker', message: ctx.message }), true);
+  const stickerEntry = sent.find((entry) => Buffer.isBuffer(entry.payload?.sticker));
+  assert.ok(stickerEntry, 'sticker WebP harus dikirim');
+  const webp = stickerEntry.payload.sticker;
+  assert.equal(stickerLib.isWebp(webp), true);
+  assert.ok(webp.length < stickerLib.MAX_STICKER_BYTES);
+
+  // swm dengan watermark.
+  sent.length = 0;
+  await plugins.sticker.onMessage(ctx, { text: '!swm Pack Ku | Author Ku', message: ctx.message });
+  const swm = sent.find((entry) => Buffer.isBuffer(entry.payload?.sticker))?.payload.sticker;
+  assert.ok(swm && swm.includes(Buffer.from('EXIF')));
+  assert.ok(swm.includes(Buffer.from('Author Ku')));
+
+  // toimg: sticker -> PNG.
+  ctx.downloadMedia = async () => webp;
+  ctx.message = { key: { remoteJid: jid, id: 'STK-2' }, message: { stickerMessage: { mimetype: 'image/webp' } } };
+  sent.length = 0;
+  await plugins.sticker.onMessage(ctx, { text: '!toimg', message: ctx.message });
+  const img = sent.find((entry) => Buffer.isBuffer(entry.payload?.image))?.payload.image;
+  assert.ok(img, 'gambar PNG harus dikirim');
+  assert.equal(img.subarray(0, 4).toString('hex'), '89504e47');
+
+  // tovideo: sticker -> MP4.
+  sent.length = 0;
+  await plugins.sticker.onMessage(ctx, { text: '!tovideo', message: ctx.message });
+  const video = sent.find((entry) => Buffer.isBuffer(entry.payload?.video))?.payload.video;
+  assert.ok(video, 'video MP4 harus dikirim');
+  assert.equal(video.subarray(4, 8).toString('ascii'), 'ftyp');
+
+  // Tanpa media dan format salah.
+  ctx.message = { key: { remoteJid: jid, id: 'STK-3' }, message: { conversation: '!toimg' } };
+  sent.length = 0;
+  await plugins.sticker.onMessage(ctx, { text: '!toimg', message: ctx.message });
+  assert.match(lastBody(), /Kirim media|Reply stiker/i);
+
+  ctx.message = { key: { remoteJid: jid, id: 'STK-4' }, message: { imageMessage: { mimetype: 'text/plain' } } };
+  ctx.downloadMedia = async () => Buffer.from('bukan gambar');
+  sent.length = 0;
+  await plugins.sticker.onMessage(ctx, { text: '!sticker', message: ctx.message });
+  assert.match(lastBody(), /tidak didukung/i);
+});
+
+await test('vamx: ai, play, tiktok memakai helper VamxAPI dengan fetch tiruan', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalKey = config.APIkey.vamx;
+  config.APIkey.vamx = 'test_vamx_key';
+  vamxModule.resetVamxCooldown();
+  globalThis.fetch = async (input, options = {}) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'vamxapi.my.id') {
+      if (url.searchParams.get('apikey') !== 'test_vamx_key') {
+        return json(401, { status: false, message: 'API key salah' });
+      }
+      if (url.pathname === '/api/v1/ai/llama') {
+        return json(200, { status: true, result: { message: 'Halo dari AI' } });
+      }
+      if (url.pathname === '/api/v1/search/youtube') {
+        return json(200, {
+          status: true,
+          result: { items: [{ title: 'Lagu Tes', url: 'https://youtu.be/x', author: { name: 'Penyanyi' }, duration: '3:00', thumbnail: '' }] }
+        });
+      }
+      if (url.pathname === '/api/v1/download/youtube') {
+        return json(200, { status: true, result: { audios: [{ url: 'https://cdn.test/a.mp3' }] } });
+      }
+      if (url.pathname === '/api/v1/download/tiktok') {
+        return json(200, {
+          status: true,
+          result: { type: 'video', title: 'TikTok Tes', author: 'Kreator', downloads: { video: 'https://cdn.test/v.mp4' } }
+        });
+      }
+      return json(200, { status: true, result: {} });
+    }
+    if (url.hostname === 'cdn.test') {
+      return new Response(new Uint8Array([1, 2, 3, 4, 5, 6]), { status: 200 });
+    }
+    throw new Error(`URL tidak diharapkan: ${input}`);
+  };
+
+  try {
+    const jid = '628900000102@s.whatsapp.net';
+    const ctx = makeToolCtx(jid);
+
+    sent.length = 0;
+    assert.equal(await plugins.vamx.onMessage(ctx, { text: '!ai halo apa kabar', message: ctx.message }), true);
+    assert.match(lastBody(), /Halo dari AI/);
+
+    sent.length = 0;
+    await plugins.vamx.onMessage(ctx, { text: '.play Lagu Tes', message: ctx.message });
+    assert.ok(sent.some((entry) => Buffer.isBuffer(entry.payload?.audio)), 'audio harus dikirim');
+    assert.match(textsSince(0), /Lagu Tes/);
+
+    // Cooldown mencegah spam.
+    sent.length = 0;
+    await plugins.vamx.onMessage(ctx, { text: '.play Lagu Tes', message: ctx.message });
+    assert.match(lastBody(), /Tunggu sebentar/);
+    vamxModule.resetVamxCooldown();
+
+    sent.length = 0;
+    await plugins.vamx.onMessage(ctx, { text: '!tiktok https://contoh.com/x', message: ctx.message });
+    assert.match(lastBody(), /link TikTok yang valid/i);
+    vamxModule.resetVamxCooldown();
+
+    sent.length = 0;
+    await plugins.vamx.onMessage(ctx, { text: '!tiktok https://www.tiktok.com/@a/video/1', message: ctx.message });
+    assert.ok(sent.some((entry) => Buffer.isBuffer(entry.payload?.video)), 'video TikTok harus dikirim');
+    assert.match(textsSince(0), /TikTok Tes/);
+
+    // API key tidak boleh muncul di pesan.
+    vamxModule.resetVamxCooldown();
+    config.APIkey.vamx = 'salah_key';
+    sent.length = 0;
+    await plugins.vamx.onMessage(ctx, { text: '!ai tes', message: ctx.message });
+    assert.ok(!textsSince(0).includes('salah_key'));
+  } finally {
+    globalThis.fetch = originalFetch;
+    config.APIkey.vamx = originalKey;
+    vamxModule.resetVamxCooldown();
+  }
+});
+
+await test('entertainment: semua perintah lokal berjalan dan kuis bisa dijawab', async () => {
+  entertainmentModule.resetEntertainmentState();
+  const jid = '628900000103@s.whatsapp.net';
+  const ctx = makeToolCtx(jid);
+  const run = async (text, jid2 = jid) => {
+    const c = makeToolCtx(jid2);
+    sent.length = 0;
+    const handled = await plugins.entertainment.onMessage(c, { text, message: c.message });
+    return { handled, body: lastBody() };
+  };
+  assert.equal((await run('!kerangajaib apa kabar')).handled, true);
+  assert.match((await run('!cekjodoh Andi & Sinta')).body, /Cek Jodoh/);
+  assert.match((await run('!cekhodam Budi')).body, /Hodam/);
+  assert.match((await run('!ramalan karir')).body, /Ramalan karir/);
+  assert.match((await run('!kapal Ani & Budi')).body, /Kapal\/Ship/);
+  assert.match((await run('!quotes')).body, /./);
+  assert.match((await run('!gombalan')).body, /./);
+  const suit = await run('!suit batu');
+  assert.match(suit.body, /Kamu: \*batu\*/);
+  assert.match((await run('!suit salah', '628900000107@s.whatsapp.net')).body, /batu\|gunting\|kertas/);
+
+  // Tebak-tebakan: jawaban benar.
+  const jid2 = '628900000104@s.whatsapp.net';
+  const quiz = await run('!tebak-tebakan', jid2);
+  assert.match(quiz.body, /TEBAK-TEBAKAN/);
+  const question = quiz.body.split('\n\n')[1];
+  const item = entertainmentLib.TEBAK_LIST.find((entry) => entry.q === question);
+  assert.ok(item, 'soal harus dari data lokal');
+  const answer = await run(item.a, jid2);
+  assert.match(answer.body, /Benar/);
+
+  // Kuis: salah 2 kali membuka jawaban.
+  const jid3 = '628900000105@s.whatsapp.net';
+  await run('!kuis', jid3);
+  assert.match((await run('salah', jid3)).body, /Salah/);
+  assert.match((await run('salah lagi', jid3)).body, /Jawabannya/);
+  assert.equal(entertainmentLib.shipPercent('Ani', 'Budi'), entertainmentLib.shipPercent('Budi', 'Ani'));
+  entertainmentModule.resetEntertainmentState();
+});
+
+await test('owner tools: carifitur, autobio, autoread, autotyping, anticall, backup', async () => {
+  const ownerCtx = makeCtx('6281234567890@s.whatsapp.net', ['6281234567890@s.whatsapp.net']);
+  const otherCtx = makeCtx('628900000106@s.whatsapp.net');
+  const run = async (ctx, text) => {
+    sent.length = 0;
+    const handled = await plugins.ownerTools.onMessage(ctx, { text, message: ctx.message });
+    return { handled, body: lastBody() };
+  };
+
+  assert.match((await run(ownerCtx, '!carifitur sticker')).body, /sticker/);
+  assert.match((await run(ownerCtx, '!carifitur zzzzz')).body, /Tidak ada fitur/);
+  assert.match((await run(otherCtx, '!carifitur sticker')).body, /khusus owner/);
+
+  assert.match((await run(ownerCtx, '!autoread off')).body, /dinonaktifkan/);
+  assert.equal(botSettingsModule.getAutoRead(), false);
+  assert.match((await run(ownerCtx, '!autoread on')).body, /diaktifkan/);
+  assert.equal(botSettingsModule.getAutoRead(), true);
+
+  assert.match((await run(ownerCtx, '!autotyping on')).body, /diaktifkan/);
+  assert.equal(botSettingsModule.getAutoTyping(), true);
+  await run(ownerCtx, '!autotyping off');
+  assert.equal(botSettingsModule.getAutoTyping(), false);
+
+  assert.match((await run(ownerCtx, '!anticall on')).body, /diaktifkan/);
+  assert.equal(botSettingsModule.getAntiCall(), true);
+  await run(ownerCtx, '!anticall off');
+  assert.equal(botSettingsModule.getAntiCall(), false);
+
+  const bioUpdates = [];
+  const oldSock = ownerCtx.sock;
+  ownerCtx.sock = { ...sock, updateProfileStatus: async (text) => bioUpdates.push(text) };
+  try {
+    assert.match((await run(ownerCtx, '!autobio Halo dari bot')).body, /Bio otomatis aktif/);
+    assert.deepEqual(bioUpdates, ['Halo dari bot']);
+    assert.equal(botSettingsModule.getAutoBio().enabled, true);
+    assert.equal(botSettingsModule.getAutoBio().text, 'Halo dari bot');
+    assert.match((await run(ownerCtx, '!autobio off')).body, /dinonaktifkan/);
+    assert.equal(botSettingsModule.getAutoBio().enabled, false);
+  } finally {
+    ownerCtx.sock = oldSock;
+  }
+
+  const oldBackupDir = process.env.BACKUP_DIR;
+  const backupDir = 'data/smoke-backups';
+  process.env.BACKUP_DIR = backupDir;
+  try {
+    fs.rmSync(backupDir, { recursive: true, force: true });
+    const res = await run(ownerCtx, '!backup');
+    assert.match(res.body, /Backup berhasil/);
+    const files = backupLib.listBackups();
+    assert.equal(files.length, 1);
+    assert.ok(fs.existsSync(files[0].name ? `${backupDir}/${files[0].name}` : ''));
+  } finally {
+    fs.rmSync(backupDir, { recursive: true, force: true });
+    if (oldBackupDir === undefined) delete process.env.BACKUP_DIR;
+    else process.env.BACKUP_DIR = oldBackupDir;
+  }
+});
+
+await test('rental: donatur, sewa, pengingat habis, owner-only', async () => {
+  const ownerJid = '6281234567890@s.whatsapp.net';
+  const groupJid = '1203630000099@g.us';
+  const ownerCtx = makeGroupCtx({ sender: ownerJid, admin: true });
+  ownerCtx.isOwner = true;
+  ownerCtx.jid = groupJid;
+  const memberCtx = makeGroupCtx({ sender: GROUP_MEMBER });
+  memberCtx.jid = groupJid;
+  memberCtx.isOwner = false;
+  const run = async (ctx, text) => {
+    sent.length = 0;
+    const handled = await plugins.rental.onMessage(ctx, { text, message: ctx.message });
+    return { handled, body: lastBody() };
+  };
+
+  // Donatur: owner add, publik list, owner del.
+  assert.match((await run(ownerCtx, '!donatur add Budi | 50000')).body, /disimpan/);
+  assert.ok(db.listDonors().some((item) => item.id === 'budi' && item.amount === 50000));
+  assert.match((await run(memberCtx, '!listdonatur')).body, /Budi/);
+  assert.match((await run(memberCtx, '!donatur')).body, /Jumlah donatur: \*1\*/);
+  assert.match((await run(memberCtx, '!donatur add Joko | 1000')).body, /khusus owner/);
+  assert.match((await run(ownerCtx, '!donatur del budi')).body, /dihapus/);
+  assert.equal(db.listDonors().length, 0);
+  assert.match((await run(memberCtx, '!sewabot')).body, /Sewa Bot/);
+
+  // Sewa: tambah, list, hapus.
+  assert.match((await run(ownerCtx, '!addsewa 30d Grup Tes')).body, /Sewa .* disimpan/);
+  const rental = db.getRental(groupJid);
+  assert.ok(rental && rental.expiresAt > Date.now());
+  assert.equal(rental.name, 'Grup Tes');
+  assert.match((await run(ownerCtx, '!listsewa')).body, /Grup Tes/);
+  assert.match((await run(memberCtx, '!addsewa 30d')).body, /khusus owner/);
+  assert.match((await run(ownerCtx, '!addsewa salah')).body, /Durasi tidak valid/);
+  assert.match((await run(ownerCtx, '!delsewa')).body, /dihapus/);
+  assert.equal(db.getRental(groupJid), null);
+
+  // Pengingat: akan berakhir lalu sudah berakhir.
+  const fakeSent = [];
+  const fakeSock = {
+    sendMessage: async (to, payload) => {
+      fakeSent.push({ to, payload });
+      return {};
+    }
+  };
+  db.setRental(groupJid, {
+    groupJid,
+    name: 'Grup Tes',
+    expiresAt: Date.now() + 2 * 3_600_000,
+    remindedAt: 0,
+    expiredNotified: false
+  });
+  const reminded = await rentalModule.checkRentalExpiry({ sock: fakeSock, now: Date.now() });
+  assert.equal(reminded, 1);
+  assert.ok(fakeSent.some((entry) => /akan berakhir/.test(entry.payload.text)));
+  assert.equal(await rentalModule.checkRentalExpiry({ sock: fakeSock, now: Date.now() }), 0);
+
+  fakeSent.length = 0;
+  db.setRental(groupJid, { expiresAt: Date.now() - 1000, expiredNotified: false });
+  const expired = await rentalModule.checkRentalExpiry({ sock: fakeSock, now: Date.now() });
+  assert.equal(expired, 1);
+  assert.ok(fakeSent.some((entry) => /sudah berakhir/.test(entry.payload.text)));
+  assert.equal(await rentalModule.checkRentalExpiry({ sock: fakeSock, now: Date.now() }), 0);
+
+  db.removeRental(groupJid);
+  rentalModule.resetRentalState();
+});
+
+await test('fitur nonaktif: semua plugin baru tidak diproses', async () => {
+  const flags = ['sticker', 'vamx', 'entertainment', 'rental', 'ownerTools', 'tools', 'groupSecurity'];
+  const original = Object.fromEntries(flags.map((flag) => [flag, config.features[flag]]));
+  const jid = '628900000108@s.whatsapp.net';
+  let downloads = 0;
+  let fetches = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetches += 1;
+    throw new Error('fetch tidak boleh dipanggil saat fitur nonaktif');
+  };
+  try {
+    for (const flag of flags) config.features[flag] = false;
+
+    const stickerCtx = makeToolCtx(jid);
+    stickerCtx.downloadMedia = async () => {
+      downloads += 1;
+      return Buffer.from('x');
+    };
+    stickerCtx.message = {
+      key: { remoteJid: jid, id: 'OFF-1' },
+      message: { imageMessage: { mimetype: 'image/png' } }
+    };
+    const vamxCtx = makeToolCtx(jid);
+    const entertainmentCtx = makeToolCtx(jid);
+    const rentalCtx = makeToolCtx(jid);
+    const ownerToolsCtx = makeCtx('6281234567890@s.whatsapp.net');
+    ownerToolsCtx.reply = async (text) => sent.push({ to: ownerToolsCtx.jid, payload: { text } });
+    const toolsCtx = makeToolCtx(jid);
+    const groupSecurityCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+
+    const cases = [
+      ['sticker', stickerCtx, '!sticker'],
+      ['sticker', stickerCtx, '!swm Pack | Author'],
+      ['vamx', vamxCtx, '!ai halo'],
+      ['vamx', vamxCtx, '!play Lagu'],
+      ['vamx', vamxCtx, '!tiktok https://www.tiktok.com/@a/video/1'],
+      ['entertainment', entertainmentCtx, '!quotes'],
+      ['entertainment', entertainmentCtx, '!kerangajaib apa kabar'],
+      ['entertainment', entertainmentCtx, '!kuis'],
+      ['rental', rentalCtx, '!donatur'],
+      ['rental', rentalCtx, '!sewabot'],
+      ['rental', rentalCtx, '!listsewa'],
+      ['ownerTools', ownerToolsCtx, '!mode'],
+      ['ownerTools', ownerToolsCtx, '!errorlog'],
+      ['tools', toolsCtx, '!calc 1+1'],
+      ['tools', toolsCtx, '!qrcode halo'],
+      ['groupSecurity', groupSecurityCtx, '!antivirtex on'],
+      ['groupSecurity', groupSecurityCtx, '!listinaktif'],
+      ['groupSecurity', groupSecurityCtx, '!rekapgrup']
+    ];
+    for (const [name, ctx, text] of cases) {
+      sent.length = 0;
+      assert.equal(
+        await plugins[name].onMessage(ctx, { text, message: ctx.message }),
+        false,
+        `${name} harus mengabaikan ${text} saat nonaktif`
+      );
+      assert.equal(sent.length, 0, `${name} tidak boleh membalas saat nonaktif`);
+    }
+    assert.equal(downloads, 0, 'media tidak boleh diunduh saat sticker nonaktif');
+    assert.equal(fetches, 0, 'API Vamx tidak boleh dipanggil saat vamx nonaktif');
+
+    // Rental nonaktif: pengingat tidak dikirim.
+    db.setRental('1203630000100@g.us', { groupJid: '1203630000100@g.us', name: 'Nonaktif', expiresAt: Date.now() + 1000 });
+    const disabledSent = [];
+    const fakeSock = { sendMessage: async (to, payload) => disabledSent.push({ to, payload }) };
+    const reminded = await rentalModule.checkRentalExpiry({ sock: fakeSock, now: Date.now() });
+    assert.equal(reminded, 0);
+    assert.equal(disabledSent.length, 0);
+    db.removeRental('1203630000100@g.us');
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const flag of flags) config.features[flag] = original[flag];
   }
 });
 

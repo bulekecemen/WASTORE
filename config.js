@@ -98,8 +98,14 @@ const config = {
     groupGuard: true,
     groupTools: true,
     groupWelcome: true,
+    groupSecurity: true,
     channel: true,
     ownerTools: true,
+    tools: true,
+    sticker: true,
+    vamx: true,
+    entertainment: true,
+    rental: true,
     jpm: true
   },
 

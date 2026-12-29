@@ -45,7 +45,18 @@ export function defaultGroupSettings() {
     giveaway: null,
     absen: { date: '', users: {} },
     customCmds: {},
-    gcTimer: null
+    gcTimer: null,
+    // Keamanan grup (akszyn).
+    antivirtex: false,
+    antiraid: { enabled: false, maxJoins: 5, windowSec: 60 },
+    captcha: { enabled: false, timeoutSec: 120 },
+    filterKata: { enabled: false, words: [] },
+    whitelistLink: { enabled: false, domains: [] },
+    trusted: [],
+    activity: {},
+    captchaPending: {},
+    theme: { description: '', previous: '' },
+    gcSchedule: { enabled: false, openAt: '', closeAt: '' }
   };
 }
 
@@ -73,7 +84,25 @@ export function getGroupSettings(jid) {
       users: isPlainObject(saved.absen?.users) ? saved.absen.users : {}
     },
     customCmds: isPlainObject(saved.customCmds) ? saved.customCmds : {},
-    gcTimer: isPlainObject(saved.gcTimer) ? saved.gcTimer : null
+    gcTimer: isPlainObject(saved.gcTimer) ? saved.gcTimer : null,
+    antivirtex: Boolean(saved.antivirtex),
+    antiraid: { ...defaults.antiraid, ...(isPlainObject(saved.antiraid) ? saved.antiraid : {}) },
+    captcha: { ...defaults.captcha, ...(isPlainObject(saved.captcha) ? saved.captcha : {}) },
+    filterKata: {
+      ...defaults.filterKata,
+      ...(isPlainObject(saved.filterKata) ? saved.filterKata : {}),
+      words: Array.isArray(saved.filterKata?.words) ? saved.filterKata.words : []
+    },
+    whitelistLink: {
+      ...defaults.whitelistLink,
+      ...(isPlainObject(saved.whitelistLink) ? saved.whitelistLink : {}),
+      domains: Array.isArray(saved.whitelistLink?.domains) ? saved.whitelistLink.domains : []
+    },
+    trusted: Array.isArray(saved.trusted) ? saved.trusted : [],
+    activity: isPlainObject(saved.activity) ? saved.activity : {},
+    captchaPending: isPlainObject(saved.captchaPending) ? saved.captchaPending : {},
+    theme: { ...defaults.theme, ...(isPlainObject(saved.theme) ? saved.theme : {}) },
+    gcSchedule: { ...defaults.gcSchedule, ...(isPlainObject(saved.gcSchedule) ? saved.gcSchedule : {}) }
   };
 }
 

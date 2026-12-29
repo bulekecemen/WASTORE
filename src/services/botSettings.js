@@ -20,3 +20,42 @@ export function setBotMode(value) {
 }
 
 export const isSelfMode = () => getBotMode() === 'Pribadi';
+
+// ---------- Fitur otomatis owner (autoread, autotyping, anticall, autobio) ----------
+export const getAutoRead = () => db.getSetting('bot.autoread') !== false;
+export const setAutoRead = (value) => {
+  const next = Boolean(value);
+  db.setSetting('bot.autoread', next);
+  return next;
+};
+
+export const getAutoTyping = () => db.getSetting('bot.autotyping') === true;
+export const setAutoTyping = (value) => {
+  const next = Boolean(value);
+  db.setSetting('bot.autotyping', next);
+  return next;
+};
+
+export const getAntiCall = () => db.getSetting('bot.anticall') === true;
+export const setAntiCall = (value) => {
+  const next = Boolean(value);
+  db.setSetting('bot.anticall', next);
+  return next;
+};
+
+function normalizeAutoBio(value) {
+  if (!value || typeof value !== 'object') return { enabled: false, text: '' };
+  return {
+    enabled: Boolean(value.enabled),
+    text: String(value.text || '').slice(0, 139),
+    updatedAt: Number(value.updatedAt || 0)
+  };
+}
+
+export const getAutoBio = () => normalizeAutoBio(db.getSetting('bot.autobio'));
+export const setAutoBio = (value = {}) => {
+  const next = normalizeAutoBio({ ...getAutoBio(), ...value });
+  if (next.enabled && value.updatedAt === undefined) next.updatedAt = Date.now();
+  db.setSetting('bot.autobio', next);
+  return next;
+};
