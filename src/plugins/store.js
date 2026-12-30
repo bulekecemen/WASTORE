@@ -33,7 +33,7 @@ import { unwrapData, isNotFoundError } from '../sekalipay.js';
 import db from '../db.js';
 
 const ORDER_KEY = (jid) => orderKey(jid);
-const VALIDATED_KEY = (jid) => `validated:${jid}`;
+const VALIDATED_KEY = (jid, itemId) => `validated:${jid}:${itemId}`;
 const CANCEL_TEXT = /^(batal|cancel|batalkan)$/i;
 const MENU_TEXTS = new Set(['menu', 'start', 'mulai']);
 const RETRY_CODES = new Set(['TIMEOUT', 'NETWORK_ERROR', 'HTTP_5XX', 'INTERNAL_SERVER_ERROR']);
@@ -958,7 +958,7 @@ async function startBuy(ctx, itemId) {
       return;
     }
 
-    const validated = getSession(VALIDATED_KEY(ctx.jid));
+    const validated = getSession(VALIDATED_KEY(ctx.jid, row.id));
     const matched = validated && String(validated.itemId) === String(row.id) ? validated : null;
 
     // Simpan pilihan game & region ikut sesi order supaya tidak tertukar saat checkout.

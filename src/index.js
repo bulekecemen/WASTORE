@@ -48,7 +48,7 @@ import http from 'node:http';
 import { SekaliPayClient } from './sekalipay.js';
 import { loadPlugins } from './pluginLoader.js';
 import { cleanupSessions, getSession } from './state.js';
-import db, { flushDatabase } from './db.js';
+import db, { acquireProcessLock, flushDatabase } from './db.js';
 import { createNotifier } from './notifier.js';
 import {
   isViewOnceContent,
@@ -69,6 +69,7 @@ import { recordCommand } from './services/commandStats.js';
 import { logError } from './services/errorLog.js';
 import { createAntibanQueue } from './services/antiban.js';
 import { isRentalActive, isSewaModeEnabled } from './services/rental.js';
+import { createBackup } from './services/backup.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -236,7 +237,7 @@ async function startBot() {
       // Default resmi Baileys: Chrome di macOS. Identitas ini dikenal server
       // untuk alur pairing code (browser kustom bisa ditolak setelah kode dimasukkan).
       browser: Browsers.macOS('Chrome'),
-      markOnlineOnConnect: true,
+      markOnlineOnConnect: false,
       generateHighQualityLinkPreview: true
     });
 
@@ -543,11 +544,6 @@ async function handleMessage(message, socket) {
     logger.info({ jid, text: rawText.slice(0, 80) }, 'Pesan pribadi masuk');
   }
 
-  if (!allowRate(jid)) {
-    logger.info({ jid }, 'Pesan diabaikan karena rate limit');
-    return;
-  }
-
   const senderIds = isGroup
     ? [message.key.participant, message.key.participantAlt, message.key.senderPn]
         .map(normalizeJid)
@@ -567,6 +563,11 @@ async function handleMessage(message, socket) {
   }
   // Mode sewa: di grup, hanya grup dengan sewa aktif yang dilayani (owner tetap).
   if (isGroup && !ctx.isOwner && isSewaModeEnabled() && !isRentalActive(jid)) return;
+  // Owner tidak terkena rate limit agar tetap bisa menangani pesanan.
+  if (!ctx.isOwner && !allowRate(jid)) {
+    logger.info({ jid }, 'Pesan diabaikan karena rate limit');
+    return;
+  }
   db.touchUser(jid);
 
   if (getAutoRead()) await socket.readMessages([message.key]).catch(() => {});
@@ -618,7 +619,7 @@ async function routeInteraction(ctx, interaction) {
     } catch (error) {
       logger.error({ plugin: plugin.name, error: error.message, code: error.code }, 'Plugin error (onList)');
       logError({ scope: 'onList', plugin: plugin.name, error });
-      return true;
+      continue;
     }
 
     try {
@@ -629,7 +630,7 @@ async function routeInteraction(ctx, interaction) {
     } catch (error) {
       logger.error({ plugin: plugin.name, error: error.message, code: error.code }, 'Plugin error (onButton)');
       logError({ scope: 'onButton', plugin: plugin.name, error });
-      return true;
+      continue;
     }
   }
   return false;
@@ -857,8 +858,9 @@ function startWebhookServer() {
   server.on('error', (error) => {
     logger.error({ error: error.message, port: webhook.port }, 'Server webhook pembayaran gagal start');
   });
-  server.listen(webhook.port, '0.0.0.0', () => {
-    logger.info({ port: webhook.port, path: webhook.path }, 'Server webhook pembayaran aktif');
+  const host = webhook.host || '127.0.0.1';
+  server.listen(webhook.port, host, () => {
+    logger.info({ host, port: webhook.port, path: webhook.path }, 'Server webhook pembayaran aktif');
   });
   server.unref?.();
 }
@@ -868,6 +870,15 @@ setInterval(() => {
   if (connected && sock) void applyAutoBio(sock);
 }, 10 * 60_000).unref?.();
 
+// Backup database otomatis sekali sehari (rotasi 10 berkas di backups/).
+setInterval(() => {
+  try {
+    createBackup();
+  } catch (error) {
+    logger.warn({ error: error.message }, 'Backup otomatis gagal');
+  }
+}, 24 * 60 * 60_000).unref?.();
+
 setInterval(() => {
   cleanupSessions();
   const now = Date.now();
@@ -876,9 +887,20 @@ setInterval(() => {
   }
 }, 60_000).unref?.();
 
+// Cegah dua proses bot memakai database yang sama.
+let processLock = null;
+try {
+  processLock = acquireProcessLock();
+} catch (error) {
+  console.error(`❌ ${error.message}`);
+  process.exit(1);
+}
+process.on('exit', () => processLock?.release());
+
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     flushDatabase();
+    processLock?.release();
     logger.info('Bot dihentikan.');
     process.exit(0);
   });

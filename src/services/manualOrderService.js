@@ -262,6 +262,12 @@ export async function approveManualOrder(ctx, refId) {
 
   const userCtx = buildUserCtx({ api: ctx.api, sock: ctx.sock, logger: ctx.logger, jid: record.jid });
   const now = Date.now();
+  // Jejak audit bukti pembayaran: nominal yang disetujui, metode, dan catatan bukti.
+  const auditPatch = {
+    paidAmount: Number(record.total || 0),
+    paymentMethod: 'manual',
+    proofCaption: record.proofCaption || ''
+  };
 
   // Mode tanpa potong saldo: hanya catat persetujuan, owner proses manual di luar API.
   if (!config.payment.manual.deductAfterApproval) {
@@ -269,7 +275,8 @@ export async function approveManualOrder(ctx, refId) {
       status: 'approved',
       approvalStatus: 'approved',
       approvedAt: now,
-      approvedBy: ctx.senderNumber || null
+      approvedBy: ctx.senderNumber || null,
+      ...auditPatch
     });
     clearIfManualSession(record.jid, refId);
     try {
@@ -308,7 +315,8 @@ export async function approveManualOrder(ctx, refId) {
       approvalStatus: 'approved',
       approvedAt: now,
       approvedBy: ctx.senderNumber || null,
-      lockToken: null
+      lockToken: null,
+      ...auditPatch
     });
     db.addOrder({
       refId: data.ref_id || refId,
@@ -356,7 +364,13 @@ export async function approveManualOrder(ctx, refId) {
       if (existing) {
         const data = unwrapData(existing);
         const status = lower(data.status || 'pending');
-        db.updateManualOrder(refId, { status: 'approved', approvalStatus: 'approved', approvedAt: now });
+        db.updateManualOrder(refId, {
+          status: 'approved',
+          approvalStatus: 'approved',
+          approvedAt: now,
+          approvedBy: ctx.senderNumber || null,
+          ...auditPatch
+        });
         db.addOrder({
           refId: data.ref_id || refId,
           jid: record.jid,
