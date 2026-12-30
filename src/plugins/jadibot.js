@@ -985,11 +985,16 @@ export default {
       return true;
     }
     if (!raw) return false;
+    if (/jadibot/i.test(raw)) {
+      ctx.logger?.info?.({ jid: ctx.jid, isGroup: Boolean(ctx.isGroup), text: raw.slice(0, 80) }, 'Jadibot: pesan diterima');
+    }
+    // Di chat pribadi, perintah tanpa prefix (mis. "jadibot") tetap diterima.
+    const bareJadibot = !ctx.isGroup && /^jadibot$/i.test(raw);
 
     // Balasan konfirmasi owner (YA / YA HAPUS) atau input pairing/QR/nomor target order.
     const confirm = getSession(confirmKey(ctx.jid));
     if (confirm) {
-      if (raw.startsWith(prefix) || raw.startsWith('/')) {
+      if (raw.startsWith(prefix) || raw.startsWith('/') || bareJadibot) {
         clearSession(confirmKey(ctx.jid));
       } else {
         await handleConfirmReply(ctx, confirm, raw);
@@ -998,7 +1003,7 @@ export default {
     }
     const input = getSession(inputKey(ctx.jid));
     if (input) {
-      if (raw.startsWith(prefix) || raw.startsWith('/')) {
+      if (raw.startsWith(prefix) || raw.startsWith('/') || bareJadibot) {
         clearSession(inputKey(ctx.jid));
       } else if (input.step === 'pairing') {
         const manager = runtimeManager();
@@ -1069,7 +1074,7 @@ export default {
       return true;
     }
 
-    const parsed = parseCommand(raw, prefix);
+    const parsed = parseCommand(raw, prefix) || (bareJadibot ? { cmd: 'jadibot', rest: '' } : null);
     if (!parsed) return false;
 
     // F17: kelola API key payment gateway milik instance.
@@ -1133,7 +1138,9 @@ export default {
         await ctx.sendText(helpText());
         return true;
       }
+      ctx.logger?.info?.({ jid: ctx.jid }, 'Jadibot: mengirim menu jadi bot');
       await showJadibotMenu(ctx);
+      ctx.logger?.info?.({ jid: ctx.jid }, 'Jadibot: menu jadi bot terkirim');
       return true;
     }
 

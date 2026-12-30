@@ -38,7 +38,8 @@ import {
   isBotGroupAdmin,
   isBotIdentity,
   normalizeJid,
-  resolveMember
+  resolveMember,
+  sameUser
 } from './services/groupStore.js';
 import { buildMenuText, buildMenuSections } from './plugins/menu.js';
 import { handleWebhook } from './services/paymentGateway.js';
@@ -506,9 +507,30 @@ async function handleMessage(message, socket) {
   if (!jid) return;
   if (jid === 'status@broadcast' || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return;
 
-  if (message.key.fromMe) return;
-
   const isGroup = jid.endsWith('@g.us');
+  const rawText = getText(message);
+
+  let isSelfChat = false;
+  let selfBotIds = [];
+  if (message.key.fromMe) {
+    // Chat ke nomor bot sendiri: perintah dari HP pemilik datang sebagai fromMe.
+    // Hanya perintah di chat bot sendiri yang diproses, dan hanya teks perintah.
+    const botIds = collectBotIds(socket);
+    const selfChat =
+      !isGroup &&
+      botIds.some((id) => sameUser(id, jid) || (message.key.remoteJidAlt && sameUser(id, message.key.remoteJidAlt)));
+    const trimmed = rawText.trim();
+    const commandLike =
+      /^[.*?!$#/][a-z0-9]+(?:\s|$)/i.test(trimmed) || /^(jadibot|menu|start|mulai|help|bantuan)$/i.test(trimmed);
+    if (!selfChat || !commandLike) {
+      logger.debug({ jid, selfChat, text: trimmed.slice(0, 80) }, 'Pesan dari perangkat sendiri diabaikan');
+      return;
+    }
+    isSelfChat = true;
+    selfBotIds = botIds;
+    logger.info({ jid, text: trimmed.slice(0, 80) }, 'Perintah dari chat sendiri diproses');
+  }
+
   if (isGroup) {
     const groupFeatures =
       config.features.groupAdmin ||
@@ -524,14 +546,16 @@ async function handleMessage(message, socket) {
 
   // Saat user sedang mengisi data (ID, nominal, catatan), teks input dipakai apa adanya
   // agar karakter awal seperti . * atau angka tidak berubah jadi perintah.
-  const rawText = getText(message);
   const text = hasActiveInputSession(jid) ? rawText : normalizeCommandPrefix(rawText);
   const interaction = extractInteraction(message);
   const hasMedia = Boolean(message.message?.imageMessage || message.message?.documentMessage);
   if (!text && !interaction && !hasMedia && !isGroup) return;
+  if (!isGroup) {
+    logger.info({ jid, text: rawText.slice(0, 80) }, 'Pesan pribadi masuk');
+  }
 
   if (!allowRate(jid)) {
-    logger.debug({ jid }, 'Pesan diabaikan karena rate limit');
+    logger.info({ jid }, 'Pesan diabaikan karena rate limit');
     return;
   }
 
@@ -540,7 +564,7 @@ async function handleMessage(message, socket) {
         .map(normalizeJid)
         .filter(Boolean)
         .filter((id, index, list) => list.indexOf(id) === index)
-    : [jid, message.key.senderPn, message.key.remoteJidAlt, message.key.participant, message.key.participantAlt]
+    : [jid, message.key.senderPn, message.key.remoteJidAlt, message.key.participant, message.key.participantAlt, ...(isSelfChat ? selfBotIds : [])]
         .map(normalizeJid)
         .filter(Boolean)
         .filter((id, index, list) => list.indexOf(id) === index);
@@ -548,7 +572,10 @@ async function handleMessage(message, socket) {
   const groupMetadata = isGroup ? await getGroupMetadata(socket, jid) : null;
   const ctx = createContext(jid, message, senderIds, { isGroup, groupMetadata, socket });
   // Mode pribadi: hanya nomor owner yang dilayani.
-  if (!ctx.isOwner && isSelfMode()) return;
+  if (!ctx.isOwner && isSelfMode()) {
+    logger.info({ jid }, 'Pesan diabaikan: mode pribadi dan pengirim bukan owner');
+    return;
+  }
   // Mode sewa: di grup, hanya grup dengan sewa aktif yang dilayani (owner tetap).
   if (isGroup && !ctx.isOwner && isSewaModeEnabled() && !isRentalActive(jid)) return;
   db.touchUser(jid);
