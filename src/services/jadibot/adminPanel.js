@@ -47,7 +47,12 @@ function parseCookies(header = '') {
   for (const part of String(header).split(';')) {
     const idx = part.indexOf('=');
     if (idx < 1) continue;
-    out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+    const raw = part.slice(idx + 1).trim();
+    try {
+      out[part.slice(0, idx).trim()] = decodeURIComponent(raw);
+    } catch {
+      // Cookie rusak diabaikan, bukan bikin handler error.
+    }
   }
   return out;
 }
@@ -76,9 +81,20 @@ export function createJadibotAdminHandler({ manager, config: cfg = config, now =
   const sessions = new Map(); // sid -> { csrf, expiresAt, flash }
   const failures = new Map(); // ip -> { count, resetAt }
   const proofRoot = path.resolve(ROOT, cfg.jadibot?.proofDir || 'data/jadibot-proof');
+  const trustProxy = Boolean(cfg.jadibot?.adminTrustProxy);
 
   function clientIp(req) {
+    if (trustProxy) {
+      const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+      if (forwarded) return forwarded;
+    }
     return String(req.socket?.remoteAddress || 'unknown');
+  }
+
+  function isHttpsRequest(req) {
+    if (req.socket?.encrypted) return true;
+    if (!trustProxy) return false;
+    return String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
   }
 
   function isRateLimited(ip, at) {
@@ -97,7 +113,7 @@ export function createJadibotAdminHandler({ manager, config: cfg = config, now =
     else entry.count += 1;
   }
 
-  return async function handle(req, res) {
+  async function handleRequest(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const token = cfg.jadibot?.adminToken || '';
     const at = now();
@@ -156,9 +172,10 @@ export function createJadibotAdminHandler({ manager, config: cfg = config, now =
         const oldest = [...sessions.entries()].sort((a, b) => a[1].expiresAt - b[1].expiresAt).slice(0, sessions.size - 50);
         for (const [key] of oldest) sessions.delete(key);
       }
+      const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
       respond(303, '', 'text/plain; charset=utf-8', {
         Location: '/',
-        'Set-Cookie': `jadibot_admin=${newSid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`
+        'Set-Cookie': `jadibot_admin=${newSid}; HttpOnly; SameSite=Strict${secureFlag}; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`
       });
       return;
     }
@@ -407,6 +424,23 @@ ${flash ? `<p id="result"><strong>${escapeHtml(flash)}</strong></p>` : '<p id="r
       }
     }
     respond(404, 'Tidak ditemukan.', 'text/plain; charset=utf-8');
+  }
+
+  // Bungkus agar error tak terduga dibalas 500, bukan promise gagal yang mematikan proses.
+  return async function handle(req, res) {
+    try {
+      await handleRequest(req, res);
+    } catch (error) {
+      logger?.warn?.({ error: error.message }, 'jadibot: handler panel admin gagal');
+      try {
+        if (!res.headersSent) {
+          res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Terjadi kesalahan.');
+        }
+      } catch {
+        // Abaikan.
+      }
+    }
   };
 }
 

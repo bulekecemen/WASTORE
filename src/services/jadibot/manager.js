@@ -755,6 +755,10 @@ export function createJadibotManager({
     // Kunci instance = nomor bot target, bukan nomor pemesan.
     const key = number;
     const existing = db.getJbInstance(key);
+    const existingOwner = keyFromJid(existing?.ownerJid) || String(existing?.ownerNumber || '').replace(/\D/g, '');
+    if (existingOwner && existingOwner !== ownerKey) {
+      return { ok: false, error: 'Nomor bot ini milik akun lain.' };
+    }
     if (Number(existing?.cooldownUntil || 0) > at) {
       return { ok: false, error: 'COOLDOWN', retryInMs: Number(existing.cooldownUntil) - at };
     }
@@ -798,6 +802,10 @@ export function createJadibotManager({
     }
     const ownerJid = String(userJid || '').includes('@') ? String(userJid) : `${ownerKey}@s.whatsapp.net`;
     const existing = db.getJbInstance(key);
+    const existingOwner = keyFromJid(existing?.ownerJid) || String(existing?.ownerNumber || '').replace(/\D/g, '');
+    if (existingOwner && existingOwner !== ownerKey) {
+      return { ok: false, error: 'Nomor bot ini milik akun lain.' };
+    }
     const pendingPlan = normalizePendingPlan(plan);
     if (!activeStatus(existing, at)) {
       db.setJbInstance(key, {
@@ -825,10 +833,15 @@ export function createJadibotManager({
     // Cari record berdasarkan nomor bot target (kunci instance). Jangan menimpa
     // record nomor bot lain milik pemilik yang sama.
     const existing = db.getJbInstance(target) || db.findJbInstanceByNumber(target) || {};
+    // Jangan pernah memindahkan pemilik nomor bot yang sudah tercatat.
+    const existingOwner = keyFromJid(existing.ownerJid) || String(existing.ownerNumber || '').replace(/\D/g, '');
+    if (existingOwner && ownerKey && existingOwner !== ownerKey) {
+      return { ok: false, error: 'Nomor bot ini milik akun lain.' };
+    }
     const base = Math.max(at, Number(existing.expiresAt || 0) > at ? Number(existing.expiresAt) : 0);
     const expiresAt = base + Math.max(0, Number(days) || 0) * DAY_MS;
     const finalOwnerJid =
-      ownerJid || existing.ownerJid || (ownerKey ? `${ownerKey}@s.whatsapp.net` : `${target}@s.whatsapp.net`);
+      existing.ownerJid || ownerJid || (ownerKey ? `${ownerKey}@s.whatsapp.net` : `${target}@s.whatsapp.net`);
     const record = db.setJbInstance(target, {
       ...existing,
       key: target,

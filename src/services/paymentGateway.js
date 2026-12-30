@@ -92,6 +92,21 @@ export function getPaymentGateway(api) {
   return new SekaliPayBalanceGateway(api);
 }
 
+/** Baca body request HTTP dengan batas ukuran; lempar error BODY_TOO_LARGE bila lewat. */
+export async function readBodyLimited(req, maxBytes = 1024 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buf.length;
+    if (size > maxBytes) {
+      throw Object.assign(new Error('Body terlalu besar.'), { code: 'BODY_TOO_LARGE' });
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 function parsePayload(payload) {
   if (payload && typeof payload === 'object' && !Buffer.isBuffer(payload)) return payload;
   try {

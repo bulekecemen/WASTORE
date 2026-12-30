@@ -57,7 +57,9 @@ export function createSessionStore({
   }
 
   function ensureSessionDir(number) {
-    return ensureDir(sessionDir(number));
+    const id = safeNumber(number);
+    if (!id) return null;
+    return ensureDir(sessionDir(id));
   }
 
   function collectFiles(dir, prefix = '', out = {}) {
@@ -127,7 +129,7 @@ export function createSessionStore({
       const dir = ensureDir(sessionDir(id));
       for (const [rel, base64] of Object.entries(files || {})) {
         const dest = path.join(dir, rel);
-        if (!dest.startsWith(dir)) continue;
+        if (!dest.startsWith(dir + path.sep)) continue;
         ensureDir(path.dirname(dest));
         fs.writeFileSync(dest, Buffer.from(base64, 'base64'), { mode: 0o600 });
       }
@@ -138,8 +140,11 @@ export function createSessionStore({
   }
 
   function deleteSession(number) {
-    fs.rmSync(sessionDir(number), { recursive: true, force: true });
-    fs.rmSync(archiveFile(number), { force: true });
+    const id = safeNumber(number);
+    if (!id) return false;
+    fs.rmSync(sessionDir(id), { recursive: true, force: true });
+    fs.rmSync(archiveFile(id), { force: true });
+    return true;
   }
 
   // Hapus arsip lebih tua dari masa tenggang. Mengembalikan jumlah yang dihapus.

@@ -197,7 +197,7 @@ export default {
       return;
     }
 
-    const match = trimmed.match(/^(?:!|\/)?broadcast\s+(confirm\s+)?([\s\S]+)$/i);
+    const match = trimmed.match(/^(?:[.*?!$#/])?broadcast\s+(confirm\s+)?([\s\S]+)$/i);
     if (!match || !match[1]) {
       await ctx.sendText(
         `Gunakan: *${config.bot.prefix}broadcast confirm <pesan>*\n\nBroadcast hanya dikirim ke user yang tidak memilih berhenti (!stop).`

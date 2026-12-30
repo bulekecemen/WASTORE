@@ -301,6 +301,10 @@ function handleSetGambar({ record, message, reply, prefix, rest, number, args, n
     reply(`Kirim/balas gambar produk dengan caption *${prefix}setgambar <id>*.`);
     return true;
   }
+  if (!String(media.mimetype || '').toLowerCase().startsWith('image/')) {
+    reply('❌ File harus berupa gambar.');
+    return true;
+  }
   const size = Number(media.fileLength || media.fileSize || 0);
   if (size && size > MAX_IMAGE_BYTES) {
     reply('❌ Gambar terlalu besar. Maksimal 5 MB.');

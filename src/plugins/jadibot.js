@@ -742,7 +742,7 @@ async function handleUserKeyCommand(ctx, rest, prefix) {
     return true;
   }
 
-  if (sub === 'off' || sub === 'reset') {
+  if (sub === 'on' || sub === 'off' || sub === 'reset') {
     const requested = tokens[1] && isValidJbNumber(tokens[1]) ? tokens[1] : '';
     const targets = requested
       ? [pickOwnerInstance(ctx.jid, requested)].filter(Boolean)
@@ -752,16 +752,33 @@ async function handleUserKeyCommand(ctx, rest, prefix) {
       return true;
     }
     const numbers = [];
+    const failed = [];
     for (const record of targets) {
       const number = record.number || record.key;
-      if (sub === 'off') setInstanceGatewayEnabled(number, false);
-      else resetInstanceGateway(number);
+      if (sub === 'on') {
+        const result = setInstanceGatewayEnabled(number, true);
+        if (!result.ok) {
+          failed.push(`${number}: ${result.error}`);
+          continue;
+        }
+      } else if (sub === 'off') {
+        setInstanceGatewayEnabled(number, false);
+      } else {
+        resetInstanceGateway(number);
+      }
       numbers.push(number);
     }
+    if (!numbers.length) {
+      await ctx.sendText(`❌ ${failed.join('\n') || 'Gagal mengubah gateway.'}`);
+      return true;
+    }
+    const failedNote = failed.length ? `\nGagal: ${failed.join('; ')}` : '';
     await ctx.sendText(
-      sub === 'off'
-        ? `✅ Gateway sendiri dinonaktifkan untuk *${numbers.join(', ')}*. Order otomatis ditolak sampai API key diaktifkan lagi; pembayaran manual tetap bisa.`
-        : `✅ Key gateway dihapus untuk *${numbers.join(', ')}*. Anda belum mengatur API key; order otomatis ditolak sampai key diatur lagi. Pembayaran manual tetap bisa.`
+      sub === 'on'
+        ? `✅ Gateway sendiri diaktifkan untuk *${numbers.join(', ')}*.${failedNote}`
+        : sub === 'off'
+          ? `✅ Gateway sendiri dinonaktifkan untuk *${numbers.join(', ')}*. Order otomatis ditolak sampai API key diaktifkan lagi; pembayaran manual tetap bisa.${failedNote}`
+          : `✅ Key gateway dihapus untuk *${numbers.join(', ')}*. Anda belum mengatur API key; order otomatis ditolak sampai key diatur lagi. Pembayaran manual tetap bisa.${failedNote}`
     );
     return true;
   }
@@ -981,8 +998,10 @@ export default {
       const order = db.getJbOrder(manualEarly.orderId);
       if (order && order.status === 'PENDING') {
         await handleManualProof(ctx, order, prefix);
+        return true;
       }
-      return true;
+      // Order sudah diproses/kedaluwarsa: lepas sesi agar media lain tidak tertelan.
+      clearSession(manualKey(ctx.jid));
     }
     if (!raw) return false;
     if (/jadibot/i.test(raw)) {

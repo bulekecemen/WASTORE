@@ -91,6 +91,10 @@ function findInstanceRecordByNumber(number) {
   return db.getJbInstance(digits) || db.findJbInstanceByNumber(digits) || null;
 }
 
+function keyFromJidLocal(jid = '') {
+  return String(jid || '').replace(/@.*/, '').replace(/\D/g, '');
+}
+
 /**
  * Pilih client gateway milik instance jadibot (F17).
  * API key wajib diatur pemilik jadibot sendiri; tidak ada fallback ke gateway
@@ -327,8 +331,14 @@ export async function createJbOrder({
   // number/botNumber = nomor bot target (bukan nomor pemesan).
   const target = normalizeJbNumber(botNumber || number);
   if (!ownerNumber || !target) return { ok: false, error: 'Nomor bot tidak valid. Gunakan format 628xxxxxxxx.' };
+  // Nomor bot milik akun lain tidak boleh dibelikan paket/add-on oleh akun ini.
+  const targetRecord = findInstanceRecordByNumber(target);
+  const targetOwner = keyFromJidLocal(targetRecord?.ownerJid) || String(targetRecord?.ownerNumber || '').replace(/\D/g, '');
+  if (targetOwner && targetOwner !== ownerNumber) {
+    return { ok: false, error: 'Nomor bot ini milik akun lain.' };
+  }
   const orderMethod = method === 'manual' ? 'manual' : 'auto';
-  const resolvedGateway = orderMethod === 'auto' ? resolveGatewayForRecord(findInstanceRecordByNumber(target)) : null;
+  const resolvedGateway = orderMethod === 'auto' ? resolveGatewayForRecord(targetRecord) : null;
   // API key wajib untuk order otomatis; tanpa key pesan jelas dan tidak ada order.
   if (orderMethod === 'auto' && !resolvedGateway.client) {
     return { ok: false, error: GATEWAY_KEY_MISSING_ERROR };

@@ -43,7 +43,7 @@ import {
   sameUser
 } from './services/groupStore.js';
 import { buildMenuText, buildMenuSections } from './plugins/menu.js';
-import { handleWebhook } from './services/paymentGateway.js';
+import { handleWebhook, readBodyLimited } from './services/paymentGateway.js';
 import http from 'node:http';
 import { SekaliPayClient } from './sekalipay.js';
 import { loadPlugins } from './pluginLoader.js';
@@ -828,10 +828,18 @@ function startWebhookServer() {
       respond(404, { ok: false, error: 'NOT_FOUND' });
       return;
     }
+    const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
     try {
-      const chunks = [];
-      for await (const chunk of req) chunks.push(chunk);
-      const raw = Buffer.concat(chunks).toString('utf8');
+      let raw;
+      try {
+        raw = await readBodyLimited(req, MAX_WEBHOOK_BODY_BYTES);
+      } catch (error) {
+        if (error?.code === 'BODY_TOO_LARGE') {
+          respond(413, { ok: false, error: 'PAYLOAD_TOO_LARGE' });
+          return;
+        }
+        throw error;
+      }
       const signature = req.headers[webhook.signatureHeader.toLowerCase()] || '';
       const result = await handleWebhook({
         payload: raw,

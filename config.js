@@ -443,6 +443,8 @@ const config = {
     // Default hanya localhost; isi JADIBOT_ADMIN_HOST=0.0.0.0 untuk membuka ke LAN.
     adminHost: process.env.JADIBOT_ADMIN_HOST || '127.0.0.1',
     adminToken: process.env.JADIBOT_ADMIN_TOKEN || '',
+    // Aktifkan hanya di belakang reverse proxy agar IP klien diambil dari X-Forwarded-For.
+    adminTrustProxy: process.env.JADIBOT_ADMIN_TRUST_PROXY === 'true',
     // Folder bukti pembayaran manual dan gambar produk instance.
     proofDir: process.env.JADIBOT_PROOF_DIR || 'data/jadibot-proof',
     mediaDir: process.env.JADIBOT_MEDIA_DIR || 'data/jadibot-media',

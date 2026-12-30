@@ -356,8 +356,6 @@ export function ownerMenuText() {
     `• ${p}plugins — daftar plugin aktif`,
     `• ${p}topcmd [jumlah] — perintah paling sering dipakai`,
     `• ${p}errorlog [jumlah|clear] — log error bot`,
-    `• ${p}topcmd [jumlah] — perintah paling sering dipakai`,
-    `• ${p}errorlog [jumlah|clear] — log error bot`,
     `• ${p}carifitur <kata> — cari perintah bot`,
     `• ${p}autobio [teks|off] — bio bot otomatis`,
     `• ${p}autoread / ${p}autotyping / ${p}anticall [on|off]`,

@@ -767,7 +767,7 @@ async function showProducts(ctx, { category = '', keyword = '', game = '', regio
           return wantedKey !== 'lainnya' && getItemCategory(row) === wantedKey;
         })
         .map((row) => ({ row, label: row.displayName }));
-      const heading = `🛒 ${category}`;
+      heading = `🛒 ${category}`;
       pageId = (number) => `catalog:cat:${encodeURIComponent(category)}:${number}`;
       emptyText = 'Kategori ini belum punya produk.';
     }
