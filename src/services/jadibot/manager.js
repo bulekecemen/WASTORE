@@ -1055,6 +1055,8 @@ export function createJadibotManager({
               record: fresh,
               message,
               reply,
+              // Menu instance dikirim seperti bot utama: kartu info + gambar + list.
+              sendList: (payload) => sendList(currentSocket, jid, payload, message),
               now: now(),
               isOwnerDevice: fromMe
             });

@@ -7,7 +7,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import config from '../../../config.js';
 import db from '../../db.js';
-import { formatRupiah, getText, truncate } from '../../helpers.js';
+import {
+  extractInteraction,
+  footerText,
+  formatRupiah,
+  formatUptime,
+  getText,
+  loadMenuImage,
+  truncate
+} from '../../helpers.js';
 import * as store from './store.js';
 import { getJadibotRuntime } from './runtime.js';
 import {
@@ -39,7 +47,7 @@ const STORE_COMMANDS = new Set([...PUBLIC_COMMANDS, ...OWNER_COMMANDS]);
 // Perintah pemilik untuk API key gateway: tidak bergantung pada add-on Store.
 const GATEWAY_COMMANDS = new Set(['jadibotkey']);
 const KNOWN_COMMANDS = new Set([...STORE_COMMANDS, ...GATEWAY_COMMANDS]);
-const MENU_COMMANDS = new Set(['menu', 'start', 'help', 'bantuan']);
+const MENU_COMMANDS = new Set(['menu', 'start', 'mulai', 'help', 'bantuan']);
 // Rate limit percobaan set key gateway per nomor bot: 5 kali / 10 menit.
 const keySetAllowed = createKeyAttemptLimiter();
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -162,39 +170,102 @@ function mediaExtension(mimetype = '') {
   return 'jpg';
 }
 
-export function instanceMenuText(record, now = Date.now()) {
+// Kartu menu bot instance memakai format yang sama dengan menu bot utama
+// (buildMenuText): header, BOT INFO, USER INFO, daftar perintah, dan footer.
+export function instanceMenuText(record, now = Date.now(), info = {}) {
   const prefix = record.prefix || config.jadibot?.prefix || '!';
   const active = store.isStoreActive(record, now);
   const left = Math.max(0, Number(record.expiresAt || 0) - now);
   const days = Math.ceil(left / 86_400_000);
+  const ownerNumber = config.owner.numbers[0] || '';
+  const ownerLabel = ownerNumber ? `${ownerNumber.slice(0, 4)}••••${ownerNumber.slice(-3)}` : '-';
+  const owner = Boolean(info.owner);
+  const pushName = truncate(info.pushName || 'Pengguna', 30);
+  const senderNumber = info.senderNumber || '-';
+  const isGroup = Boolean(info.isGroup);
+  const groupName = truncate(info.groupName || '', 20);
+  const fitur = PUBLIC_COMMANDS.size + GATEWAY_COMMANDS.size + (owner ? OWNER_COMMANDS.size : 0);
+  const chatLabel = isGroup ? `👥 Grup${groupName ? ` — ${groupName}` : ''}` : '👤 Privat';
   return [
-    `🤖 *${config.bot.name} — Bot Instance*`,
-    `Nomor: *${record.number || record.key}*`,
-    `Status: *${record.status}* • sisa ${days} hari`,
-    `Store add-on: ${active ? '✅ aktif' : '❌ nonaktif'}`,
-    '',
-    '*Perintah:*',
-    `• ${prefix}menu — menu ini`,
-    `• ${prefix}bantuan — bantuan`,
-    `• ${prefix}store — katalog produk`,
-    `• ${prefix}checkout <id> [jumlah]`,
-    `• ${prefix}stok — ringkasan stok`,
-    '',
-    '*Perintah pemilik:*',
-    `• ${prefix}daftarproduk — daftar produk`,
-    `• ${prefix}tambahproduk nama | harga | stok | kategori | gambar`,
-    `• ${prefix}editproduk <id> nama=.. | harga=.. | stok=.. | kategori=..`,
-    `• ${prefix}hapusproduk <id>`,
-    `• ${prefix}setkategori <id> <kategori>`,
-    `• ${prefix}setgambar <id> — balas/kirim gambar dengan caption ini`,
-    `• ${prefix}orderlist — daftar order toko`,
-    `• ${prefix}orderdone <id> — tandai order selesai`,
-    `• ${prefix}orderbatal <id> — batalkan order dan kembalikan stok`,
-    `• ${prefix}jadibotkey — atur API key payment gateway (wajib untuk order otomatis)`,
-    '',
-    `Masa aktif sampai: ${formatDate(record.expiresAt)} WIB`
+    `*╭─〔 🛍️ ${String(config.bot.name).toUpperCase()} 〕*`,
+    '┃',
+    '┃ *╭─ 乂 B O T  I N F O*',
+    `┃ └ ◦ Nama : ${config.bot.name}`,
+    `┃ └ ◦ Mode : 🔓 ${config.bot.mode}`,
+    `┃ └ ◦ Uptime : ${formatUptime(process.uptime())}`,
+    `┃ └ ◦ Fitur : ${fitur}`,
+    `┃ └ ◦ Prefix : ${prefix}`,
+    `┃ └ ◦ Owner : ${ownerLabel}`,
+    '┃',
+    '┃ *╭─ 乂 U S E R  I N F O*',
+    `┃ └ ◦ Nama : ${pushName}`,
+    `┃ └ ◦ Status Owner : ${owner ? '✅' : '❌'}`,
+    `┃ └ ◦ Nomor : ${senderNumber}`,
+    `┃ └ ◦ Chat : ${chatLabel}`,
+    '┃',
+    '┃ *╭─ 乂 B O T  I N S T A N C E*',
+    `┃ └ ◦ Nomor Bot : ${record.number || record.key}`,
+    `┃ └ ◦ Status : ${record.status} • sisa ${days} hari`,
+    `┃ └ ◦ Store add-on : ${active ? '✅ aktif' : '❌ nonaktif'}`,
+    `┃ └ ◦ Masa aktif : ${formatDate(record.expiresAt)} WIB`,
+    '┃',
+    '┃ *╭─ 乂 P E R I N T A H*',
+    `┃ ◦ Perintah toko: ${prefix}store, ${prefix}checkout <id> [jumlah], ${prefix}stok`,
+    `┃ ◦ Perintah pemilik: ${prefix}tambahproduk, ${prefix}editproduk, ${prefix}hapusproduk, ${prefix}setkategori, ${prefix}setgambar, ${prefix}daftarproduk, ${prefix}orderlist, ${prefix}orderdone, ${prefix}orderbatal, ${prefix}jadibotkey`,
+    `┃ ◦ Perintah info: ${prefix}bantuan`,
+    '┃',
+    `*╰─〔 ${prefix}menu • ${config.bot.name} 〕*`
   ].join('\n');
 }
+
+// Kirim menu instance dengan tampilan yang sama seperti bot utama: kartu teks,
+// gambar header menu, dan tombol daftar (list single select).
+function sendInstanceMenu({ record, message, reply, sendList, now, owner }) {
+  const isGroup = String(message?.key?.remoteJid || '').endsWith('@g.us');
+  const senderNumber = digitsOf(message?.key?.participant || message?.key?.remoteJid || '');
+  const body = instanceMenuText(record, now, {
+    owner,
+    isGroup,
+    pushName: message?.pushName || '',
+    senderNumber
+  });
+  const image = loadMenuImage();
+  const rows = [
+    { id: 'inst:store', title: 'Katalog Toko', description: 'Lihat produk, harga, dan stok' },
+    { id: 'inst:stok', title: 'Stok', description: 'Ringkasan stok produk' },
+    { id: 'inst:help', title: 'Bantuan', description: 'Panduan perintah bot ini' }
+  ];
+  if (owner) {
+    rows.push(
+      { id: 'inst:daftarproduk', title: 'Daftar Produk', description: 'Daftar produk dan gambar' },
+      { id: 'inst:orderlist', title: 'Order Toko', description: 'Daftar order masuk' },
+      { id: 'inst:key', title: 'Gateway', description: 'Atur API key payment gateway' }
+    );
+  }
+  if (typeof sendList === 'function') {
+    return sendList({
+      image,
+      title: config.menu?.title || '🛍️ MENU UTAMA',
+      body,
+      footer: footerText(),
+      buttonText: config.menu?.buttonText || 'Buka Menu',
+      sections: [{ title: 'Menu Bot', rows }]
+    });
+  }
+  if (image) return reply({ image, caption: body });
+  return reply(body);
+}
+
+// Pilihan tombol/list menu instance dipetakan ke perintah bot instance.
+const MENU_CHOICE_COMMANDS = {
+  store: 'store',
+  stok: 'stok',
+  help: 'bantuan',
+  bantuan: 'bantuan',
+  daftarproduk: 'daftarproduk',
+  orderlist: 'orderlist',
+  key: 'jadibotkey'
+};
 
 // Unduh gambar produk dari pesan instance (bisa diinjeksi untuk uji).
 async function downloadInstanceMedia(message, args) {
@@ -250,17 +321,41 @@ function handleSetGambar({ record, message, reply, prefix, rest, number, args, n
   })();
 }
 
-export function handleInstanceCommand({ record, message, reply, now = Date.now(), isOwnerDevice = false, ...args } = {}) {
+export function handleInstanceCommand({ record, message, reply, sendList, now = Date.now(), isOwnerDevice = false, ...args } = {}) {
   const text = String(getText(message) || '').trim();
-  if (!text) return false;
   const prefix = record.prefix || config.jadibot?.prefix || '!';
+  // Otorisasi: perintah pemilik hanya untuk ownerJid atau pesan fromMe akun bot.
+  const ownerDigits = digitsOf(record.ownerJid);
+  const senderDigits = digitsOf(message?.key?.participant || message?.key?.remoteJid || '');
+  const isOwner = Boolean(isOwnerDevice) || (Boolean(ownerDigits) && senderDigits === ownerDigits);
+
+  const interaction = extractInteraction(message);
+  const choice = interaction?.id?.startsWith('inst:') ? interaction.id.slice(5).toLowerCase() : '';
+  if (choice) {
+    if (choice === 'menu') {
+      // Kembalikan promise agar error kirim tertangkap pemanggil (manager).
+      return Promise.resolve(sendInstanceMenu({ record, message, reply, sendList, now, owner: isOwner })).then(() => true);
+    }
+    const target = MENU_CHOICE_COMMANDS[choice];
+    if (!target) return false;
+    return handleInstanceCommand({
+      record,
+      message: { key: message.key, pushName: message.pushName, message: { conversation: `${prefix}${target}` } },
+      reply,
+      sendList,
+      now,
+      isOwnerDevice,
+      ...args
+    });
+  }
+
+  if (!text) return false;
   const match = text.match(/^[.*?!$#/]([a-z0-9]+)(?:\s+([\s\S]*))?$/i);
   const cmd = match ? match[1].toLowerCase() : text.toLowerCase();
   const rest = match ? String(match[2] || '').trim() : '';
 
   if (MENU_COMMANDS.has(cmd)) {
-    reply(instanceMenuText(record, now));
-    return true;
+    return Promise.resolve(sendInstanceMenu({ record, message, reply, sendList, now, owner: isOwner })).then(() => true);
   }
 
   // Prefix dikenal tetapi command tidak ada: balas bantuan singkat, bukan diam.
@@ -271,10 +366,6 @@ export function handleInstanceCommand({ record, message, reply, now = Date.now()
 
   if (!KNOWN_COMMANDS.has(cmd)) return false;
 
-  // Otorisasi: perintah pemilik hanya untuk ownerJid atau pesan fromMe akun bot.
-  const ownerDigits = digitsOf(record.ownerJid);
-  const senderDigits = digitsOf(message?.key?.participant || message?.key?.remoteJid || '');
-  const isOwner = Boolean(isOwnerDevice) || (Boolean(ownerDigits) && senderDigits === ownerDigits);
   const isGatewayCmd = GATEWAY_COMMANDS.has(cmd);
   if ((OWNER_COMMANDS.has(cmd) || isGatewayCmd) && !isOwner) {
     reply('⛔ Perintah ini khusus pemilik bot.');

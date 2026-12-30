@@ -4746,7 +4746,7 @@ await test('jadibot 7: add-on store (belum bayar ditolak, PAID jalan, expired no
   db.setJbInstance(numberB, { ownerJid: `${numberB}@s.whatsapp.net`, number: numberB, status: 'ACTIVE', plan: 'bulanan', expiresAt: now + 30 * 86_400_000, trialUsed: true, storeActive: true, storeExpiresAt: now + 30 * 86_400_000 });
   const makeReplyRecorder = () => {
     const replies = [];
-    return { replies, reply: (payload) => replies.push(typeof payload === 'string' ? payload : payload.text || '') };
+    return { replies, reply: (payload) => replies.push(typeof payload === 'string' ? payload : payload.text || payload.caption || '') };
   };
   const sender = { key: { remoteJid: `${numberA}@s.whatsapp.net`, fromMe: false } };
   const recA = makeReplyRecorder();
@@ -4758,6 +4758,30 @@ await test('jadibot 7: add-on store (belum bayar ditolak, PAID jalan, expired no
   recA.replies.length = 0;
   handleInstanceCommand({ record: db.getJbInstance(numberA), message: msg('!menu'), reply: recA.reply });
   assert.ok(/Perintah/.test(recA.replies.join('\n')), 'bot tetap jalan walau store nonaktif');
+
+  // Menu bot instance sama formatnya dengan bot utama: kartu info + tombol daftar.
+  const menuLists = [];
+  handleInstanceCommand({
+    record: db.getJbInstance(numberA),
+    message: msg('!menu'),
+    reply: recA.reply,
+    sendList: (payload) => menuLists.push(payload)
+  });
+  assert.equal(menuLists.length, 1, 'menu instance dikirim sebagai list seperti bot utama');
+  assert.ok(/B O T  I N F O/.test(menuLists[0].body) && /B O T  I N S T A N C E/.test(menuLists[0].body), 'kartu menu instance');
+  assert.equal(menuLists[0].title, '🛍️ MENU UTAMA', 'judul menu sama dengan bot utama');
+  assert.ok(menuLists[0].sections?.[0]?.rows?.some((row) => row.id === 'inst:store'), 'baris katalog toko');
+  // Tombol list instance diarahkan ke perintah bot instance.
+  recA.replies.length = 0;
+  handleInstanceCommand({
+    record: db.getJbInstance(numberA),
+    message: {
+      key: { remoteJid: `${numberA}@s.whatsapp.net`, fromMe: false },
+      message: { listResponseMessage: { singleSelectReply: { selectedRowId: 'inst:store' }, title: 'Katalog Toko' } }
+    },
+    reply: recA.reply
+  });
+  assert.ok(/belum aktif/.test(recA.replies.join('\n')), 'tombol list instance menjalankan perintah toko');
 
   // Bayar add-on store manual lalu konfirmasi.
   const { manager } = newJbManager();
@@ -4893,7 +4917,9 @@ await test('jadibot 9: isolasi instance (error satu instance tidak keluar, pesan
   // Pesan ke instance hanya diproses socket instance, bukan plugin bot utama.
   sockA.emit('message', { key: { remoteJid: '6287700000888@s.whatsapp.net', fromMe: false }, message: { conversation: '!menu' } });
   await sleep(15);
-  assert.ok(sockA.sent.some((entry) => entry.jid === '6287700000888@s.whatsapp.net' && /Perintah/.test(entry.content.text || '')), 'instance A membalas sendiri');
+  const instanceText = (entry) =>
+    entry.content.text || entry.content.caption || entry.content.interactive?.body || '';
+  assert.ok(sockA.sent.some((entry) => entry.jid === '6287700000888@s.whatsapp.net' && /Perintah/.test(instanceText(entry))), 'instance A membalas sendiri');
   assert.equal(sent.length, mainSentBefore, 'handler bot utama tidak menerima pesan instance');
   assert.equal(jbMainSent.filter((entry) => /Perintah/.test(entry.content.text || '')).length, 0);
 
@@ -4962,7 +4988,7 @@ await test('jadibot 10: edge koneksi (reconnect tanpa dobel, permintaan ganda, p
   earlySock.emit('message', { key: { remoteJid: '6287700000666@s.whatsapp.net', fromMe: false }, message: { conversation: '!menu' } });
   earlySock.emit('open');
   await sleep(15);
-  assert.ok(earlySock.sent.some((entry) => entry.jid === '6287700000666@s.whatsapp.net' && /Perintah/.test(entry.content.text || '')), 'pesan sebelum siap diproses setelah open');
+  assert.ok(earlySock.sent.some((entry) => entry.jid === '6287700000666@s.whatsapp.net' && /Perintah/.test(entry.content.text || entry.content.caption || entry.content.interactive?.body || '')), 'pesan sebelum siap diproses setelah open');
   await manager.closeAll();
 
   // Restart proses: hanya instance aktif yang disambungkan ulang dari database.
@@ -6115,7 +6141,7 @@ await test('jadibot 23: perintah !jadibotkey di chat bot instance (pemilik saja,
     expiresAt: Date.now() + 30 * 86_400_000
   });
   const replies = [];
-  const reply = (payload) => replies.push(typeof payload === 'string' ? payload : payload.text || '');
+  const reply = (payload) => replies.push(typeof payload === 'string' ? payload : payload.text || payload.caption || '');
   const sendFrom = async (text, { jid = ownerJid, fromMe = false } = {}) => {
     replies.length = 0;
     await handleInstanceCommand({

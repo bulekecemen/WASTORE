@@ -1,4 +1,22 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import config from '../config.js';
+
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// Baca gambar header menu dari folder project. Null jika tidak ada.
+// Dipakai bot utama dan bot jadibot agar header menu sama.
+export function loadMenuImage() {
+  if (!config.menu?.image) return null;
+  try {
+    const filePath = path.resolve(PROJECT_ROOT, config.menu.image);
+    if (!fs.existsSync(filePath)) return null;
+    return fs.readFileSync(filePath);
+  } catch {
+    return null;
+  }
+}
 
 export const formatRupiah = (value) => {
   const number = Number(value || 0);

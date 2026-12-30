@@ -28,6 +28,7 @@ import {
   getText,
   isOwner,
   getPublicIp,
+  loadMenuImage,
   sendButtons,
   sendList
 } from './helpers.js';
@@ -70,18 +71,6 @@ import { createAntibanQueue } from './services/antiban.js';
 import { isRentalActive, isSewaModeEnabled } from './services/rental.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-// Baca gambar header menu dari folder project. Null jika tidak ada.
-function loadMenuImage() {
-  if (!config.menu.image) return null;
-  try {
-    const filePath = path.resolve(__dirname, '..', config.menu.image);
-    if (!fs.existsSync(filePath)) return null;
-    return fs.readFileSync(filePath);
-  } catch {
-    return null;
-  }
-}
 
 const logger = pino({ level: config.logging.level });
 const api = new SekaliPayClient({ logger });
