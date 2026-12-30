@@ -47,7 +47,12 @@ export async function createBaileysSocket({ number, sessionDir, logger }) {
     if (connection === 'close') {
       const error = lastDisconnect?.error;
       const statusCode = error?.output?.statusCode;
-      emit('close', { statusCode, loggedOut: statusCode === DisconnectReason.loggedOut, error });
+      emit('close', {
+        statusCode,
+        loggedOut: statusCode === DisconnectReason.loggedOut,
+        detail: error?.data?.attrs || error?.data?.content || error?.data,
+        error
+      });
     }
   });
   socket.ev.on('messages.upsert', ({ messages, type }) => {
@@ -58,6 +63,7 @@ export async function createBaileysSocket({ number, sessionDir, logger }) {
   return {
     sendMessage: (jid, content, options) => socket.sendMessage(jid, content, options),
     requestPairingCode: (phone, code) => socket.requestPairingCode(phone, code),
+    isRegistered: () => Boolean(state.creds?.registered),
     async close() {
       try {
         socket.ev.removeAllListeners('connection.update');

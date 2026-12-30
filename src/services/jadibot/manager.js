@@ -112,7 +112,14 @@ export function createJadibotManager({
 
   function clearTimers(inst) {
     if (!inst) return;
-    for (const key of ['pairingTimer', 'qrRefreshTimer', 'qrTimeoutTimer', 'reconnectTimer', 'choiceTimer']) {
+    for (const key of [
+      'pairingTimer',
+      'pairingRetryTimer',
+      'qrRefreshTimer',
+      'qrTimeoutTimer',
+      'reconnectTimer',
+      'choiceTimer'
+    ]) {
       if (inst[key]) {
         clearTimeout(inst[key]);
         inst[key] = null;
@@ -136,30 +143,106 @@ export function createJadibotManager({
     return record?.number || record?.key;
   }
 
-  async function failPairing(inst, reason) {
-    if (inst.closing || inst.ready) return;
+  function archiveQuietly(sessionKey) {
+    try {
+      if (typeof store.archive === 'function') store.archive(sessionKey);
+    } catch (error) {
+      writeLog(sessionKey, 'warn', 'gagal mengarsipkan sesi pairing', { error: error?.message });
+    }
+  }
+
+  function deleteSessionQuietly(sessionKey) {
+    try {
+      if (typeof store.deleteSession === 'function') store.deleteSession(sessionKey);
+    } catch {
+      // Abaikan.
+    }
+  }
+
+  async function abortPairing(inst, reason) {
+    if (sockets.get(inst.key) === inst) sockets.delete(inst.key);
+    detachSocket(inst);
     const at = now();
+    const max = config.jadibot.maxPairingAttempts;
+    db.setJbInstance(inst.key, { status: 'PENDING', cooldownUntil: at + config.jadibot.pairingCooldownMs });
+    archiveQuietly(inst.sessionKey);
+    writeLog(inst.number, 'warn', 'pairing gagal mencapai batas, masuk cooldown', { reason });
+    await notifyUser(
+      inst.ownerJid,
+      `⛔ Pairing gagal ${max} kali. Coba lagi setelah ${Math.ceil(config.jadibot.pairingCooldownMs / 60000)} menit.`
+    );
+  }
+
+  async function failPairing(inst, reason) {
+    if (!inst || inst.closing || inst.ready) return;
+    if (sockets.get(inst.key) !== inst) return;
     inst.pairing.failures += 1;
     const max = config.jadibot.maxPairingAttempts;
     if (inst.pairing.failures >= max) {
-      detachSocket(inst);
-      sockets.delete(inst.key);
-      db.setJbInstance(inst.key, { status: 'PENDING', cooldownUntil: at + config.jadibot.pairingCooldownMs });
-      sessionStore.archive(inst.sessionKey);
-      writeLog(inst.number, 'warn', 'pairing gagal mencapai batas, masuk cooldown', { reason });
-      await notifyUser(
-        inst.ownerJid,
-        `⛔ Pairing gagal ${max} kali. Coba lagi setelah ${Math.ceil(config.jadibot.pairingCooldownMs / 60000)} menit.`
-      );
+      await abortPairing(inst, reason);
+      return;
+    }
+    if (inst.socketClosed) {
+      // Socket lama sudah tertutup: buat koneksi baru dulu sebelum minta kode lagi.
+      await reconnectPairing(inst, reason);
       return;
     }
     await requestPairing(inst, reason);
   }
 
+  async function reconnectPairing(inst, reason = '') {
+    if (!inst || inst.closing || inst.ready || sockets.get(inst.key) !== inst) return;
+    clearTimers(inst);
+    try {
+      Promise.resolve(inst.socket?.close?.()).catch(() => {});
+    } catch {
+      // Abaikan.
+    }
+    // Sesi setengah jadi dari percobaan gagal bisa membuat WhatsApp menolak
+    // penautan ulang; bersihkan folder sesi sebelum koneksi pairing baru.
+    deleteSessionQuietly(inst.sessionKey);
+    if (typeof store.ensureSessionDir === 'function') store.ensureSessionDir(inst.sessionKey);
+    try {
+      const replacement = await createSocket({
+        number: inst.number,
+        sessionDir: store.sessionDir(inst.sessionKey),
+        logger: instanceLogger(inst.number)
+      });
+      counters.socketsCreated += 1;
+      inst.socket = replacement;
+      inst.socketClosed = false;
+      inst.pairing.code = '';
+      wireEvents(inst);
+      writeLog(inst.number, 'warn', 'membuat ulang koneksi pairing', {
+        reason,
+        attempt: inst.pairing.failures + 1
+      });
+      inst.pairingTimer = setTimeout(() => {
+        if (!inst.closing && !inst.ready) void failPairing(inst, 'Koneksi pairing tidak merespons. Mencoba lagi.');
+      }, Math.max(Number(config.jadibot.pairingCodeTtlMs) || 0, 15000));
+      inst.pairingTimer.unref?.();
+    } catch (error) {
+      writeLog(inst.number, 'error', 'gagal membuat ulang socket pairing', { error: error?.message });
+      inst.socketClosed = true;
+      if (inst.pairing.failures >= config.jadibot.maxPairingAttempts) {
+        await abortPairing(inst, reason);
+        return;
+      }
+      if (!inst.pairingRetryTimer) {
+        inst.pairingRetryTimer = setTimeout(() => {
+          inst.pairingRetryTimer = null;
+          if (!inst.closing && !inst.ready) void failPairing(inst, 'Gagal menyambung ulang.');
+        }, 1500);
+        inst.pairingRetryTimer.unref?.();
+      }
+    }
+  }
+
   async function requestPairing(inst, reason = '') {
-    if (inst.closing) return;
+    if (!inst || inst.closing || inst.ready) return;
     try {
       clearTimeout(inst.pairingTimer);
+      inst.pairingTimer = null;
       const raw = await inst.socket.requestPairingCode(inst.pairingPhone);
       if (inst.closing || inst.ready) return;
       const code = String(raw || '').toUpperCase();
@@ -182,7 +265,12 @@ export function createJadibotManager({
       }, ttl);
       inst.pairingTimer.unref?.();
     } catch (error) {
-      writeLog(inst.number, 'error', 'gagal minta kode pairing', { error: error?.message });
+      writeLog(inst.number, 'error', 'gagal minta kode pairing', {
+        error: error?.message,
+        detail: error?.data?.attrs || error?.data?.content || error?.data
+      });
+      // Koneksi biasanya sudah tertutup saat permintaan gagal: sambung ulang dulu.
+      inst.socketClosed = true;
       await failPairing(inst, 'Gagal membuat kode pairing.');
     }
   }
@@ -223,7 +311,7 @@ export function createJadibotManager({
         detachSocket(inst);
         sockets.delete(inst.key);
         const record = db.getJbInstance(inst.key);
-        if (record && !activeStatus(record)) sessionStore.deleteSession(inst.sessionKey);
+        if (record && !activeStatus(record)) deleteSessionQuietly(inst.sessionKey);
         writeLog(inst.number, 'warn', 'QR dibatalkan karena tidak scan dalam batas waktu');
         void notifyUser(inst.ownerJid, '⌛ QR kedaluwarsa karena tidak disambungkan dalam 3 menit. Silakan tekan *QR Code* lagi.');
       }, config.jadibot.qrTimeoutMs);
@@ -528,13 +616,43 @@ export function createJadibotManager({
     return { ok: true, record: db.getJbInstance(updated.key) };
   }
 
+  function scheduleReconnect(inst, delayMs = reconnectDelayMs) {
+    if (inst.reconnectTimer || inst.closing || sockets.get(inst.key) !== inst) return;
+    inst.reconnectTimer = setTimeout(() => {
+      inst.reconnectTimer = null;
+      if (inst.closing || sockets.get(inst.key) !== inst) return;
+      void reconnectInstance(inst);
+    }, delayMs);
+    inst.reconnectTimer.unref?.();
+  }
+
   function handleClose(inst, info = {}) {
     if (inst.closing) return;
-    writeLog(inst.number, 'warn', 'koneksi instance ditutup', { statusCode: info.statusCode });
+    writeLog(inst.number, 'warn', 'koneksi instance ditutup', {
+      statusCode: info.statusCode,
+      detail: info.detail
+    });
     if (!inst.ready) {
       if (inst.mode === 'pairing') {
+        const registered = Boolean(inst.socket?.isRegistered?.());
+        if (info.statusCode === 515 || registered) {
+          // Pairing sukses atau WhatsApp minta restart: sambung ulang dengan sesi tersimpan.
+          clearTimers(inst);
+          inst.mode = 'restore';
+          inst.socketClosed = true;
+          writeLog(inst.number, 'info', 'pairing selesai, menyambung ulang dengan sesi tersimpan');
+          scheduleReconnect(inst, Math.max(300, reconnectDelayMs));
+          return;
+        }
+        inst.socketClosed = true;
         void failPairing(inst, 'Kode salah atau ditolak WhatsApp. Kode baru dikirim.');
       } else if (inst.mode === 'qr') {
+        if (sockets.get(inst.key) === inst) sockets.delete(inst.key);
+      } else if (inst.mode === 'restore' && !info.loggedOut) {
+        inst.socketClosed = true;
+        scheduleReconnect(inst);
+      } else if (inst.mode === 'restore' && info.loggedOut) {
+        detachSocket(inst);
         if (sockets.get(inst.key) === inst) sockets.delete(inst.key);
       }
       return;
@@ -547,13 +665,8 @@ export function createJadibotManager({
       return;
     }
     inst.ready = false;
-    if (inst.reconnectTimer) return;
-    inst.reconnectTimer = setTimeout(() => {
-      inst.reconnectTimer = null;
-      if (inst.closing || sockets.get(inst.key) !== inst) return;
-      void reconnectInstance(inst);
-    }, reconnectDelayMs);
-    inst.reconnectTimer.unref?.();
+    inst.socketClosed = true;
+    scheduleReconnect(inst);
   }
 
   async function reconnectInstance(inst) {
@@ -566,6 +679,7 @@ export function createJadibotManager({
       counters.socketsCreated += 1;
       const previous = inst.socket;
       inst.socket = replacement;
+      inst.socketClosed = false;
       inst.closing = false;
       inst.ready = false;
       inst.suppressOpenNotice = true;
@@ -611,6 +725,7 @@ export function createJadibotManager({
       pairingPhone,
       ready: false,
       closing: false,
+      socketClosed: false,
       socket: null,
       chain: Promise.resolve(),
       pendingMessages: [],
