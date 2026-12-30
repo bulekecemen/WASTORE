@@ -8,7 +8,8 @@ import {
   sendButtons,
   sendList,
   sendTextWithButtons,
-  truncate
+  truncate,
+  userJidOf
 } from '../helpers.js';
 import { unwrapData, isNotFoundError } from '../sekalipay.js';
 import { toUserMessage } from '../errors.js';
@@ -218,7 +219,7 @@ export async function fetchActiveChannels(api) {
 
 export async function showChannelPicker(ctx, order, flow) {
   rememberRuntime(ctx);
-  const key = orderKey(ctx.jid);
+  const key = orderKey(userJidOf(ctx));
   order.paymentMode = 'auto';
   order.paymentFlow = flow;
   order.orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
@@ -285,7 +286,7 @@ export async function showChannelPicker(ctx, order, flow) {
  */
 export async function offerResellerTopup(ctx, order, { balance } = {}) {
   rememberRuntime(ctx);
-  const key = orderKey(ctx.jid);
+  const key = orderKey(userJidOf(ctx));
   const orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
 
   let currentBalance = Number.isFinite(Number(balance)) ? Number(balance) : null;
@@ -383,7 +384,7 @@ async function fetchFinalOrderPrice(ctx, order = {}) {
 
 export async function selectChannelForOrder(ctx, order, service) {
   rememberRuntime(ctx);
-  const key = orderKey(ctx.jid);
+  const key = orderKey(userJidOf(ctx));
 
   let channel;
   try {
@@ -459,7 +460,7 @@ export async function selectChannelForOrder(ctx, order, service) {
       refId,
       amount,
       channel: channel.service,
-      metadata: { jid: ctx.jid, orderPrice }
+      metadata: { jid: userJidOf(ctx), orderPrice }
     });
     response = invoice.raw;
   } catch (error) {
@@ -538,7 +539,7 @@ export async function selectChannelForOrder(ctx, order, service) {
 
   db.addTopup({
     refId: finalRefId,
-    jid: ctx.jid,
+    jid: userJidOf(ctx),
     code: data.payment_code || channel.service,
     amount: order.topupAmount,
     price: order.topupPrice,
@@ -550,7 +551,7 @@ export async function selectChannelForOrder(ctx, order, service) {
 
   db.addPendingPurchase({
     topupRefId: finalRefId,
-    jid: ctx.jid,
+    jid: userJidOf(ctx),
     orderSnapshot: orderSnapshot(order),
     mode: flow,
     need,
@@ -998,7 +999,7 @@ async function handlePaidButInsufficient({ record, orderPrice, credit, remaining
 
 export async function addInvoiceForOrder(ctx, order) {
   rememberRuntime(ctx);
-  const key = orderKey(ctx.jid);
+  const key = orderKey(userJidOf(ctx));
   const orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
   const credit = Number(order.topupCredit || 0);
   const need = Math.max(1, Number(order.pendingNeed || orderPrice - credit || orderPrice));
@@ -1015,7 +1016,7 @@ export async function addInvoiceForOrder(ctx, order) {
 
 export async function retryUncertainOrder(ctx, order) {
   rememberRuntime(ctx);
-  const key = orderKey(ctx.jid);
+  const key = orderKey(userJidOf(ctx));
   const orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
   order.refId = order.orderRefId;
   updateSession(key, { ...order, step: 'submitting', submitting: true, refId: order.refId }, sessionTtl());
@@ -1068,7 +1069,7 @@ export async function notifyOrderSuccess(ctx, order, result) {
 
   db.addOrder({
     refId,
-    jid: ctx.jid,
+    jid: userJidOf(ctx),
     itemId: order.row.id,
     itemName: order.row.displayName,
     price: order.price,
@@ -1105,7 +1106,7 @@ export async function checkPaymentByRef(ctx, refId) {
   if (record && record.status === 'pending' && TERMINAL_FAILED.has(status)) {
     db.updateTopup(refId, { status, lastStatus: status, terminal: true });
     db.deletePendingPurchase(refId);
-    const key = orderKey(ctx.jid);
+    const key = orderKey(userJidOf(ctx));
     const session = getSession(key);
     if (session && session.topupRefId === refId) updateSession(key, { step: 'confirm', topupRefId: null }, sessionTtl());
   }

@@ -302,13 +302,24 @@ export default {
         await ctx.sendText(`Order/top up *${refId}* tidak ditemukan.`);
         return true;
       }
+      const alreadyRefunded =
+        pending?.status === 'refunded_manual' ||
+        db.listCreditMutations().some((item) => item.type === 'refund' && item.refId === refId);
+      if (alreadyRefunded) {
+        await ctx.sendText(`Refund untuk *${refId}* sudah dicatat sebelumnya.`);
+        return true;
+      }
       const amount = Number(record.paidCredit ?? record.credited ?? record.price ?? record.amount ?? 0);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        await ctx.sendText(`Nominal refund untuk *${refId}* tidak diketahui. Cek record dulu.`);
+        return true;
+      }
       const note = parts.slice(1).join(' ');
       const mutation = db.addCreditMutation({
         type: 'refund',
         refId,
         jid: record.jid || '',
-        amount: Number.isFinite(amount) ? amount : 0,
+        amount,
         note,
         by: ctx.senderNumber || null
       });
@@ -316,7 +327,7 @@ export default {
         db.updatePendingPurchase(refId, { status: 'refunded_manual', refundedAt: Date.now(), refundNote: note });
       }
       await ctx.sendText(
-        `✅ Refund manual dicatat.\n\nID: ${mutation.id}\nRef: ${refId}\nNominal: ${formatRupiah(Number.isFinite(amount) ? amount : 0)}\nCatatan: ${note || '-'}`
+        `✅ Refund manual dicatat.\n\nID: ${mutation.id}\nRef: ${refId}\nNominal: ${formatRupiah(amount)}\nCatatan: ${note || '-'}`
       );
       return true;
     }

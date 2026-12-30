@@ -16,6 +16,11 @@ process.env.LOG_LEVEL = 'silent';
 process.env.RATE_LIMIT_ENABLED = 'false';
 process.env.PAYMENT_POLL_INTERVAL_MS = '30000';
 
+// Mulai dari state kosong agar hasil sama saat smoke dijalankan berulang.
+for (const leftover of ['data/smoke-db.json', 'data/smoke-jadibot', 'data/smoke-backups']) {
+  fs.rmSync(leftover, { recursive: true, force: true });
+}
+
 const { default: config } = await import('../config.js');
 const { SekaliPayClient, normalizeCatalog } = await import('../src/sekalipay.js');
 const { loadPlugins } = await import('../src/pluginLoader.js');
@@ -6906,6 +6911,20 @@ await test('review 39: cek harga final memakai id varian dan mengalikan qty seka
 
 await test('review 40: host webhook default 0.0.0.0 agar deployment langsung tetap jalan', async () => {
   assert.equal(config.payment.webhook.host, '0.0.0.0');
+});
+
+await test('review 41: identitas sesi di grup memakai jid pengirim, bukan jid grup', async () => {
+  const { userJidOf } = await import('../src/helpers.js');
+  const { ownershipAllowed } = await import('../src/transactions-service.js');
+  const groupCtx = { jid: GROUP_JID, userJid: '628900000041@s.whatsapp.net' };
+  assert.equal(userJidOf(groupCtx), '628900000041@s.whatsapp.net', 'grup memakai jid pengirim');
+  assert.equal(userJidOf({ jid: '628900000042@s.whatsapp.net' }), '628900000042@s.whatsapp.net', 'privat tetap jid chat');
+  assert.equal(
+    ownershipAllowed(groupCtx, { jid: '628900000042@s.whatsapp.net' }),
+    false,
+    'anggota lain tidak boleh melihat transaksi'
+  );
+  assert.equal(ownershipAllowed(groupCtx, { jid: '628900000041@s.whatsapp.net' }), true, 'pemilik tetap boleh');
 });
 
 Object.assign(config.jadibot, JB_ORIGINAL);

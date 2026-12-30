@@ -534,16 +534,6 @@ async function handleMessage(message, socket) {
     return;
   }
 
-  // Saat user sedang mengisi data (ID, nominal, catatan), teks input dipakai apa adanya
-  // agar karakter awal seperti . * atau angka tidak berubah jadi perintah.
-  const text = hasActiveInputSession(jid) ? rawText : normalizeCommandPrefix(rawText);
-  const interaction = extractInteraction(message);
-  const hasMedia = Boolean(message.message?.imageMessage || message.message?.documentMessage);
-  if (!text && !interaction && !hasMedia && !isGroup) return;
-  if (!isGroup) {
-    logger.info({ jid, text: rawText.slice(0, 80) }, 'Pesan pribadi masuk');
-  }
-
   const senderIds = isGroup
     ? [message.key.participant, message.key.participantAlt, message.key.senderPn]
         .map(normalizeJid)
@@ -553,9 +543,22 @@ async function handleMessage(message, socket) {
         .map(normalizeJid)
         .filter(Boolean)
         .filter((id, index, list) => list.indexOf(id) === index);
+  // Identitas per orang: di grup sesi tidak boleh dibagi ke semua anggota.
+  const pnSender = senderIds.find((id) => isPnUser(id)) || (isGroup ? senderIds[0] : jid) || jid;
+  const userJid = isGroup ? `${getSenderNumber(pnSender)}@s.whatsapp.net` : jid;
+
+  // Saat user sedang mengisi data (ID, nominal, catatan), teks input dipakai apa adanya
+  // agar karakter awal seperti . * atau angka tidak berubah jadi perintah.
+  const text = hasActiveInputSession(userJid) ? rawText : normalizeCommandPrefix(rawText);
+  const interaction = extractInteraction(message);
+  const hasMedia = Boolean(message.message?.imageMessage || message.message?.documentMessage);
+  if (!text && !interaction && !hasMedia && !isGroup) return;
+  if (!isGroup) {
+    logger.info({ jid, text: rawText.slice(0, 80) }, 'Pesan pribadi masuk');
+  }
 
   const groupMetadata = isGroup ? await getGroupMetadata(socket, jid) : null;
-  const ctx = createContext(jid, message, senderIds, { isGroup, groupMetadata, socket });
+  const ctx = createContext(jid, message, senderIds, { isGroup, groupMetadata, socket, userJid });
   // Mode pribadi: hanya nomor owner yang dilayani.
   if (!ctx.isOwner && isSelfMode()) {
     logger.info({ jid }, 'Pesan diabaikan: mode pribadi dan pengirim bukan owner');
@@ -636,7 +639,7 @@ async function routeInteraction(ctx, interaction) {
   return false;
 }
 
-function createContext(jid, message, senderIds, { isGroup = false, groupMetadata = null, socket = sock } = {}) {
+function createContext(jid, message, senderIds, { isGroup = false, groupMetadata = null, socket = sock, userJid = jid } = {}) {
   const activeSock = socket || sock;
   const pnId = senderIds.find((id) => isPnUser(id)) || (isGroup ? senderIds[0] : jid) || jid;
   const participants = groupMetadata?.participants || [];
@@ -681,6 +684,7 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
   return {
     sock: activeSock,
     jid,
+    userJid: userJid || jid,
     message,
     api,
     config,
@@ -858,7 +862,7 @@ function startWebhookServer() {
   server.on('error', (error) => {
     logger.error({ error: error.message, port: webhook.port }, 'Server webhook pembayaran gagal start');
   });
-  const host = webhook.host || '127.0.0.1';
+  const host = webhook.host || '0.0.0.0';
   server.listen(webhook.port, host, () => {
     logger.info({ host, port: webhook.port, path: webhook.path }, 'Server webhook pembayaran aktif');
   });

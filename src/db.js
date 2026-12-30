@@ -123,11 +123,26 @@ export function acquireProcessLock({ lockPath = path.join(path.dirname(filePath)
       return error.code === 'EPERM';
     }
   };
+  // Proses lain bisa sudah membuat file lock tetapi belum selesai menulis PID.
+  const readOwnerPid = () => {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const raw = String(fs.readFileSync(lockPath, 'utf8')).trim();
+      if (raw) return Number(raw);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+    return 0;
+  };
   try {
     writeLock();
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
-    const ownerPid = Number(String(fs.readFileSync(lockPath, 'utf8')).trim());
+    let ownerPid = 0;
+    try {
+      ownerPid = readOwnerPid();
+    } catch (readError) {
+      // Lock dilepas proses lain tepat saat dibaca.
+      if (readError.code !== 'ENOENT') throw readError;
+    }
     if (ownerPid && ownerPid !== pid && alive(ownerPid)) {
       throw Object.assign(new Error(`Bot lain sedang berjalan (PID ${ownerPid}). Hentikan dulu sebelum start ulang.`), {
         code: 'BOT_ALREADY_RUNNING',

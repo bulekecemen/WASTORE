@@ -88,6 +88,13 @@ export const isOwner = (input) => {
     .some((id) => config.owner.numbers.includes(getSenderNumber(id)));
 };
 
+/**
+ * Kunci identitas per orang untuk sesi dan data milik user.
+ * Di chat pribadi sama dengan jid chat; di grup memakai jid pengirim
+ * agar sesi antar anggota tidak tertukar.
+ */
+export const userJidOf = (ctx) => ctx?.userJid || ctx?.jid || '';
+
 export const makeRefId = (prefix = 'WA') => {
   const now = new Date();
   const date = [

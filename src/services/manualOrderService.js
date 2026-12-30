@@ -8,7 +8,8 @@ import {
   sendButtons,
   sendLongText,
   sendTextWithButtons,
-  truncate
+  truncate,
+  userJidOf
 } from '../helpers.js';
 import { toUserMessage } from '../errors.js';
 import { unwrapData } from '../sekalipay.js';
@@ -57,7 +58,7 @@ function summarizeFields(fields = {}) {
 }
 
 export async function startManualPayment(ctx, order) {
-  const key = orderKey(ctx.jid);
+  const key = orderKey(userJidOf(ctx));
   const refId = order.refId || makeRefId('WA');
   const orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
   const deadline = Date.now() + config.payment.manual.paymentExpireMs;
@@ -86,7 +87,7 @@ export async function startManualPayment(ctx, order) {
 
   db.addManualOrder({
     refId,
-    jid: ctx.jid,
+    jid: userJidOf(ctx),
     status: 'waiting_payment',
     approvalStatus: 'pending',
     itemId: order.row.id,
@@ -131,13 +132,13 @@ export async function startManualPayment(ctx, order) {
 }
 
 export async function submitProof(ctx, order, message, caption = '') {
-  const key = orderKey(ctx.jid);
+  const key = orderKey(userJidOf(ctx));
   const refId = order.manualOrderId || order.refId;
   let record = db.getManualOrder(refId);
   if (!record) {
     record = db.addManualOrder({
       refId,
-      jid: ctx.jid,
+      jid: userJidOf(ctx),
       status: 'waiting_payment',
       approvalStatus: 'pending',
       itemId: order.row?.id,
