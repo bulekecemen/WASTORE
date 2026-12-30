@@ -73,6 +73,16 @@ Semua fitur penjaga dan welcome/goodbye nonaktif sampai admin grup mengaktifkann
 - Penyimpanan JSON lokal (`data/db.json`) dengan atomic write.
 - Batas aman Baileys 7: quick reply maks. 3, list maks. 10 baris, teks panjang dipecah otomatis.
 
+## Backup & Restore
+
+Folder `data/` tidak masuk Git. Salin berkas ini ke luar folder proyek secara berkala:
+
+- `data/db.json` — data pelanggan, riwayat order, saldo pending, dan instance jadibot. Bisa juga lewat perintah owner `!backup` (menyimpan ke `backups/`).
+- `data/jadibot.key` — kunci AES-256-GCM untuk membuka arsip sesi jadibot. Simpan terpisah dari database dan jangan dibagikan. Tanpa kunci ini arsip sesi tidak bisa didekripsi.
+- `sessions/` dan `auth_info_baileys/` — sesi bot dan instance jadibot.
+
+Cara restore: hentikan bot, salin berkas backup ke lokasi asalnya, lalu jalankan lagi. `data/bot.lock` boleh dihapus bila bot berhenti mendadak. Bila `data/db.json` rusak, bot menyalin file ke `data/db.json.corrupt-<waktu>` lalu berhenti agar data tidak tertimpa; perbaiki file atau pulihkan dari backup sebelum start.
+
 ## Kebutuhan
 
 - Node.js **22.18 atau lebih baru** (dibutuhkan dependency Baileys 7.3.1)

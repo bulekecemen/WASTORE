@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -99,7 +100,7 @@ export const makeRefId = (prefix = 'WA') => {
     String(now.getMinutes()).padStart(2, '0'),
     String(now.getSeconds()).padStart(2, '0')
   ].join('');
-  const random = Math.random().toString(36).slice(2, 5).toUpperCase();
+  const random = crypto.randomBytes(3).toString('hex').toUpperCase();
   const cleanPrefix = String(prefix || 'WA').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'WA';
   return `${cleanPrefix}-${date}-${time}-${random}`.slice(0, 50);
 };
