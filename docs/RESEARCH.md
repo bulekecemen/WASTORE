@@ -1,6 +1,6 @@
 # Riset & Keputusan Pengembangan (Desember 2026)
 
-Dokumen ini merangkum riset referensi (YouTube, TikTok, GitHub, dokumentasi resmi) sebelum perubahan kode, lalu memetakan fitur yang dipilih ke implementasi.
+Riset dari YouTube, TikTok, GitHub, dan dokumentasi resmi dipakai untuk memilih fitur bot. Bagian 2 memetakan tiap fitur ke file implementasinya.
 
 ## 1. Referensi yang dikumpulkan
 

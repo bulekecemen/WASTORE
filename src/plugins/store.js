@@ -942,7 +942,7 @@ async function startBuy(ctx, itemId) {
   try {
     const row = await findItem(ctx, itemId);
     if (!row) {
-      await ctx.sendText('Produk/variant tidak ditemukan. Silakan buka katalog lagi.');
+      await ctx.sendText('Produk/variant tidak ditemukan. Buka katalog lagi.');
       return;
     }
 
@@ -1250,7 +1250,7 @@ async function fetchInquiry(ctx, order, req) {
         inquiryToken: null,
         step: null
       });
-      await ctx.sendText(`${toUserMessage(error)} Silakan kirim ulang data pelanggan.`);
+      await ctx.sendText(`${toUserMessage(error)} Kirim ulang data pelanggan.`);
       await continueOrder(ctx, order);
       return false;
     }
@@ -1360,7 +1360,7 @@ async function sendSummary(ctx, order) {
 
   if (check?.purchasable === true) lines.push('✅ Produk bisa dibeli saat ini');
   else if (check?.purchasable === false && isNeutralCheck(check)) {
-    lines.push('ℹ️ Cek ketersediaan belum bisa dilakukan saat ini.');
+    lines.push('ℹ️ Cek ketersediaan belum bisa dilakukan sekarang.');
   }
 
   lines.push('', 'Pilih metode pembayaran: *Otomatis* atau *Manual*.');
@@ -1526,7 +1526,7 @@ async function handleOrderFailure(ctx, key, order, error) {
     }
 
     setState(patch);
-    await ctx.sendText(`${toUserMessage(error)} Silakan isi datanya lagi.`);
+    await ctx.sendText(`${toUserMessage(error)} Isi datanya lagi.`);
     await continueOrder(ctx, order);
     return;
   }

@@ -1,7 +1,6 @@
 # Prompt Lengkap Pengembangan Fitur Bot AKSZYN MD
 
-> Gunakan file ini sebagai briefing utama saat menambah fitur baru pada project `whatsapp-store-bot`.
-> File ini menggabungkan arsitektur bot, aturan plugin, kontrak API payment gateway, alur order, keamanan, dan definition of done.
+> Briefing utama saat menambah fitur baru di project `whatsapp-store-bot`. Isinya arsitektur bot, aturan plugin, kontrak API payment gateway, alur order, keamanan, dan definition of done.
 
 ---
 

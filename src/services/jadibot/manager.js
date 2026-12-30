@@ -313,7 +313,7 @@ export function createJadibotManager({
         const record = db.getJbInstance(inst.key);
         if (record && !activeStatus(record)) deleteSessionQuietly(inst.sessionKey);
         writeLog(inst.number, 'warn', 'QR dibatalkan karena tidak scan dalam batas waktu');
-        void notifyUser(inst.ownerJid, '⌛ QR kedaluwarsa karena tidak disambungkan dalam 3 menit. Silakan tekan *QR Code* lagi.');
+        void notifyUser(inst.ownerJid, '⌛ QR kedaluwarsa karena tidak disambungkan dalam 3 menit. Tekan *QR Code* lagi.');
       }, config.jadibot.qrTimeoutMs);
       inst.qrTimeoutTimer.unref?.();
     }

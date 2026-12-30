@@ -276,7 +276,7 @@ async function startBot() {
         }
         try {
           await socket.sendMessage(call.from, {
-            text: '📵 Maaf, bot tidak menerima panggilan. Silakan chat saja ya.'
+            text: '📵 Bot tidak menerima panggilan. Chat saja ya.'
           });
         } catch {
           // Abaikan jika pesan penolakan gagal dikirim.

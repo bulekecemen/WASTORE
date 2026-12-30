@@ -1,7 +1,7 @@
 # Alur Pembayaran Otomatis & Manual
 
-Dokumen ini merangkum implementasi alur pembayaran di bot sesuai spesifikasi
-pembayaran payment gateway (reseller).
+Alur pembayaran di bot mengikuti spesifikasi pembayaran payment gateway
+reseller.
 
 ## Mode pembayaran
 

@@ -528,7 +528,7 @@ export async function checkJadibotExpiry({ manager, now = Date.now(), logger } =
       await notifyUser(
         manager,
         order.ownerJid,
-        `⌛ Order *${order.id}* kedaluwarsa karena bukti/konfirmasi belum diterima dalam 24 jam. Silakan buat order baru.`
+        `⌛ Order *${order.id}* kedaluwarsa karena bukti/konfirmasi belum diterima dalam 24 jam. Buat order baru.`
       );
     }
   }

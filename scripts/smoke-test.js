@@ -1318,11 +1318,11 @@ await test('balance is owner-only by default', async () => {
 
   sent.length = 0;
   await sendText(other, '!saldo');
-  assert.match(lastBody(), /hanya dapat dilihat oleh admin/i);
+  assert.match(lastBody(), /hanya bisa dilihat admin/i);
 
   sent.length = 0;
   await press(other, 'menu:balance');
-  assert.match(lastBody(), /hanya dapat dilihat oleh admin/i);
+  assert.match(lastBody(), /hanya bisa dilihat admin/i);
 
   sent.length = 0;
   await sendText(owner, '!saldo');

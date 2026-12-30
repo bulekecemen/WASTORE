@@ -340,7 +340,7 @@ async function handleTopupFailure(ctx, key, session, error) {
     await ctx.sendText(toUserMessage(error));
     await ctx.sendButtons({
       title: 'Top Up',
-      body: 'Silakan pilih ulang channel dan nominal.',
+      body: 'Pilih ulang channel dan nominal.',
       buttons: [
         { id: 'topup:channels', text: '🔄 Pilih Channel' },
         { id: 'menu:home', text: '🏠 Menu' }

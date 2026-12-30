@@ -25,7 +25,7 @@ export default {
 
   async showBalance(ctx) {
     if (ctx.config.balance.ownerOnly && !isOwner(ctx)) {
-      await ctx.sendText('💰 Saldo hanya dapat dilihat oleh admin.');
+      await ctx.sendText('💰 Saldo hanya bisa dilihat admin.');
       return;
     }
 
