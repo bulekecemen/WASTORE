@@ -4825,6 +4825,49 @@ await test('jadibot 7: add-on store (belum bayar ditolak, PAID jalan, expired no
   handleInstanceCommand({ record: activeA, message: msg(`!hapusproduk ${productsA.find((p) => p.nama === 'Topi').id}`), reply: recA.reply });
   assert.equal(jbStore.listProducts(numberA).length, 1);
 
+  // Semua tombol menu bot instance menjalankan perintahnya.
+  const clickList = async (id, record) => {
+    recA.replies.length = 0;
+    await handleInstanceCommand({
+      record,
+      message: {
+        key: { remoteJid: `${numberA}@s.whatsapp.net`, fromMe: false },
+        message: { listResponseMessage: { singleSelectReply: { selectedRowId: id }, title: id } }
+      },
+      reply: recA.reply
+    });
+    return recA.replies.join('\n');
+  };
+  const clickButton = async (id, record) => {
+    recA.replies.length = 0;
+    await handleInstanceCommand({
+      record,
+      message: {
+        key: { remoteJid: `${numberA}@s.whatsapp.net`, fromMe: false },
+        message: {
+          interactiveResponseMessage: {
+            nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id }), displayText: id }
+          }
+        }
+      },
+      reply: recA.reply
+    });
+    return recA.replies.join('\n');
+  };
+  const freshA = db.getJbInstance(numberA);
+  let clickOut = await clickList('inst:store', freshA);
+  assert.ok(/Katalog Toko/.test(clickOut) && /Kaos/.test(clickOut), `tombol Katalog Toko: ${clickOut}`);
+  clickOut = await clickButton('inst:stok', freshA);
+  assert.ok(/Stok Toko/.test(clickOut), `tombol Stok: ${clickOut}`);
+  clickOut = await clickList('inst:help', freshA);
+  assert.ok(/Bantuan/.test(clickOut) && /Perintah toko/.test(clickOut), `tombol Bantuan: ${clickOut}`);
+  clickOut = await clickList('inst:daftarproduk', freshA);
+  assert.ok(/Daftar Produk/.test(clickOut), `tombol Daftar Produk: ${clickOut}`);
+  clickOut = await clickList('inst:orderlist', freshA);
+  assert.ok(/Order Toko/.test(clickOut), `tombol Order Toko: ${clickOut}`);
+  clickOut = await clickList('inst:key', freshA);
+  assert.ok(/API Key Payment Gateway/.test(clickOut), `tombol Gateway: ${clickOut}`);
+
   // Isolasi: produk instance A tidak terlihat oleh instance B.
   const recB = makeReplyRecorder();
   handleInstanceCommand({ record: db.getJbInstance(numberB), message: { key: { remoteJid: `${numberB}@s.whatsapp.net` }, message: { conversation: '!daftarproduk' } }, reply: recB.reply });
@@ -5141,6 +5184,27 @@ await test('jadibot 12: otorisasi toko (publik vs pemilik/fromMe), checkout terk
     // Pembeli tetap boleh memakai perintah publik.
     reply = await send('!store');
     assert.ok(/Katalog Toko/.test(reply) && /Kaos/.test(reply), 'pembeli bisa lihat katalog');
+    // Tombol list dan tombol quick reply menu instance diteruskan manager ke handler.
+    sockRef.sent.length = 0;
+    sockRef.emit('message', {
+      key: { remoteJid: `${buyer}@s.whatsapp.net`, fromMe: false },
+      message: { listResponseMessage: { singleSelectReply: { selectedRowId: 'inst:store' }, title: 'Katalog Toko' } }
+    });
+    await sleep(25);
+    const listReply = sockRef.sent.map((entry) => entry.content.text || entry.content.caption || '').join('\n');
+    assert.ok(/Katalog Toko/.test(listReply) && /Kaos/.test(listReply), `tombol list diproses manager: ${listReply}`);
+    sockRef.sent.length = 0;
+    sockRef.emit('message', {
+      key: { remoteJid: `${buyer}@s.whatsapp.net`, fromMe: false },
+      message: {
+        interactiveResponseMessage: {
+          nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id: 'inst:stok' }), displayText: 'Stok' }
+        }
+      }
+    });
+    await sleep(25);
+    const buttonReply = sockRef.sent.map((entry) => entry.content.text || '').join('\n');
+    assert.ok(/Stok Toko/.test(buttonReply), `tombol quick reply diproses manager: ${buttonReply}`);
     jbMainSent.length = 0;
     reply = await send(`!checkout ${product.id} 2`);
     assert.ok(/Checkout berhasil/.test(reply), `pembeli bisa checkout: ${reply}`);

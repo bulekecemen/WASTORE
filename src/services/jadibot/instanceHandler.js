@@ -47,7 +47,8 @@ const STORE_COMMANDS = new Set([...PUBLIC_COMMANDS, ...OWNER_COMMANDS]);
 // Perintah pemilik untuk API key gateway: tidak bergantung pada add-on Store.
 const GATEWAY_COMMANDS = new Set(['jadibotkey']);
 const KNOWN_COMMANDS = new Set([...STORE_COMMANDS, ...GATEWAY_COMMANDS]);
-const MENU_COMMANDS = new Set(['menu', 'start', 'mulai', 'help', 'bantuan']);
+const MENU_COMMANDS = new Set(['menu', 'start', 'mulai']);
+const HELP_COMMANDS = new Set(['help', 'bantuan']);
 // Rate limit percobaan set key gateway per nomor bot: 5 kali / 10 menit.
 const keySetAllowed = createKeyAttemptLimiter();
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -72,18 +73,33 @@ export function parsePipeArgs(rest = '') {
     .map((item) => item.trim());
 }
 
-function compactHelp(prefix) {
+function instanceHelpText(prefix) {
   return [
-    '❓ Perintah tidak dikenal.',
+    `*${config.bot.name} — Bantuan*`,
     '',
-    '*Perintah tersedia:*',
-    `• ${prefix}menu / ${prefix}bantuan`,
+    '*Perintah toko:*',
+    `• ${prefix}menu — buka menu`,
+    `• ${prefix}bantuan — bantuan ini`,
     `• ${prefix}store — katalog produk`,
-    `• ${prefix}checkout <id> [jumlah]`,
+    `• ${prefix}checkout <id> [jumlah] — order produk`,
     `• ${prefix}stok — ringkasan stok`,
     '',
-    `Perintah pemilik: ${prefix}daftarproduk, ${prefix}tambahproduk, ${prefix}editproduk, ${prefix}hapusproduk, ${prefix}setkategori, ${prefix}setgambar, ${prefix}orderlist, ${prefix}orderdone, ${prefix}orderbatal, ${prefix}jadibotkey`
+    '*Perintah pemilik:*',
+    `• ${prefix}daftarproduk — daftar produk`,
+    `• ${prefix}tambahproduk nama | harga | stok | kategori | gambar`,
+    `• ${prefix}editproduk <id> nama=.. | harga=.. | stok=.. | kategori=..`,
+    `• ${prefix}hapusproduk <id>`,
+    `• ${prefix}setkategori <id> <kategori>`,
+    `• ${prefix}setgambar <id> — balas/kirim gambar dengan caption ini`,
+    `• ${prefix}orderlist — daftar order toko`,
+    `• ${prefix}orderdone <id> — tandai order selesai`,
+    `• ${prefix}orderbatal <id> — batalkan order dan kembalikan stok`,
+    `• ${prefix}jadibotkey — atur API key payment gateway (wajib untuk order otomatis)`
   ].join('\n');
+}
+
+function compactHelp(prefix) {
+  return ['❓ Perintah tidak dikenal.', '', '*Perintah tersedia:*', '', instanceHelpText(prefix)].join('\n');
 }
 
 async function handleGatewayCommand({ record, reply, prefix, rest, number }) {
@@ -356,6 +372,11 @@ export function handleInstanceCommand({ record, message, reply, sendList, now = 
 
   if (MENU_COMMANDS.has(cmd)) {
     return Promise.resolve(sendInstanceMenu({ record, message, reply, sendList, now, owner: isOwner })).then(() => true);
+  }
+
+  if (HELP_COMMANDS.has(cmd)) {
+    reply(instanceHelpText(prefix));
+    return true;
   }
 
   // Prefix dikenal tetapi command tidak ada: balas bantuan singkat, bukan diam.

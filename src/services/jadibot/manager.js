@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import config from '../../../config.js';
 import db, { flushDatabase } from '../../db.js';
-import { footerText, formatRupiah, getText, sendButtons, sendList } from '../../helpers.js';
+import { extractInteraction, footerText, formatRupiah, getText, sendButtons, sendList } from '../../helpers.js';
 import { renderQrPng } from '../qrImage.js';
 import { createSessionStore } from './sessionStore.js';
 import { handleInstanceCommand } from './instanceHandler.js';
@@ -1027,10 +1027,13 @@ export function createJadibotManager({
       const record = db.getJbInstance(inst.key);
       if (!activeStatus(record)) return;
       const text = getText(message);
-      if (!text) return;
+      // Tombol/list menu instance tidak berisi teks; tetap teruskan ke handler.
+      const interaction = extractInteraction(message);
+      const isMenuChoice = Boolean(interaction?.id?.startsWith('inst:'));
+      if (!text && !isMenuChoice) return;
       // Pesan fromMe dari akun bot: teruskan ke handler dengan flag isOwnerDevice,
       // tetapi abaikan pesan yang bukan perintah agar balasan bot tidak memicu loop.
-      if (fromMe && !/^[.*?!$#/][a-z0-9]+/i.test(text.trim())) return;
+      if (fromMe && !isMenuChoice && !/^[.*?!$#/][a-z0-9]+/i.test(text.trim())) return;
 
       // Rate limit per instance.
       const at = now();
