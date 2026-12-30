@@ -100,8 +100,8 @@ function formatDate(ts) {
 function trialPolicyText() {
   const scope = config.jadibot.trialScope === 'owner' ? 'owner' : 'number';
   return scope === 'owner'
-    ? `Trial gratis ${config.jadibot.trialHours} jam sekali per pemilik.`
-    : `Trial gratis ${config.jadibot.trialHours} jam sekali untuk setiap nomor bot.`;
+    ? `Trial gratis ${config.jadibot.trialHours} jam sekali per pemilik (pilih manual, tidak otomatis).`
+    : `Trial gratis ${config.jadibot.trialHours} jam sekali untuk setiap nomor bot (pilih manual, tidak otomatis).`;
 }
 
 function ownerNumber(record) {
@@ -115,29 +115,44 @@ function recordsOfOwner(jid) {
   );
 }
 
+function trialScopeLabel() {
+  const scope = config.jadibot.trialScope === 'owner' ? 'pemilik' : 'nomor bot';
+  return `${config.jadibot.trialHours} jam sekali per ${scope}`;
+}
+
+function normalizePlanChoice(planId) {
+  const raw = String(planId || '').trim().toLowerCase();
+  if (raw === 'trial') return 'trial';
+  return findJbPlan(raw)?.id || '';
+}
+
 async function showJadibotMenu(ctx) {
   const prefix = config.bot.prefix || '!';
+  const rows = [
+    { id: 'jb:plan:trial', title: 'Trial Gratis', description: trialScopeLabel() },
+    ...jbPlans()
+      .slice(0, 4)
+      .map((plan) => ({
+        id: `jb:plan:${plan.id}`,
+        title: truncate(plan.nama, 24),
+        description: `${formatRupiah(plan.harga)} • ${plan.hari} hari`
+      })),
+    { id: 'jb:pairing', title: 'Pairing Code', description: 'Tautkan nomor dengan kode 8 digit' },
+    { id: 'jb:qr', title: 'QR Code', description: 'Tautkan nomor dengan scan QR' },
+    { id: 'jb:storeaddon', title: 'Unlock Fitur Store', description: `Add-on toko ${formatRupiah(jbStoreAddon().harga)}` },
+    { id: 'jb:status', title: 'Status Bot Saya', description: 'Status, sisa hari, dan add-on' },
+    { id: 'jb:bantuan', title: 'Bantuan', description: 'Panduan jadi bot dan toko' }
+  ];
   await ctx.sendList({
     title: '🤖 Menu Jadi Bot',
     body:
       `Jadikan nomor lain sebagai bot *${config.bot.name}* dengan sesi terpisah dari bot utama.\n` +
-      `${trialPolicyText()}\n\n` +
+      `${trialPolicyText()}\n` +
+      `Pilih Trial atau paket dulu. Setelah memilih, bot meminta nomor bot lalu mengirim kode pairing/QR.\n\n` +
       `Ketik *${prefix}jadibot* untuk membuka menu ini lagi.`,
     footer: footerText(),
     buttonText: 'Pilih Menu',
-    sections: [
-      {
-        title: 'Jadi Bot',
-        rows: [
-          { id: 'jb:pairing', title: 'Pairing Code', description: 'Tautkan nomor dengan kode 8 digit' },
-          { id: 'jb:qr', title: 'QR Code', description: 'Tautkan nomor dengan scan QR' },
-          { id: 'jb:paket', title: 'Beli/Perpanjang Paket', description: 'Paket mingguan dan bulanan' },
-          { id: 'jb:storeaddon', title: 'Unlock Fitur Store', description: `Add-on toko ${formatRupiah(jbStoreAddon().harga)}` },
-          { id: 'jb:status', title: 'Status Bot Saya', description: 'Status, sisa hari, dan add-on' },
-          { id: 'jb:bantuan', title: 'Bantuan', description: 'Panduan jadi bot dan toko' }
-        ]
-      }
-    ]
+    sections: [{ title: 'Jadi Bot', rows: rows.slice(0, 10) }]
   });
 }
 
@@ -150,6 +165,7 @@ function helpText() {
     '• *Pairing Code* — masukkan nomor bot format 628xxxxxxxx tanpa +, lalu masukkan kode 8 digit di WhatsApp → Perangkat Tertaut → Tautkan dengan nomor telepon.',
     '• *QR Code* — masukkan nomor bot format 628xxxxxxxx, lalu scan QR dari WhatsApp → Perangkat Tertaut. QR berlaku 60 detik dan dibatalkan setelah 3 menit tanpa scan.',
     `• ${trialPolicyText()}`,
+    `• Bila paket belum dipilih, setelah nomor bot dikirim bot mengirim daftar pilihan Trial, 1 Minggu, 2 Minggu, 3 Minggu, dan 1 Bulan. Setelah kamu memilih, bot langsung memulai pairing/QR.`,
     `• Paket berbayar menumpuk ke sisa masa aktif.`,
     `• Add-on Store wajib dibeli terpisah: ${formatRupiah(jbStoreAddon().harga)} / ${jbStoreAddon().hari} hari.`,
     `• Bukti transfer manual: kirim gambar/dokumen (maks 5 MB) setelah order manual dibuat.`,
@@ -168,11 +184,18 @@ function helpText() {
 async function showPlans(ctx) {
   const plans = jbPlans();
   const addon = jbStoreAddon();
-  const rows = plans.slice(0, 8).map((plan) => ({
-    id: `jb:plan:${plan.id}`,
-    title: truncate(plan.nama, 24),
-    description: `${formatRupiah(plan.harga)} • ${plan.hari} hari`
-  }));
+  const rows = [
+    {
+      id: 'jb:plan:trial',
+      title: 'Trial Gratis',
+      description: `${config.jadibot.trialHours} jam, pilih setelah nomor tertaut`
+    },
+    ...plans.slice(0, 8).map((plan) => ({
+      id: `jb:plan:${plan.id}`,
+      title: truncate(plan.nama, 24),
+      description: `${formatRupiah(plan.harga)} • ${plan.hari} hari`
+    }))
+  ];
   rows.push({
     id: 'jb:plan:store',
     title: 'Add-on Store',
@@ -180,14 +203,29 @@ async function showPlans(ctx) {
   });
   await ctx.sendList({
     title: '💳 Paket Jadibot',
-    body: 'Pilih paket bot atau add-on Store. Masa aktif paket bot menumpuk jika masih aktif.',
+    body: 'Pilih Trial gratis, paket bot, atau add-on Store. Masa aktif paket bot menumpuk jika masih aktif.',
     footer: footerText(),
     buttonText: 'Pilih Paket',
-    sections: [{ title: 'Paket', rows }]
+    sections: [{ title: 'Paket', rows: rows.slice(0, 10) }]
   });
 }
 
-async function showPlanDetail(ctx, planId) {
+async function showPlanDetail(ctx, planId, botNumber = '') {
+  if (planId === 'trial') {
+    await ctx.sendButtons({
+      title: '🎁 Trial Gratis',
+      body:
+        `${trialPolicyText()}\n` +
+        'Pilih Pairing Code atau QR, lalu kirim nomor bot. Bot langsung mengirim kode pairing/QR, dan Trial aktif otomatis setelah nomor tertaut.',
+      footer: footerText(),
+      buttons: [
+        { id: 'jb:pairing:trial', text: '🔐 Pairing Code' },
+        { id: 'jb:qr:trial', text: '📱 QR Code' }
+      ]
+    });
+    return;
+  }
+  const numberSuffix = isValidJbNumber(botNumber) ? `:${botNumber}` : '';
   if (planId === 'store') {
     const addon = jbStoreAddon();
     await ctx.sendButtons({
@@ -197,8 +235,8 @@ async function showPlanDetail(ctx, planId) {
         'Add-on ini terpisah dari paket bot. Bot tetap jalan walau add-on habis.',
       footer: footerText(),
       buttons: [
-        { id: 'jb:buy:store:auto', text: '💳 Bayar Otomatis' },
-        { id: 'jb:buy:store:manual', text: '🏦 Transfer Manual' }
+        { id: `jb:buy:store:auto${numberSuffix}`, text: '💳 Bayar Otomatis' },
+        { id: `jb:buy:store:manual${numberSuffix}`, text: '🏦 Transfer Manual' }
       ]
     });
     return;
@@ -213,8 +251,8 @@ async function showPlanDetail(ctx, planId) {
     body: `Harga: *${formatRupiah(plan.harga)}*\nMasa aktif: ${plan.hari} hari.\nPilih metode pembayaran:`,
     footer: footerText(),
     buttons: [
-      { id: `jb:buy:${plan.id}:auto`, text: '💳 Bayar Otomatis' },
-      { id: `jb:buy:${plan.id}:manual`, text: '🏦 Transfer Manual' }
+      { id: `jb:buy:${plan.id}:auto${numberSuffix}`, text: '💳 Bayar Otomatis' },
+      { id: `jb:buy:${plan.id}:manual${numberSuffix}`, text: '🏦 Transfer Manual' }
     ]
   });
 }
@@ -222,7 +260,7 @@ async function showPlanDetail(ctx, planId) {
 async function showStatus(ctx) {
   const records = recordsOfOwner(ctx.jid);
   if (!records.length) {
-    await ctx.sendText('ℹ️ Kamu belum punya bot jadibot. Buka *!jadibot* untuk memulai trial.');
+    await ctx.sendText('ℹ️ Kamu belum punya bot jadibot. Buka *!jadibot*, tautkan nomor, lalu pilih Trial atau paket.');
     return;
   }
   const now = Date.now();
@@ -253,27 +291,114 @@ async function notifyOwners(ctx, text) {
   }
 }
 
-async function startInputPairing(ctx) {
-  setSession(inputKey(ctx.jid), { step: 'pairing' }, 120_000);
+async function startInputPairing(ctx, planId = '') {
+  setSession(inputKey(ctx.jid), { step: 'pairing', planId: normalizePlanChoice(planId) }, 120_000);
   await ctx.sendText(
     '🔐 *Pairing Code*\n\nKirim nomor bot format internasional tanpa + (contoh *6281234567890*).\nKetik perintah lain untuk batal.'
   );
 }
 
-async function startInputQr(ctx) {
-  setSession(inputKey(ctx.jid), { step: 'qr' }, 120_000);
+async function startInputQr(ctx, planId = '') {
+  setSession(inputKey(ctx.jid), { step: 'qr', planId: normalizePlanChoice(planId) }, 120_000);
   await ctx.sendText(
     '📱 *QR Code*\n\nKirim nomor bot yang akan ditautkan, format 628xxxxxxxx tanpa + (contoh *6281234567890*).\nKetik perintah lain untuk batal.'
   );
 }
 
+async function sendPreLinkPlanPicker(ctx, number, mode, manager) {
+  const trialEligible = manager?.trialEligibleFor ? manager.trialEligibleFor(ctx.jid, number) : false;
+  const rows = [];
+  if (trialEligible) {
+    rows.push({
+      id: `jb:go:${mode}:trial:${number}`,
+      title: 'Trial Gratis',
+      description: trialScopeLabel()
+    });
+  }
+  for (const plan of jbPlans().slice(0, 9 - rows.length)) {
+    rows.push({
+      id: `jb:go:${mode}:${plan.id}:${number}`,
+      title: truncate(plan.nama, 24),
+      description: `${formatRupiah(plan.harga)} • ${plan.hari} hari`
+    });
+  }
+  const label = mode === 'qr' ? 'QR Code' : 'Pairing Code';
+  await ctx.sendList({
+    title: '🎁 Pilih Paket Jadibot',
+    body:
+      `Nomor bot *${number}* siap ditautkan lewat ${label}.\n` +
+      (trialEligible
+        ? `Pilih Trial gratis ${config.jadibot.trialHours} jam atau paket berbayar dulu. Setelah memilih, bot langsung mengirim ${label}.`
+        : `Trial sudah pernah dipakai. Pilih paket berbayar dulu. Setelah memilih, bot langsung mengirim ${label}.`),
+    footer: footerText(),
+    buttonText: 'Pilih Paket',
+    sections: [{ title: 'Paket', rows }]
+  });
+}
+
 async function startInputBuy(ctx, planId, method) {
   setSession(inputKey(ctx.jid), { step: 'buy-number', planId, method }, 120_000);
+  const planName = planId === 'store' ? 'Add-on Store' : findJbPlan(planId)?.nama || planId;
   await ctx.sendText(
-    `🧾 *Order ${planId === 'store' ? 'Add-on Store' : `Paket ${planId}`}*\n\n` +
+    `🧾 *Order ${planName}*\n\n` +
       'Kirim nomor bot yang akan diaktifkan, format 628xxxxxxxx tanpa + (contoh *6281234567890*).\n' +
       'Ketik perintah lain untuk batal.'
   );
+}
+
+async function handleGo(ctx, mode, planChoice, rawNumber) {
+  const manager = runtimeManager();
+  if (!manager) {
+    await ctx.sendText('❌ Layanan jadibot belum siap.');
+    return true;
+  }
+  const target = isValidJbNumber(rawNumber);
+  if (!target) {
+    await ctx.sendText('❌ Nomor bot tidak valid. Gunakan format 628xxxxxxxx tanpa + atau spasi. Ketuk paket di menu *jadibot* untuk mencoba lagi.');
+    return true;
+  }
+  const planId = normalizePlanChoice(planChoice);
+  if (!planId) {
+    await ctx.sendText('❌ Paket tidak tersedia. Buka menu *jadibot* untuk memilih ulang.');
+    return true;
+  }
+  const existing = db.getJbInstance(target) || db.findJbInstanceByNumber(target);
+  const existingOwner = keyFromJid(existing?.ownerJid) || String(existing?.ownerNumber || '');
+  if (existingOwner && existingOwner !== keyFromJid(ctx.jid)) {
+    await ctx.sendText('❌ Nomor bot ini milik akun lain.');
+    return true;
+  }
+  const stillActive =
+    existing && ['ACTIVE', 'TRIAL'].includes(existing.status) && Number(existing.expiresAt || 0) > Date.now();
+  if (stillActive) {
+    await ctx.sendText(`ℹ️ Bot *${target}* masih aktif. Perpanjang paket lewat menu *jadibot*.`);
+    return true;
+  }
+  if (existing && manager.resendChoicePrompt && (await manager.resendChoicePrompt(target))) {
+    await ctx.sendText(
+      `ℹ️ Nomor bot *${target}* sudah tertaut dan menunggu pilihan paket. Daftar pilihan dikirim ulang; pilih Trial atau paket di chat ini.`
+    );
+    return true;
+  }
+  const result =
+    mode === 'qr'
+      ? await manager.startQr({ userJid: ctx.jid, number: target, plan: planId })
+      : await manager.startPairing({ userJid: ctx.jid, number: target, plan: planId });
+  if (!result.ok) {
+    await ctx.sendText(
+      result.error === 'COOLDOWN'
+        ? `⛔ Terlalu banyak percobaan. Coba lagi dalam ${Math.ceil(result.retryInMs / 60000)} menit.`
+        : `❌ ${result.error}`
+    );
+    return true;
+  }
+  const planName = planId === 'trial' ? `Trial Gratis ${config.jadibot.trialHours} jam` : findJbPlan(planId)?.nama || planId;
+  await ctx.sendText(
+    mode === 'qr'
+      ? `📱 Paket: *${planName}*. QR untuk nomor *${target}* sedang dibuat dan dikirim di chat ini. Scan lewat WhatsApp → Perangkat Tertaut.`
+      : `⏳ Paket: *${planName}*. Menyiapkan kode pairing untuk nomor *${target}*...`
+  );
+  return true;
 }
 
 async function handleBuy(ctx, planId, method, botNumber) {
@@ -719,18 +844,22 @@ async function handleInteraction(ctx, id) {
   const manager = runtimeManager();
   const parts = id.split(':');
 
-  if (id === 'jb:pairing') {
-    await startInputPairing(ctx);
+  if (parts[1] === 'pairing' && !parts[2]?.includes(':')) {
+    await startInputPairing(ctx, parts[2] || '');
     return true;
   }
-  if (id === 'jb:qr') {
+  if (parts[1] === 'qr') {
     if (!manager) {
       await ctx.sendText('❌ Layanan jadibot belum siap.');
       return true;
     }
     // Nomor target bot diminta dulu sebelum QR dibuat.
-    await startInputQr(ctx);
+    await startInputQr(ctx, parts[2] || '');
     return true;
+  }
+  if (parts[1] === 'go' && parts[2] && parts[3] && parts[4]) {
+    const mode = parts[2] === 'qr' ? 'qr' : 'pairing';
+    return handleGo(ctx, mode, parts[3], parts[4]);
   }
   if (id === 'jb:paket') {
     await showPlans(ctx);
@@ -752,9 +881,36 @@ async function handleInteraction(ctx, id) {
     await showPlanDetail(ctx, parts.slice(2).join(':'));
     return true;
   }
+  if (parts[1] === 'pick' && parts[2] && parts[3]) {
+    const kind = parts[2];
+    const target = isValidJbNumber(parts[3]);
+    const record = target ? db.getJbInstance(target) || db.findJbInstanceByNumber(target) : null;
+    const recordOwner = keyFromJid(record?.ownerJid) || String(record?.ownerNumber || '');
+    if (!record || recordOwner !== keyFromJid(ctx.jid)) {
+      await ctx.sendText('❌ Nomor bot tidak ditemukan di akunmu.');
+      return true;
+    }
+    if (kind === 'trial') {
+      if (!manager) {
+        await ctx.sendText('❌ Layanan jadibot belum siap.');
+        return true;
+      }
+      const result = await manager.startTrial({ ownerJid: ctx.jid, number: target });
+      await ctx.sendText(result.ok ? `✅ Trial gratis untuk *${target}* diaktifkan.` : `❌ ${result.error}`);
+      return true;
+    }
+    await showPlanDetail(ctx, kind, target);
+    return true;
+  }
   if (parts[1] === 'buy' && parts[2] && parts[3]) {
+    const method = parts[3] === 'manual' ? 'manual' : 'auto';
+    const explicitNumber = isValidJbNumber(parts[4] || '');
+    if (explicitNumber) {
+      await handleBuy(ctx, parts[2], method, explicitNumber);
+      return true;
+    }
     // Nomor bot target diminta dulu sebelum order dibuat.
-    await startInputBuy(ctx, parts[2], parts[3] === 'manual' ? 'manual' : 'auto');
+    await startInputBuy(ctx, parts[2], method);
     return true;
   }
   if (parts[1] === 'confirm' || parts[1] === 'reject') {
@@ -855,7 +1011,14 @@ export default {
           await ctx.sendText('❌ Layanan jadibot belum siap.');
           return true;
         }
-        const result = await manager.startPairing({ userJid: ctx.jid, number: raw });
+        const number = isValidJbNumber(raw);
+        const chosenPlan = normalizePlanChoice(input.planId);
+        if (!chosenPlan) {
+          // Daftar pilihan dikirim dulu; pairing dimulai setelah user memilih paket.
+          await sendPreLinkPlanPicker(ctx, number, 'pairing', manager);
+          return true;
+        }
+        const result = await manager.startPairing({ userJid: ctx.jid, number, plan: chosenPlan });
         if (!result.ok) {
           await ctx.sendText(
             result.error === 'COOLDOWN'
@@ -877,7 +1040,14 @@ export default {
           await ctx.sendText('❌ Layanan jadibot belum siap.');
           return true;
         }
-        const result = await manager.startQr({ userJid: ctx.jid, number: raw });
+        const number = isValidJbNumber(raw);
+        const chosenPlan = normalizePlanChoice(input.planId);
+        if (!chosenPlan) {
+          // Daftar pilihan dikirim dulu; QR dimulai setelah user memilih paket.
+          await sendPreLinkPlanPicker(ctx, number, 'qr', manager);
+          return true;
+        }
+        const result = await manager.startQr({ userJid: ctx.jid, number, plan: chosenPlan });
         await ctx.sendText(
           result.ok
             ? `📱 QR untuk nomor *${result.number}* sedang dibuat dan dikirim di chat ini. Scan lewat WhatsApp → Perangkat Tertaut.`
@@ -920,30 +1090,36 @@ export default {
       const parts = parsed.rest.split(/\s+/);
       const arg = parts[0]?.toLowerCase() || '';
       if (arg === 'pairing') {
-        const number = parts[1];
-        if (number) {
-          const manager = runtimeManager();
-          const result = manager ? await manager.startPairing({ userJid: ctx.jid, number }) : { ok: false, error: 'Layanan jadibot belum siap.' };
-          await ctx.sendText(result.ok ? '⏳ Menyiapkan kode pairing...' : `❌ ${result.error}`);
-        } else {
-          await startInputPairing(ctx);
+        const number = parts[1] ? isValidJbNumber(parts[1]) : '';
+        if (parts[1] && !number) {
+          await ctx.sendText('❌ Nomor tidak valid. Gunakan format 628xxxxxxxx tanpa + atau spasi.');
+          return true;
         }
-        return true;
-      }
-      if (arg === 'qr') {
-        const number = parts[1];
         if (number) {
           const manager = runtimeManager();
           if (!manager) {
             await ctx.sendText('❌ Layanan jadibot belum siap.');
             return true;
           }
-          const result = await manager.startQr({ userJid: ctx.jid, number });
-          await ctx.sendText(
-            result.ok
-              ? `📱 QR untuk nomor *${result.number}* sedang dibuat dan dikirim di chat ini.`
-              : `❌ ${result.error}`
-          );
+          await sendPreLinkPlanPicker(ctx, number, 'pairing', manager);
+        } else {
+          await startInputPairing(ctx);
+        }
+        return true;
+      }
+      if (arg === 'qr') {
+        const number = parts[1] ? isValidJbNumber(parts[1]) : '';
+        if (parts[1] && !number) {
+          await ctx.sendText('❌ Nomor bot tidak valid. Gunakan format 628xxxxxxxx tanpa + atau spasi.');
+          return true;
+        }
+        if (number) {
+          const manager = runtimeManager();
+          if (!manager) {
+            await ctx.sendText('❌ Layanan jadibot belum siap.');
+            return true;
+          }
+          await sendPreLinkPlanPicker(ctx, number, 'qr', manager);
         } else {
           await handleInteraction(ctx, 'jb:qr');
         }

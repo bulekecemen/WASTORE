@@ -4478,7 +4478,7 @@ function newJbManager({ now = () => Date.now(), store = jbStorePersist } = {}) {
   return { manager, fake };
 }
 
-async function pairAndOpen(manager, fake, number, { withFile = false } = {}) {
+async function pairAndOpen(manager, fake, number, { withFile = false, chooseTrial = true } = {}) {
   const ownerJid = `${number}@s.whatsapp.net`;
   const started = await manager.startPairing({ userJid: ownerJid, number });
   assert.equal(started.ok, true, `startPairing ${number}: ${started.error || ''}`);
@@ -4491,6 +4491,11 @@ async function pairAndOpen(manager, fake, number, { withFile = false } = {}) {
   }
   sock.emit('open');
   await sleep(10);
+  if (chooseTrial) {
+    const trial = await manager.startTrial({ ownerJid, number });
+    assert.equal(trial.ok, true, `startTrial ${number}: ${trial.error || ''}`);
+    await sleep(10);
+  }
   return sock;
 }
 
@@ -4530,10 +4535,24 @@ await test('jadibot 1: pairing code, refresh kedaluwarsa, 5x gagal cooldown, suk
   assert.equal(blocked.ok, false);
   assert.equal(blocked.error, 'COOLDOWN');
 
-  // Jalur sukses.
+  // Jalur sukses: setelah tertaut tidak langsung trial; user memilih dulu.
   jbMainSent.length = 0;
-  const okSock = await pairAndOpen(manager, fake, '6287700000202');
-  assert.ok(jbMainSent.some((entry) => /Bot jadibot aktif/.test(entry.content.text || '') && /Trial gratis 24 jam aktif/.test(entry.content.text || '')), 'konfirmasi ke chat pemilik');
+  const okSock = await pairAndOpen(manager, fake, '6287700000202', { chooseTrial: false });
+  const pending = db.getJbInstance('6287700000202');
+  assert.equal(pending.status, 'PENDING', 'belum trial otomatis');
+  assert.equal(Boolean(pending.trialUsed), false, 'trial belum dipakai');
+  const picker = jbMainSent.find((entry) => JSON.stringify(entry.content).includes('Pilih Paket Jadibot'));
+  assert.ok(picker, 'pilihan paket dikirim setelah tertaut');
+  const pickerText = JSON.stringify(picker.content);
+  assert.ok(pickerText.includes('jb:pick:trial:6287700000202'), 'opsi trial ada');
+  assert.ok(pickerText.includes('jb:pick:mingguan:6287700000202'), 'opsi 1 minggu ada');
+  assert.ok(pickerText.includes('jb:pick:duamingguan:6287700000202'), 'opsi 2 minggu ada');
+  assert.ok(pickerText.includes('jb:pick:tigamingguan:6287700000202'), 'opsi 3 minggu ada');
+  assert.ok(pickerText.includes('jb:pick:bulanan:6287700000202'), 'opsi 1 bulan ada');
+  jbMainSent.length = 0;
+  const trialStarted = await manager.startTrial({ ownerJid: '6287700000202@s.whatsapp.net', number: '6287700000202' });
+  assert.equal(trialStarted.ok, true, trialStarted.error || '');
+  assert.ok(jbMainSent.some((entry) => /Trial gratis aktif/.test(entry.content.text || '') && /Trial 24 jam aktif/.test(entry.content.text || '')), 'konfirmasi trial ke chat pemilik');
   assert.ok(okSock.sent.some((entry) => entry.jid === '6287700000202@s.whatsapp.net' && /Ketik \*\!menu\*/.test(entry.content.text || '')), 'konfirmasi ke nomor instance');
   await manager.closeAll();
 });
@@ -4564,12 +4583,17 @@ await test('jadibot 2: QR terkirim sebagai gambar, refresh 60 detik, batal 3 men
   assert.ok(jbMainSent.some((entry) => /QR kedaluwarsa/.test(entry.content.text || '')), 'notifikasi QR kedaluwarsa');
 });
 
-await test('jadibot 3: trial 24 jam sekali per nomor, expired tidak dapat trial kedua', async () => {
+await test('jadibot 3: trial 24 jam dipilih manual sekali per nomor, expired tidak dapat trial kedua', async () => {
   config.jadibot.qrRefreshMs = 60000;
   config.jadibot.qrTimeoutMs = 180000;
   const { manager, fake } = newJbManager();
   const number = '6287700000205';
-  await pairAndOpen(manager, fake, number);
+  await pairAndOpen(manager, fake, number, { chooseTrial: false });
+  const pending = db.getJbInstance(number);
+  assert.equal(pending.status, 'PENDING', 'tidak langsung trial saat tertaut');
+  assert.equal(Boolean(pending.trialUsed), false);
+  const trial = await manager.startTrial({ ownerJid: `${number}@s.whatsapp.net`, number });
+  assert.equal(trial.ok, true, trial.error || '');
   const record = db.getJbInstance(number);
   assert.equal(record.status, 'TRIAL');
   assert.equal(record.trialUsed, true);
@@ -4588,7 +4612,10 @@ await test('jadibot 3: trial 24 jam sekali per nomor, expired tidak dapat trial 
   await sleep(10);
   assert.equal(db.getJbInstance(number).status, 'EXPIRED', 'status tidak kembali TRIAL');
   assert.equal(db.getJbInstance(number).expiresAt, expiredAt, 'masa aktif tidak bertambah');
-  assert.equal(sock.closed, true, 'socket ditutup karena trial sudah dipakai');
+  const secondTrial = await manager.startTrial({ ownerJid: `${number}@s.whatsapp.net`, number });
+  assert.equal(secondTrial.ok, false, 'trial kedua ditolak');
+  assert.match(secondTrial.error, /sudah pernah dipakai/);
+  assert.equal(db.getJbInstance(number).status, 'EXPIRED', 'tidak ada trial kedua');
   await manager.closeAll();
 });
 
@@ -5355,12 +5382,20 @@ await test('jadibot 17: alur QR meminta nomor target bot dan kebijakan trial per
     assert.ok(/Kirim nomor bot/.test(lastBody()), 'QR meminta nomor target dulu');
     sent.length = 0;
     await jbPlugin.onMessage(ctx, { text: bot, message: ctx.message });
+    // Daftar pilihan dikirim dulu sebelum QR/pairing dimulai.
+    assert.equal(fake.created.length, 0, 'belum ada socket sebelum pilihan paket');
+    assert.ok(JSON.stringify(sent).includes(`jb:go:qr:trial:${bot}`), 'opsi trial tampil sebelum QR');
+    assert.ok(JSON.stringify(sent).includes(`jb:go:qr:mingguan:${bot}`), 'opsi 1 minggu tampil sebelum QR');
+    sent.length = 0;
+    await jbPlugin.onList(ctx, { id: `jb:go:qr:mingguan:${bot}` });
+    assert.ok(/QR untuk nomor/.test(lastBody()), 'QR dimulai setelah pilih paket');
     const sockQr = fake.created[fake.created.length - 1];
     assert.equal(sockQr.number, bot, 'socket memakai nomor target');
     assert.ok(sockQr.sessionDir.endsWith(bot), 'folder sesi memakai nomor target');
     const recQr = db.getJbInstance(bot);
     assert.equal(recQr.number, bot);
     assert.equal(recQr.ownerJid, ownerJid, 'pemilik tersimpan terpisah dari nomor bot');
+    assert.equal(recQr.pendingPlan, 'mingguan', 'paket terpilih tersimpan');
     jbMainSent.length = 0;
     sockQr.emit('qr', 'qr-target');
     await sleep(15);
@@ -5389,18 +5424,24 @@ await test('jadibot 17: alur QR meminta nomor target bot dan kebijakan trial per
       return s;
     };
 
-    // Scope owner: satu pemilik hanya sekali trial.
+    // Scope owner: satu pemilik hanya sekali trial (dipilih manual setelah tertaut).
     config.jadibot.trialScope = 'owner';
     const ownerA = '6287700000810@s.whatsapp.net';
     const ownerB = '6287700000820@s.whatsapp.net';
     fc1: {
-      await openFor(ownerA, '6287700000811');
+      const firstSock = await openFor(ownerA, '6287700000811');
+      assert.equal(db.getJbInstance('6287700000811').status, 'PENDING', 'tidak langsung trial');
+      assert.equal(firstSock.closed, false, 'socket tetap siap memilih paket');
+      assert.equal((await manager.startTrial({ ownerJid: ownerA, number: '6287700000811' })).ok, true);
       assert.equal(db.getJbInstance('6287700000811').status, 'TRIAL');
       assert.equal(db.getJbInstance('6287700000811').trialScope, 'owner');
-      const second = await openFor(ownerA, '6287700000812');
-      assert.equal(db.getJbInstance('6287700000812').status !== 'TRIAL' || second.closed, true, 'pemilik sama tidak dapat trial kedua');
-      assert.equal(second.closed, true, 'socket ditutup karena trial pemilik sudah dipakai');
+      await openFor(ownerA, '6287700000812');
+      const secondTrial = await manager.startTrial({ ownerJid: ownerA, number: '6287700000812' });
+      assert.equal(secondTrial.ok, false, 'pemilik sama tidak dapat trial kedua');
+      assert.match(secondTrial.error, /sudah pernah dipakai/);
+      assert.notEqual(db.getJbInstance('6287700000812').status, 'TRIAL');
       await openFor(ownerB, '6287700000821');
+      assert.equal((await manager.startTrial({ ownerJid: ownerB, number: '6287700000821' })).ok, true);
       assert.equal(db.getJbInstance('6287700000821').status, 'TRIAL', 'pemilik lain tetap dapat trial');
       await manager.closeAll();
     }
@@ -5408,14 +5449,109 @@ await test('jadibot 17: alur QR meminta nomor target bot dan kebijakan trial per
     // Scope number (default): nomor bot lain milik pemilik sama tetap dapat trial.
     config.jadibot.trialScope = 'number';
     await openFor(ownerA, '6287700000813');
+    assert.equal((await manager.startTrial({ ownerJid: ownerA, number: '6287700000813' })).ok, true);
     assert.equal(db.getJbInstance('6287700000813').status, 'TRIAL', 'trial per nomor bot');
     assert.equal(db.getJbInstance('6287700000813').trialScope, 'number');
+
+    // Tombol/list pilihan: pick trial mengaktifkan trial, pick paket menampilkan metode bayar dengan nomor bot.
+    await openFor(ownerA, '6287700000814');
+    const ctxPick = makeCtx(ownerA);
+    sent.length = 0;
+    await jbPlugin.onList(ctxPick, { id: 'jb:pick:trial:6287700000814' });
+    assert.match(lastBody(), /Trial gratis untuk \*6287700000814\*/);
+    assert.equal(db.getJbInstance('6287700000814').status, 'TRIAL');
+    await openFor(ownerA, '6287700000815');
+    sent.length = 0;
+    await jbPlugin.onList(ctxPick, { id: 'jb:pick:mingguan:6287700000815' });
+    assert.ok(/Harga: \*Rp\s?15\.000\*/.test(lastBody()), 'detail paket 1 minggu tampil');
+    assert.ok(sent.some((m) => JSON.stringify(m).includes('jb:buy:mingguan:auto:6287700000815')), 'tombol bayar membawa nomor bot');
+    assert.notEqual(db.getJbInstance('6287700000815').status, 'TRIAL', 'pilih paket tidak mengaktifkan trial');
     await manager.closeAll();
-    for (const n of ['6287700000811', '6287700000812', '6287700000821', '6287700000813']) {
+    for (const n of ['6287700000811', '6287700000812', '6287700000821', '6287700000813', '6287700000814', '6287700000815']) {
       db.setJbInstance(n, { status: 'STOPPED_OWNER' });
     }
   } finally {
     config.jadibot.trialScope = prevScope;
+    jbRuntime.setJadibotRuntime(jbOriginalRuntime);
+  }
+});
+
+await test('jadibot 17b: daftar pilihan sebelum pairing, trial otomatis setelah tertaut, paket terpilih lanjut bayar', async () => {
+  const { manager, fake } = newJbManager();
+  jbRuntime.setJadibotRuntime({ manager, api, logger, getSock: () => jbMainSock });
+  try {
+    const owner = '6287700000830';
+    const ownerJid = `${owner}@s.whatsapp.net`;
+    const ctx = makeCtx(ownerJid);
+    const botTrial = '6287700000831';
+
+    // Pairing Code: setelah nomor dikirim, daftar pilihan muncul dulu, belum ada socket.
+    await jbPlugin.onList(ctx, { id: 'jb:pairing' });
+    sent.length = 0;
+    await jbPlugin.onMessage(ctx, { text: botTrial, message: ctx.message });
+    assert.equal(fake.created.length, 0, 'pairing belum dimulai sebelum pilih paket');
+    const rows = lastRows();
+    assert.ok(rows.some((row) => row.id === `jb:go:pairing:trial:${botTrial}`), 'opsi trial tampil');
+    assert.ok(rows.some((row) => row.id === `jb:go:pairing:bulanan:${botTrial}`), 'opsi 1 bulan tampil');
+    assert.equal(db.getJbInstance(botTrial), null, 'record belum dibuat sebelum pilih paket');
+
+    // Pilih Trial: pairing mulai, trial diaktifkan otomatis setelah nomor tertaut.
+    sent.length = 0;
+    await jbPlugin.onList(ctx, { id: `jb:go:pairing:trial:${botTrial}` });
+    assert.ok(/Menyiapkan kode pairing/.test(lastBody()), 'pairing dimulai setelah pilih trial');
+    const sockTrial = fake.created[fake.created.length - 1];
+    assert.equal(sockTrial.number, botTrial);
+    assert.equal(db.getJbInstance(botTrial).pendingPlan, 'trial');
+    jbMainSent.length = 0;
+    sockTrial.emit('qr', 'qr-trial');
+    await sleep(10);
+    sockTrial.emit('open');
+    await sleep(20);
+    const recTrial = db.getJbInstance(botTrial);
+    assert.equal(recTrial.status, 'TRIAL', 'trial aktif otomatis setelah memilih trial lalu tertaut');
+    assert.equal(recTrial.trialUsed, true);
+    assert.equal(recTrial.pendingPlan, '', 'pendingPlan dibersihkan');
+    assert.ok(jbMainSent.some((entry) => /Trial gratis aktif/.test(entry.content.text || '')), 'konfirmasi trial terkirim');
+    await manager.closeAll();
+    db.setJbInstance(botTrial, { status: 'STOPPED_OWNER' });
+
+    // Nomor yang trial-nya sudah dipakai tidak menampilkan opsi trial lagi.
+    sent.length = 0;
+    await jbPlugin.onMessage(ctx, { text: `!jadibot pairing ${botTrial}`, message: ctx.message });
+    const rowsUsed = lastRows();
+    assert.ok(!rowsUsed.some((row) => row.id.includes(':trial:')), 'opsi trial disembunyikan bila sudah dipakai');
+    assert.ok(rowsUsed.some((row) => row.id === `jb:go:pairing:mingguan:${botTrial}`), 'opsi paket tetap ada');
+
+    // Pilih paket berbayar: pairing tetap jalan, setelah tertaut muncul tombol bayar dengan nomor bot.
+    const botPaid = '6287700000832';
+    sent.length = 0;
+    await jbPlugin.onMessage(ctx, { text: `!jadibot pairing ${botPaid}`, message: ctx.message });
+    await jbPlugin.onList(ctx, { id: `jb:go:pairing:mingguan:${botPaid}` });
+    const sockPaid = fake.created[fake.created.length - 1];
+    assert.equal(sockPaid.number, botPaid);
+    jbMainSent.length = 0;
+    await jbPlugin.onList(ctx, { id: `jb:go:pairing:mingguan:${botPaid}` });
+    assert.ok(/sedang|berjalan|Menyiapkan|IN_PROGRESS|Terlalu/.test(lastBody()) || lastBody().includes('❌'), 'permintaan ganda ditolak');
+    sockPaid.emit('qr', 'qr-paid');
+    await sleep(10);
+    sockPaid.emit('open');
+    await sleep(20);
+    const recPaid = db.getJbInstance(botPaid);
+    assert.equal(recPaid.status, 'PENDING', 'paket berbayar belum aktif sebelum bayar');
+    const payMsg = jbMainSent.find((entry) => JSON.stringify(entry.content).includes(`jb:buy:mingguan:auto:${botPaid}`));
+    assert.ok(payMsg, 'tombol bayar otomatis terkirim setelah tertaut');
+    assert.ok(JSON.stringify(payMsg.content).includes(`jb:buy:mingguan:manual:${botPaid}`), 'tombol transfer manual terkirim');
+    jbMainSent.length = 0;
+    sent.length = 0;
+    await jbPlugin.onList(ctx, { id: `jb:go:pairing:mingguan:${botPaid}` });
+    assert.ok(
+      jbMainSent.some((entry) => JSON.stringify(entry.content).includes(`jb:buy:mingguan:auto:${botPaid}`)),
+      'pilihan paket dikirim ulang saat bot tertaut menunggu pembayaran'
+    );
+    assert.ok(/menunggu pilihan paket/.test(lastBody()), 'pemberitahuan menunggu pilihan paket');
+    await manager.closeAll();
+    db.setJbInstance(botPaid, { status: 'STOPPED_OWNER' });
+  } finally {
     jbRuntime.setJadibotRuntime(jbOriginalRuntime);
   }
 });

@@ -78,8 +78,10 @@ const parseRentalPlans = (raw) => {
 
 // Paket jadibot bawaan. Bisa diganti lewat JADIBOT_PLANS (JSON array) di .env.
 const DEFAULT_JADIBOT_PLANS = [
-  { id: 'mingguan', nama: 'Mingguan (7 Hari)', hari: 7, harga: 15000 },
-  { id: 'bulanan', nama: 'Bulanan (30 Hari)', hari: 30, harga: 25000 }
+  { id: 'mingguan', nama: '1 Minggu (7 Hari)', hari: 7, harga: 15000 },
+  { id: 'duamingguan', nama: '2 Minggu (14 Hari)', hari: 14, harga: 18000 },
+  { id: 'tigamingguan', nama: '3 Minggu (21 Hari)', hari: 21, harga: 21000 },
+  { id: 'bulanan', nama: '1 Bulan (30 Hari)', hari: 30, harga: 25000 }
 ];
 
 const parseJadibotPlans = (raw) => {

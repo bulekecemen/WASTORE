@@ -10,11 +10,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import config from '../../../config.js';
 import db, { flushDatabase } from '../../db.js';
-import { getText } from '../../helpers.js';
+import { footerText, formatRupiah, getText, sendButtons, sendList } from '../../helpers.js';
 import { renderQrPng } from '../qrImage.js';
 import { createSessionStore } from './sessionStore.js';
 import { handleInstanceCommand } from './instanceHandler.js';
-import { normalizeJbNumber, isValidJbNumber } from './payment.js';
+import { findJbPlan, jbPlans, normalizeJbNumber, isValidJbNumber } from './payment.js';
 import { createBaileysSocket } from './baileysFactory.js';
 import { emptyGateway } from './gatewayVault.js';
 
@@ -22,6 +22,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../../..');
 const DAY_MS = 86_400_000;
 const RATE_WINDOW_MS = 10_000;
+// Batas waktu nomor yang sudah tertaut menunggu pilihan Trial/paket.
+const PENDING_CHOICE_TIMEOUT_MS = 15 * 60 * 1000;
 const RATE_MAX = 15;
 
 export function keyFromJid(jid = '') {
@@ -110,7 +112,7 @@ export function createJadibotManager({
 
   function clearTimers(inst) {
     if (!inst) return;
-    for (const key of ['pairingTimer', 'qrRefreshTimer', 'qrTimeoutTimer', 'reconnectTimer']) {
+    for (const key of ['pairingTimer', 'qrRefreshTimer', 'qrTimeoutTimer', 'reconnectTimer', 'choiceTimer']) {
       if (inst[key]) {
         clearTimeout(inst[key]);
         inst[key] = null;
@@ -245,6 +247,150 @@ export function createJadibotManager({
     return db.listJbInstances().some((item) => keyFromJid(item.ownerJid) === ownerKey && item.trialUsed);
   }
 
+  function trialPolicy() {
+    const trialScope = config.jadibot.trialScope === 'owner' ? 'owner' : 'number';
+    return { trialScope, trialHours: config.jadibot.trialHours };
+  }
+
+  function trialAlreadyUsedFor(ownerJid, record) {
+    const { trialScope } = trialPolicy();
+    return trialScope === 'owner'
+      ? ownerHasTrial(ownerJid)
+      : Boolean(record?.trialUsed) || db.hasJbTrial(record?.number || record?.key);
+  }
+
+  function trialEligibleFor(ownerJid, number) {
+    const target = normalizeJbNumber(number);
+    if (!target) return false;
+    const record = db.getJbInstance(target) || db.findJbInstanceByNumber(target) || { number: target };
+    return !trialAlreadyUsedFor(ownerJid, record);
+  }
+
+  function normalizePendingPlan(plan) {
+    const raw = String(plan || '').trim().toLowerCase();
+    if (!raw) return '';
+    if (raw === 'trial') return 'trial';
+    return findJbPlan(raw)?.id || '';
+  }
+
+  async function sendPendingPayment(inst, planId) {
+    const plan = findJbPlan(planId);
+    if (!plan) return false;
+    const body =
+      `Nomor bot *${inst.number}* sudah tertaut.\n` +
+      `Paket: *${plan.nama}* • ${formatRupiah(plan.harga)}\n` +
+      `Masa aktif: ${plan.hari} hari.\nPilih metode pembayaran:`;
+    try {
+      const mainSock = getUserSock?.();
+      if (mainSock && typeof mainSock.sendMessage === 'function') {
+        await sendButtons(
+          mainSock,
+          inst.ownerJid,
+          {
+            title: `💳 Paket ${plan.nama}`,
+            body,
+            footer: footerText(),
+            buttons: [
+              { id: `jb:buy:${plan.id}:auto:${inst.number}`, text: '💳 Bayar Otomatis' },
+              { id: `jb:buy:${plan.id}:manual:${inst.number}`, text: '🏦 Transfer Manual' }
+            ]
+          },
+          undefined,
+          { antiban: false }
+        );
+        return true;
+      }
+      await notifyUser(
+        inst.ownerJid,
+        `💳 *Paket ${plan.nama}*\n\n${body}\nKetik *${config.jadibot.prefix}jadibot* untuk membayar.`
+      );
+      return true;
+    } catch (error) {
+      writeLog(inst.number, 'warn', 'gagal kirim detail pembayaran paket terpilih', { error: error?.message });
+      return false;
+    }
+  }
+
+  async function sendPlanPicker(inst, record, { trialEligible } = {}) {
+    const { trialHours } = trialPolicy();
+    const rows = [];
+    if (trialEligible) {
+      rows.push({
+        id: `jb:pick:trial:${inst.number}`,
+        title: 'Trial Gratis',
+        description: `${trialHours} jam sekali per nomor bot`
+      });
+    }
+    for (const plan of jbPlans().slice(0, 9 - rows.length)) {
+      rows.push({
+        id: `jb:pick:${plan.id}:${inst.number}`,
+        title: plan.nama,
+        description: `${formatRupiah(plan.harga)} • ${plan.hari} hari`
+      });
+    }
+    const body =
+      `Nomor bot *${inst.number}* sudah tertaut.\n` +
+      (trialEligible
+        ? `Pilih Trial gratis ${trialHours} jam atau paket berbayar. Bot baru aktif setelah kamu memilih.`
+        : 'Trial sudah pernah dipakai. Pilih paket berbayar untuk mengaktifkan bot.');
+    try {
+      const mainSock = getUserSock?.();
+      if (mainSock && typeof mainSock.sendMessage === 'function') {
+        await sendList(
+          mainSock,
+          inst.ownerJid,
+          {
+            title: '🎁 Pilih Paket Jadibot',
+            body,
+            footer: footerText(),
+            buttonText: 'Pilih Paket',
+            sections: [{ title: 'Paket', rows }]
+          },
+          undefined,
+          { antiban: false }
+        );
+      } else {
+        await notifyUser(inst.ownerJid, `🎁 *Pilih Paket Jadibot*\n\n${body}\nKetik *${record?.prefix || config.jadibot.prefix}jadibot* untuk membuka menu.`);
+      }
+    } catch (error) {
+      writeLog(inst.number, 'warn', 'gagal kirim pilihan paket', { error: error?.message });
+    }
+  }
+
+  function armChoiceTimeout(inst) {
+    if (inst.choiceTimer) clearTimeout(inst.choiceTimer);
+    inst.choiceTimer = setTimeout(() => {
+      inst.choiceTimer = null;
+      if (inst.closing || sockets.get(inst.key) !== inst) return;
+      const fresh = db.getJbInstance(inst.key);
+      if (activeStatus(fresh, now())) return;
+      detachSocket(inst);
+      sockets.delete(inst.key);
+      try {
+        if (store.hasSession(inst.sessionKey)) store.archive(inst.sessionKey);
+      } catch {
+        // Abaikan.
+      }
+      writeLog(inst.number, 'warn', 'menunggu pilihan paket terlalu lama, sesi diarsipkan');
+      void notifyUser(
+        inst.ownerJid,
+        `⌛ Nomor bot *${inst.number}* belum aktif karena paket belum dipilih. Sesi disimpan; pilih Trial atau paket lewat menu *jadibot* untuk mengaktifkan.`
+      );
+    }, PENDING_CHOICE_TIMEOUT_MS);
+    inst.choiceTimer.unref?.();
+  }
+
+  async function resendChoicePrompt(number) {
+    const key = normalizeJbNumber(number);
+    const inst = sockets.get(key);
+    const record = db.getJbInstance(key);
+    if (!inst || !inst.ready || inst.closing || !record || activeStatus(record)) return false;
+    const pending = normalizePendingPlan(record.pendingPlan);
+    if (pending && findJbPlan(pending)) await sendPendingPayment(inst, pending);
+    else await sendPlanPicker(inst, record, { trialEligible: !trialAlreadyUsedFor(inst.ownerJid, record) });
+    return true;
+  }
+
   async function handleOpen(inst) {
     if (inst.closing) return;
     clearTimers(inst);
@@ -253,41 +399,36 @@ export function createJadibotManager({
     let record = db.getJbInstance(inst.key);
     if (!record) record = db.setJbInstance(inst.key, { ownerJid: inst.ownerJid, number: inst.number });
 
-    // Kebijakan trial: scope 'number' (sekali per nomor bot) atau 'owner' (sekali per pemilik).
-    const trialScope = config.jadibot.trialScope === 'owner' ? 'owner' : 'number';
-    const trialAlreadyUsed =
-      trialScope === 'owner'
-        ? ownerHasTrial(inst.ownerJid)
-        : Boolean(record.trialUsed) || db.hasJbTrial(inst.number);
-
-    let startedTrial = false;
-    if (!trialAlreadyUsed) {
-      const trialMs = config.jadibot.trialHours * 3_600_000;
-      record = db.setJbInstance(inst.key, {
+    // Tidak langsung trial: ikuti paket yang dipilih sebelum pairing/QR, atau kirim pilihan.
+    if (!activeStatus(record, at)) {
+      const pendingPlan = String(record.pendingPlan || '').trim().toLowerCase();
+      const pickerRecord = db.setJbInstance(inst.key, {
         number: inst.number,
         ownerJid: inst.ownerJid,
-        status: 'TRIAL',
-        plan: record.plan || 'trial',
-        trialUsed: true,
-        trialScope,
-        trialStartedAt: at,
-        expiresAt: at + trialMs,
-        warned1: 0,
-        warned3: 0,
-        cooldownUntil: 0
+        warned1: record.warned1 || 0,
+        warned3: record.warned3 || 0
       });
-      db.markJbTrial(inst.number);
-      startedTrial = true;
-    } else if (!activeStatus(record, at)) {
-      // Trial sudah pernah dipakai dan tidak ada paket aktif: tutup lagi.
-      detachSocket(inst);
-      sockets.delete(inst.key);
-      sessionStore.archive(inst.sessionKey);
-      writeLog(inst.number, 'info', 'tersambung tanpa paket aktif, socket ditutup');
-      await notifyUser(
-        inst.ownerJid,
-        `ℹ️ Nomor *${inst.number}* tersambung, tetapi trial sudah pernah dipakai dan paket tidak aktif. Beli paket lewat menu *jadibot*.`
-      );
+      if (pendingPlan === 'trial' && !trialAlreadyUsedFor(inst.ownerJid, record)) {
+        writeLog(inst.number, 'info', 'tersambung, mengaktifkan trial yang sudah dipilih');
+        const started = await startTrial({ ownerJid: inst.ownerJid, number: inst.number, now: at });
+        if (started.ok) {
+          const pending = inst.pendingMessages.splice(0);
+          for (const message of pending) handleInstanceMessage(inst, message);
+          return;
+        }
+        db.setJbInstance(inst.key, { pendingPlan: '' });
+      } else if (pendingPlan && findJbPlan(pendingPlan)) {
+        writeLog(inst.number, 'info', 'tersambung, menunggu pembayaran paket terpilih', { plan: pendingPlan });
+        await sendPendingPayment(inst, pendingPlan);
+        armChoiceTimeout(inst);
+        return;
+      } else if (pendingPlan) {
+        db.setJbInstance(inst.key, { pendingPlan: '' });
+      }
+      const trialEligible = !trialAlreadyUsedFor(inst.ownerJid, pickerRecord);
+      writeLog(inst.number, 'info', 'tersambung menunggu pilihan paket/trial');
+      await sendPlanPicker(inst, pickerRecord, { trialEligible });
+      armChoiceTimeout(inst);
       return;
     }
 
@@ -296,9 +437,7 @@ export function createJadibotManager({
     if (!skipNotice) {
       const text =
         `✅ *Bot jadibot aktif!*\n\nNomor: *${inst.number}*\n` +
-        (startedTrial
-          ? `Trial gratis ${config.jadibot.trialHours} jam aktif.\n`
-          : `Paket aktif sampai ${new Date(Number(record.expiresAt)).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB.\n`) +
+        `Paket aktif sampai ${new Date(Number(record.expiresAt)).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB.\n` +
         `Ketik *${record.prefix || config.jadibot.prefix}menu* di nomor bot untuk mulai.`;
       await notifyUser(inst.ownerJid, text);
       try {
@@ -307,11 +446,86 @@ export function createJadibotManager({
         writeLog(inst.number, 'warn', 'gagal kirim konfirmasi ke nomor instance', { error: error?.message });
       }
     }
-    writeLog(inst.number, 'info', skipNotice ? 'instance tersambung ulang' : startedTrial ? 'instance tersambung (trial)' : 'instance tersambung');
+    writeLog(inst.number, 'info', skipNotice ? 'instance tersambung ulang' : 'instance tersambung');
 
     // Proses pesan yang masuk sebelum sesi siap agar tidak hilang.
     const pending = inst.pendingMessages.splice(0);
     for (const message of pending) handleInstanceMessage(inst, message);
+  }
+
+  async function startTrial({ ownerJid = '', number = '', now: at = now() } = {}) {
+    const target = normalizeJbNumber(number);
+    if (!isValidJbNumber(target)) return { ok: false, error: 'Nomor bot tidak valid.' };
+    const record = db.getJbInstance(target) || db.findJbInstanceByNumber(target);
+    if (!record) return { ok: false, error: 'Instance tidak ditemukan. Mulai Pairing Code atau QR dulu.' };
+    const ownerKey = keyFromJid(ownerJid);
+    if (ownerKey && keyFromJid(record.ownerJid) && keyFromJid(record.ownerJid) !== ownerKey) {
+      return { ok: false, error: 'Nomor bot ini milik akun lain.' };
+    }
+    if (activeStatus(record, at)) {
+      return { ok: false, error: 'Bot masih aktif. Perpanjang paket lewat menu jadibot.' };
+    }
+    const owner = record.ownerJid || (ownerKey ? `${ownerKey}@s.whatsapp.net` : `${target}@s.whatsapp.net`);
+    if (trialAlreadyUsedFor(owner, record)) {
+      return { ok: false, error: 'Trial gratis sudah pernah dipakai. Pilih paket berbayar.' };
+    }
+    const { trialScope, trialHours } = trialPolicy();
+    const trialMs = trialHours * 3_600_000;
+    const updated = db.setJbInstance(record.key, {
+      number: record.number || target,
+      ownerJid: owner,
+      ownerNumber: ownerKey || record.ownerNumber || keyFromJid(owner),
+      status: 'TRIAL',
+      plan: 'trial',
+      pendingPlan: '',
+      trialUsed: true,
+      trialScope,
+      trialStartedAt: at,
+      expiresAt: at + trialMs,
+      warned1: 0,
+      warned3: 0,
+      cooldownUntil: 0
+    });
+    db.markJbTrial(record.number || target);
+    flushDatabase();
+    let inst = sockets.get(updated.key);
+    if (inst?.choiceTimer) {
+      clearTimeout(inst.choiceTimer);
+      inst.choiceTimer = null;
+    }
+    if (!inst) {
+      const sessionKey = updated.number || updated.key;
+      const hasSession =
+        store.hasSession(sessionKey) ||
+        store.hasArchive(sessionKey) ||
+        store.hasSession(updated.key) ||
+        store.hasArchive(updated.key);
+      if (hasSession) {
+        try {
+          await createInstance({
+            key: updated.key,
+            ownerJid: owner,
+            number: updated.number || target,
+            mode: 'restore'
+          });
+          inst = sockets.get(updated.key);
+        } catch (error) {
+          writeLog(target, 'error', 'gagal menyalakan instance trial', { error: error?.message });
+        }
+      }
+    }
+    const text =
+      `✅ *Trial gratis aktif!*\n\nNomor: *${updated.number || target}*\n` +
+      `Trial ${trialHours} jam aktif sampai ${new Date(at + trialMs).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB.\n` +
+      `Ketik *${updated.prefix || config.jadibot.prefix}menu* di nomor bot untuk mulai.`;
+    await notifyUser(owner, text);
+    try {
+      await inst?.socket?.sendMessage?.(`${updated.number || target}@s.whatsapp.net`, { text });
+    } catch (error) {
+      writeLog(target, 'warn', 'gagal kirim konfirmasi trial ke nomor instance', { error: error?.message });
+    }
+    writeLog(target, 'info', 'trial dimulai setelah dipilih user');
+    return { ok: true, record: db.getJbInstance(updated.key) };
   }
 
   function handleClose(inst, info = {}) {
@@ -418,7 +632,7 @@ export function createJadibotManager({
     return inst;
   }
 
-  async function startPairing({ userJid, number: rawNumber, now: at = now() } = {}) {
+  async function startPairing({ userJid, number: rawNumber, plan = '', now: at = now() } = {}) {
     const ownerKey = keyFromJid(userJid);
     const number = isValidJbNumber(rawNumber);
     if (!ownerKey) return { ok: false, error: 'Nomor pengirim tidak valid.' };
@@ -434,9 +648,16 @@ export function createJadibotManager({
       return { ok: false, error: 'Batas jumlah instance aktif tercapai. Coba lagi nanti.' };
     }
     const ownerJid = String(userJid || '').includes('@') ? String(userJid) : `${ownerKey}@s.whatsapp.net`;
+    const pendingPlan = normalizePendingPlan(plan);
     if (!activeStatus(existing, at)) {
       // Pertahankan status lama (mis. EXPIRED/STOPPED_OWNER) agar tidak dianggap trial baru.
-      db.setJbInstance(key, { ownerJid, ownerNumber: ownerKey, number, ...(existing?.status ? {} : { status: 'PENDING' }) });
+      db.setJbInstance(key, {
+        ownerJid,
+        ownerNumber: ownerKey,
+        number,
+        ...(pendingPlan ? { pendingPlan } : {}),
+        ...(existing?.status ? {} : { status: 'PENDING' })
+      });
     }
     let inst;
     try {
@@ -449,7 +670,7 @@ export function createJadibotManager({
     return { ok: true, status: 'PENDING' };
   }
 
-  async function startQr({ userJid, number: rawNumber, now: at = now() } = {}) {
+  async function startQr({ userJid, number: rawNumber, plan = '', now: at = now() } = {}) {
     const ownerKey = keyFromJid(userJid);
     if (!ownerKey) return { ok: false, error: 'Nomor pengirim tidak valid.' };
     const number = isValidJbNumber(rawNumber);
@@ -462,8 +683,15 @@ export function createJadibotManager({
     }
     const ownerJid = String(userJid || '').includes('@') ? String(userJid) : `${ownerKey}@s.whatsapp.net`;
     const existing = db.getJbInstance(key);
+    const pendingPlan = normalizePendingPlan(plan);
     if (!activeStatus(existing, at)) {
-      db.setJbInstance(key, { ownerJid, ownerNumber: ownerKey, number, ...(existing?.status ? {} : { status: 'PENDING' }) });
+      db.setJbInstance(key, {
+        ownerJid,
+        ownerNumber: ownerKey,
+        number,
+        ...(pendingPlan ? { pendingPlan } : {}),
+        ...(existing?.status ? {} : { status: 'PENDING' })
+      });
     }
     try {
       await createInstance({ key, ownerJid, number, mode: 'qr' });
@@ -494,6 +722,7 @@ export function createJadibotManager({
       number: target,
       status: 'ACTIVE',
       plan: plan || existing.plan || 'mingguan',
+      pendingPlan: '',
       expiresAt,
       trialUsed: existing.trialUsed ?? true,
       warned1: 0,
@@ -501,7 +730,12 @@ export function createJadibotManager({
       cooldownUntil: 0,
       lastOrderId: orderId || existing.lastOrderId || ''
     });
-    let connected = Boolean(sockets.get(record.key)?.ready);
+    const current = sockets.get(record.key);
+    if (current?.choiceTimer) {
+      clearTimeout(current.choiceTimer);
+      current.choiceTimer = null;
+    }
+    let connected = Boolean(current?.ready);
     if (!sockets.has(record.key)) {
       const hasSession =
         store.hasSession(target) || store.hasArchive(target) || store.hasSession(record.key) || store.hasArchive(record.key);
@@ -736,6 +970,9 @@ export function createJadibotManager({
     notifyUser,
     startPairing,
     startQr,
+    startTrial,
+    trialEligibleFor,
+    resendChoicePrompt,
     activate,
     stopInstance,
     stopAll,
