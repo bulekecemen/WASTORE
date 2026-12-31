@@ -7002,14 +7002,14 @@ await test('review 44: pending purchase berstatus paid tetap dilanjutkan poller'
     jid: 'user43@s.whatsapp.net',
     status: 'paid',
     paidAt: Date.now(),
-    price: 20000,
-    amount: 20000,
-    need: 20000,
-    orderPrice: 20000,
+    price: 45000,
+    amount: 45000,
+    need: 45000,
+    orderPrice: 45000,
     topupCredit: 0,
     mode: 'customer_topup',
     expiresAt: Date.now() + 600000,
-    orderSnapshot: { row: { id: 1001, displayName: 'Produk', price: 20000, orderProcess: 'auto' }, quantity: 1, fields: {} }
+    orderSnapshot: { row: { id: 1001, displayName: 'Produk', price: 45000, orderProcess: 'auto' }, quantity: 1, fields: {} }
   });
   sent.length = 0;
   await pollPendingPayments({ force: true, api, sock });
@@ -7346,7 +7346,8 @@ await test('review 53: !jadibotconfirm bisa tanpa ID (balas bukti), tanpa prefix
     assert.match(lastBody(), /dikonfirmasi dan diaktifkan/);
     assert.equal(db.getJbOrder(order.id).status, 'PAID');
 
-    // Aktivasi gagal: order dikembalikan ke PENDING agar bisa dikonfirmasi ulang.
+    // Aktivasi gagal: order tetap PAID dengan activationPending agar bisa diulang
+    // tanpa membuat order/pembayaran baru.
     const order2 = (await jbPayment.createJbOrder({ type: 'bot', ownerJid: buyer, number: '6287700000995', planId: 'mingguan', method: 'manual', api })).order;
     db.updateJbOrder(order2.id, { bukti: 'image', proofType: 'image', proofPath: 'data/smoke-jadibot/proof-test-53b.jpg', proofAt: Date.now() });
     const failed = await jbPayment.confirmManualOrder(order2.id, {
@@ -7354,7 +7355,8 @@ await test('review 53: !jadibotconfirm bisa tanpa ID (balas bukti), tanpa prefix
       by: 'test'
     });
     assert.equal(failed.ok, false);
-    assert.equal(db.getJbOrder(order2.id).status, 'PENDING');
+    assert.equal(db.getJbOrder(order2.id).status, 'PAID');
+    assert.equal(db.getJbOrder(order2.id).activationPending, true);
 
     // Tanpa prefix di chat pribadi dengan ID eksplisit juga diterima.
     const ownerPlain = makeCtx(`${config.owner.numbers[0]}@s.whatsapp.net`);
@@ -7558,7 +7560,9 @@ await test('review 56: perintah hasil migrasi penuh jalan dengan prefix dan data
   assert.equal(await send('bukan perintah'), false, 'teks biasa tidak ditangani');
 
   // Perintah bot lama (cekjodoh) tetap milik plugin lama, bukan hasil migrasi.
-  const migrasiNames = new Set(getMigrasiPlugins().map((plugin) => plugin.config.name));
+  const migrasiNames = new Set(
+    getMigrasiPlugins().map((plugin) => (Array.isArray(plugin.config.name) ? plugin.config.name[0] : plugin.config.name))
+  );
   assert.equal(migrasiNames.has('cekjodoh'), false, 'cekjodoh tidak didaftarkan ganda');
   assert.ok(migrasiNames.has('cekbaik') && migrasiNames.has('rate'), 'perintah batch 1 tetap termuat');
   assert.ok(migrasiNames.size > 900, `perintah migrasi penuh termuat (${migrasiNames.size})`);

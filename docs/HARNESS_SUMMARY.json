@@ -1,0 +1,39 @@
+{
+  "generatedAt": "2026-12-31T14:50:15.184Z",
+  "main": {
+    "total": 168,
+    "counts": {
+      "LULUS": 167,
+      "BUTUH LAYANAN EKSTERNAL": 1
+    }
+  },
+  "migrasi": {
+    "manifestTotal": 1113,
+    "manifestDisabled": 166,
+    "manifestNsfw": 3,
+    "manifestActive": 944,
+    "rows": 944,
+    "counts": {
+      "LULUS": 813,
+      "GAGAL": 49,
+      "BUTUH API KEY": 37,
+      "BUTUH LAYANAN EKSTERNAL": 42,
+      "BELUM DIUJI": 3
+    }
+  },
+  "loader": {
+    "loaded": 944,
+    "failed": 0,
+    "skipped": 169,
+    "failures": []
+  },
+  "total": 1281,
+  "counts": {
+    "LULUS": 980,
+    "BUTUH LAYANAN EKSTERNAL": 43,
+    "BELUM DIUJI": 172,
+    "GAGAL": 49,
+    "BUTUH API KEY": 37
+  },
+  "fetchAttempts": 0
+}

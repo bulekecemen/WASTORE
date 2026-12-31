@@ -347,7 +347,9 @@ Jangan menulis API key langsung di `config.js` jika repository dibagikan. Gunaka
 
 ```bash
 npm run check   # cek sintaks semua file JS
-npm run smoke   # 175 test alur dengan server payment gateway tiruan (tanpa WhatsApp/jaringan)
+npm run smoke   # 191 test alur dengan server payment gateway tiruan (tanpa WhatsApp/jaringan)
+npm test        # 17 tes regresi bug audit
+npm run harness # inventaris + uji semua fitur ke docs/MATRIKS_FITUR.csv
 node scripts/catalog-preview.js   # cek pengelompokan katalog asli tanpa WhatsApp
 ```
 
