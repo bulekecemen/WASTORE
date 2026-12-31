@@ -36,6 +36,7 @@ const MESSAGES = {
   BELOW_MIN_ORDER: 'Jumlah di bawah minimal order.',
   ABOVE_MAX_ORDER: 'Jumlah di atas maksimal order.',
   PROVIDER_QTY_NOT_ALLOWED: 'Nominal tidak diizinkan untuk produk ini.',
+  DATABASE_FLUSH_FAILED: 'Database gagal disimpan. Operasi dihentikan sementara; coba lagi setelah penyimpanan pulih.',
   TIMEOUT: 'Server tidak merespons (timeout). Coba lagi.',
   NETWORK_ERROR: 'Tidak bisa terhubung ke server. Periksa koneksi lalu coba lagi.',
   HTTP_401: 'Akses ke payment gateway ditolak (401). Periksa API key dan whitelist IP di dashboard payment gateway.',

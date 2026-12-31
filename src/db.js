@@ -15,6 +15,7 @@ const emptyData = () => ({
   manualOrders: {},
   pendingPurchases: {},
   webhookEvents: {},
+  notificationOutbox: {},
   groups: {},
   settings: {},
   donors: {},
@@ -60,6 +61,8 @@ function load() {
         parsed.pendingPurchases && typeof parsed.pendingPurchases === 'object' ? parsed.pendingPurchases : {},
       webhookEvents:
         parsed.webhookEvents && typeof parsed.webhookEvents === 'object' ? parsed.webhookEvents : {},
+      notificationOutbox:
+        parsed.notificationOutbox && typeof parsed.notificationOutbox === 'object' ? parsed.notificationOutbox : {},
       groups: parsed.groups && typeof parsed.groups === 'object' ? parsed.groups : {},
       settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {},
       donors: parsed.donors && typeof parsed.donors === 'object' ? parsed.donors : {},
@@ -126,6 +129,9 @@ export function flushDatabase() {
 }
 
 // Status pembayaran penting langsung ditulis sinkron agar tidak hilang saat crash.
+const WEBHOOK_EVENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const NOTIFICATION_OUTBOX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
 const CRITICAL_STATUSES = new Set([
   'paid',
   'completed',
@@ -141,8 +147,34 @@ const CRITICAL_STATUSES = new Set([
   'paid_but_insufficient'
 ]);
 
-function persistIfCritical(patch) {
-  if (patch && CRITICAL_STATUSES.has(String(patch.status || '').toLowerCase())) flushDatabase();
+function flushFailureError() {
+  return Object.assign(new Error('Database gagal disimpan. Operasi dihentikan agar status uang tidak hilang.'), {
+    code: 'DATABASE_FLUSH_FAILED',
+    cause: lastFlushError
+  });
+}
+
+/** Simpan paksa ke disk; lempar error bila gagal agar pemanggil tidak menganggap sukses. */
+export function flushDatabaseOrThrow() {
+  if (!flushDatabase()) throw flushFailureError();
+  return true;
+}
+
+function isCriticalPatch(patch) {
+  return Boolean(patch && CRITICAL_STATUSES.has(String(patch.status || '').toLowerCase()));
+}
+
+// Patch record; untuk status kritis langsung tulis sinkron. Bila gagal, kembalikan record ke keadaan semula lalu lempar.
+function applyRecordPatch(record, patch) {
+  const before = { ...record };
+  Object.assign(record, patch, { updatedAt: Date.now() });
+  scheduleSave();
+  if (isCriticalPatch(patch) && !flushDatabase()) {
+    for (const key of Object.keys(record)) delete record[key];
+    Object.assign(record, before);
+    throw flushFailureError();
+  }
+  return record;
 }
 
 /** Kunci satu proses bot per folder database agar dua instance tidak saling menimpa. */
@@ -315,10 +347,7 @@ const db = {
   updateOrder(refId, patch) {
     const record = data.orders[refId];
     if (!record) return null;
-    Object.assign(record, patch, { updatedAt: Date.now() });
-    scheduleSave();
-    persistIfCritical(patch);
-    return record;
+    return applyRecordPatch(record, patch);
   },
 
   getOrder(refId) {
@@ -358,10 +387,7 @@ const db = {
   updateTopup(refId, patch) {
     const record = data.topups[refId];
     if (!record) return null;
-    Object.assign(record, patch, { updatedAt: Date.now() });
-    scheduleSave();
-    persistIfCritical(patch);
-    return record;
+    return applyRecordPatch(record, patch);
   },
 
   getTopup(refId) {
@@ -396,10 +422,7 @@ const db = {
   updateManualOrder(refId, patch) {
     const record = data.manualOrders[String(refId)];
     if (!record) return null;
-    Object.assign(record, patch, { updatedAt: Date.now() });
-    scheduleSave();
-    persistIfCritical(patch);
-    return record;
+    return applyRecordPatch(record, patch);
   },
 
   getManualOrder(refId) {
@@ -432,10 +455,7 @@ const db = {
   updatePendingPurchase(topupRefId, patch) {
     const record = data.pendingPurchases[String(topupRefId)];
     if (!record) return null;
-    Object.assign(record, patch, { updatedAt: Date.now() });
-    scheduleSave();
-    persistIfCritical(patch);
-    return record;
+    return applyRecordPatch(record, patch);
   },
 
   getPendingPurchase(topupRefId) {
@@ -487,16 +507,68 @@ const db = {
 
   markWebhookEvent(eventId) {
     const id = String(eventId);
-    data.webhookEvents[id] = Date.now();
-    const keys = Object.keys(data.webhookEvents);
-    if (keys.length > 1000) {
-      keys
-        .sort((a, b) => data.webhookEvents[a] - data.webhookEvents[b])
-        .slice(0, keys.length - 1000)
-        .forEach((key) => delete data.webhookEvents[key]);
+    const now = Date.now();
+    data.webhookEvents[id] = now;
+    // Simpan ID event lebih lama: kedaluwarsa berbasis waktu (7 hari), bukan batas 1000 entri.
+    const cutoff = now - WEBHOOK_EVENT_TTL_MS;
+    for (const [key, timestamp] of Object.entries(data.webhookEvents)) {
+      if (Number(timestamp) < cutoff) delete data.webhookEvents[key];
     }
     scheduleSave();
     return true;
+  },
+
+  // ---------- Outbox notifikasi (idempotensi notifikasi user) ----------
+  enqueueNotification(id, record) {
+    const key = String(id);
+    let item = data.notificationOutbox[key];
+    if (item) return item;
+    const now = Date.now();
+    item = {
+      id: key,
+      ...record,
+      createdAt: now,
+      attempts: 0,
+      sentAt: null
+    };
+    data.notificationOutbox[key] = item;
+    // Bersihkan outbox yang sudah terkirim dan lebih dari 7 hari.
+    const cutoff = now - NOTIFICATION_OUTBOX_TTL_MS;
+    for (const [entryId, entry] of Object.entries(data.notificationOutbox)) {
+      if (entry?.sentAt && Number(entry.sentAt) < cutoff) delete data.notificationOutbox[entryId];
+    }
+    if (!flushDatabase()) {
+      delete data.notificationOutbox[key];
+      throw flushFailureError();
+    }
+    return item;
+  },
+
+  getNotification(id) {
+    return data.notificationOutbox[String(id)] || null;
+  },
+
+  listPendingNotifications() {
+    return Object.values(data.notificationOutbox).filter((item) => !item.sentAt);
+  },
+
+  markNotificationSent(id) {
+    const item = data.notificationOutbox[String(id)];
+    if (!item) return null;
+    item.sentAt = Date.now();
+    item.attempts = Number(item.attempts || 0) + 1;
+    item.lastError = null;
+    flushDatabase();
+    return item;
+  },
+
+  markNotificationFailed(id, message) {
+    const item = data.notificationOutbox[String(id)];
+    if (!item) return null;
+    item.attempts = Number(item.attempts || 0) + 1;
+    item.lastError = String(message || '').slice(0, 200);
+    scheduleSave();
+    return item;
   },
 
   // ---------- Group settings (akszyn) ----------

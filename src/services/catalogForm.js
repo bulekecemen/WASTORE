@@ -1,5 +1,5 @@
 import config from '../../config.js';
-import { cleanDigits, formatRupiah } from '../helpers.js';
+import { cleanDigits, formatRupiah, roundUpRupiah } from '../helpers.js';
 
 /**
  * Form dinamis berdasarkan kontrak katalog SekaliPay:
@@ -451,5 +451,5 @@ export function buildCart(row, state = {}, { quantity = 1, inquiryToken } = {}) 
  */
 export function estimateInvoiceAmount(orderPrice) {
   const price = Math.max(0, Number(orderPrice) || 0);
-  return Math.max(1, Math.ceil(price));
+  return roundUpRupiah(price);
 }

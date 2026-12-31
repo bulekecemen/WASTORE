@@ -854,10 +854,14 @@ function startWebhookServer() {
     try {
       let raw;
       try {
-        raw = await readBodyLimited(req, MAX_WEBHOOK_BODY_BYTES);
+        raw = await readBodyLimited(req, MAX_WEBHOOK_BODY_BYTES, { destroy: false });
       } catch (error) {
         if (error?.code === 'BODY_TOO_LARGE') {
-          respond(413, { ok: false, error: 'PAYLOAD_TOO_LARGE' });
+          // Kirim 413 lalu putus koneksi agar klien tidak terus mengirim body.
+          res.writeHead(413, { 'Content-Type': 'application/json', Connection: 'close' });
+          res.end(JSON.stringify({ ok: false, error: 'PAYLOAD_TOO_LARGE' }), () => {
+            if (typeof req.destroy === 'function') req.destroy();
+          });
           return;
         }
         throw error;

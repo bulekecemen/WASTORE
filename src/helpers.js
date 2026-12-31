@@ -19,6 +19,21 @@ export function loadMenuImage() {
   }
 }
 
+// Nominal rupiah selalu bilangan bulat. Konversi eksplisit di satu tempat.
+export function toRupiah(value) {
+  const raw = typeof value === 'string' ? value.trim().replace(/,/g, '') : value;
+  const number = Number(raw);
+  if (!Number.isFinite(number)) return 0;
+  return Math.round(number);
+}
+
+// Bulatkan ke atas untuk nominal tagihan minimal 1 rupiah.
+export function roundUpRupiah(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 1;
+  return Math.max(1, Math.ceil(number));
+}
+
 export const formatRupiah = (value) => {
   const number = Number(value || 0);
   return new Intl.NumberFormat('id-ID', {

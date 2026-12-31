@@ -5,7 +5,7 @@
  * atau panel admin. Aktivasi selalu idempoten.
  */
 import config from '../../../config.js';
-import db, { flushDatabase } from '../../db.js';
+import db, { flushDatabase, flushDatabaseOrThrow } from '../../db.js';
 import { formatRupiah, makeRefId } from '../../helpers.js';
 import { getJadibotRuntime } from './runtime.js';
 import { SekaliPayClient, unwrapData } from '../../sekalipay.js';
@@ -380,7 +380,7 @@ export async function createJbOrder({
     gatewayVia: orderMethod === 'auto' ? 'instance' : 'owner'
   });
   // Order baru langsung ditulis sinkron agar aman bila proses mati.
-  flushDatabase();
+  flushDatabaseOrThrow();
 
   if (order.method === 'auto') {
     const invoice = await createAutoInvoice(order, resolvedGateway);
@@ -421,7 +421,7 @@ export async function applyPaidOrder(orderInput, { manager, now = Date.now() } =
   if (!needsRetry) {
     db.updateJbOrder(order.id, paidPatch);
     // Tulis DB sinkron tepat setelah status PAID agar tidak hilang bila proses mati.
-    flushDatabase();
+    flushDatabaseOrThrow();
   }
   order = db.getJbOrder(order.id);
   const days = Number(order.days) || 0;

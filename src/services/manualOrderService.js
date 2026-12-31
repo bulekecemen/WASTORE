@@ -255,14 +255,8 @@ export async function approveManualOrder(ctx, refId) {
 async function finalizeManualApproval({ ctx, record, refId, order, rawResult, now, auditPatch, userCtx }) {
   const data = unwrapData(rawResult);
   const status = lower(data.status || 'pending');
-  db.updateManualOrder(refId, {
-    status: 'approved',
-    approvalStatus: 'approved',
-    approvedAt: now,
-    approvedBy: ctx.senderNumber || null,
-    lockToken: null,
-    ...auditPatch
-  });
+  // Tulis order dulu, lalu update status approved yang memaksa flush sinkron:
+  // keduanya tersimpan bersama sebelum user diberi tahu.
   db.addOrder({
     refId: data.ref_id || refId,
     jid: record.jid,
@@ -274,6 +268,14 @@ async function finalizeManualApproval({ ctx, record, refId, order, rawResult, no
     lastStatus: status,
     terminal: Boolean(data.status && ['completed', 'failed', 'canceled', 'cancelled', 'refunded', 'expired'].includes(status)),
     manual: true
+  });
+  db.updateManualOrder(refId, {
+    status: 'approved',
+    approvalStatus: 'approved',
+    approvedAt: now,
+    approvedBy: ctx.senderNumber || null,
+    lockToken: null,
+    ...auditPatch
   });
   clearIfManualSession(record.jid, refId);
   try {
@@ -384,6 +386,14 @@ async function processManualApproval(ctx, refId) {
   } catch (error) {
     const code = String(error?.code || '');
     ctx.logger?.warn?.({ code, status: error?.status, refId }, 'Gagal memproses order manual setelah approval');
+
+    if (code === 'DATABASE_FLUSH_FAILED') {
+      // Status approved sudah dikembalikan oleh db; order belum dilaporkan sukses ke user.
+      await ctx.sendText(
+        `❌ Database gagal disimpan untuk order manual *${refId}*. Status order tetap menunggu. Perbaiki penyimpanan lalu tekan ✅ Approve lagi.`
+      );
+      return;
+    }
 
     // Timeout atau ref sudah ada: cek transaksi dengan ref yang sama sebelum menyerah.
     if (['TIMEOUT', 'NETWORK_ERROR', 'HTTP_5XX', 'INTERNAL_SERVER_ERROR', 'REF_ID_ALREADY_EXIST'].includes(code)) {

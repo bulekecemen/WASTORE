@@ -1,10 +1,11 @@
 import config from '../../config.js';
-import db from '../db.js';
+import db, { flushDatabaseOrThrow } from '../db.js';
 import {
   footerText,
   formatDateTimeLoose,
   formatRupiah,
   makeRefId,
+  toRupiah,
   sendButtons,
   sendList,
   sendTextWithButtons,
@@ -287,7 +288,7 @@ export async function showChannelPicker(ctx, order, flow) {
 export async function offerResellerTopup(ctx, order, { balance } = {}) {
   rememberRuntime(ctx);
   const key = orderKey(userJidOf(ctx));
-  const orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
+  const orderPrice = toRupiah(order.orderPrice ?? estimateTotal(order.row, order));
 
   let currentBalance = Number.isFinite(Number(balance)) ? Number(balance) : null;
   if (currentBalance === null) {
@@ -300,7 +301,7 @@ export async function offerResellerTopup(ctx, order, { balance } = {}) {
 
   if (currentBalance !== null && currentBalance >= orderPrice) return false;
 
-  const need = Math.max(1, orderPrice - (currentBalance ?? 0));
+  const need = Math.max(1, toRupiah(orderPrice) - toRupiah(currentBalance ?? 0));
   order.orderPrice = orderPrice;
   order.pendingNeed = need;
   order.topupRefId = null;
@@ -330,8 +331,8 @@ export async function startCustomerTopup(ctx, order) {
   rememberRuntime(ctx);
   order.paymentMode = 'auto';
   order.autoStrategy = 'customer_topup';
-  order.orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
-  order.topupCredit = Number(order.topupCredit || 0);
+  order.orderPrice = toRupiah(order.orderPrice ?? estimateTotal(order.row, order));
+  order.topupCredit = toRupiah(order.topupCredit || 0);
   return showChannelPicker(ctx, order, 'customer_topup');
 }
 
@@ -368,7 +369,8 @@ async function fetchFinalOrderPrice(ctx, order = {}) {
   if (detailId !== undefined && detailId !== null && String(detailId) !== String(itemId)) return null;
 
   const unitPrice = Number(detail.price);
-  if (!Number.isFinite(unitPrice) || unitPrice <= 0) return null;
+  // Harga gateway wajib bilangan bulat rupiah; pecahan tidak dipakai untuk tagihan.
+  if (!Number.isFinite(unitPrice) || !Number.isInteger(unitPrice) || unitPrice <= 0) return null;
 
   let total;
   if (req.openDenom) {
@@ -378,6 +380,7 @@ async function fetchFinalOrderPrice(ctx, order = {}) {
     // itemDetail diminta quantity 1, jadi kalikan sendiri dengan jumlah order.
     total = unitPrice * Math.max(1, Number(order.quantity) || 1);
   }
+  total = toRupiah(total);
   if (!Number.isFinite(total) || total <= 0) return null;
   return { itemId, unitPrice, total };
 }
@@ -407,8 +410,8 @@ export async function selectChannelForOrder(ctx, order, service) {
   }
 
   const flow = order.paymentFlow || (order.autoStrategy === 'customer_topup' ? 'customer_topup' : 'reseller_topup');
-  const orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
-  const credit = Number(order.topupCredit || 0);
+  const orderPrice = toRupiah(order.orderPrice ?? estimateTotal(order.row, order));
+  const credit = toRupiah(order.topupCredit || 0);
 
   // Cocokkan harga katalog lokal dengan harga final gateway sebelum membuat tagihan.
   const finalPrice = await fetchFinalOrderPrice(ctx, order);
@@ -747,13 +750,13 @@ export async function handlePaid(record, data, options) {
   if (key) processingPaidRefs.add(key);
   try {
     let paidData = data || {};
-    const providedPrice = Number(paidData.price);
+    const providedPrice = toRupiah(paidData.price);
     if (!Number.isFinite(providedPrice) || providedPrice <= 0) {
       // Webhook tanpa nominal: verifikasi dulu lewat GET transaksi sebelum memproses order.
       const fetched = await tryFetchTransaction(options?.api, record.topupRefId);
       const fetchedData = fetched ? unwrapData(fetched) : null;
-      const verifiedPrice = Number(fetchedData?.price);
-      if (fetchedData && Number.isFinite(verifiedPrice) && verifiedPrice > 0) {
+      const verifiedPrice = toRupiah(fetchedData?.price);
+      if (fetchedData && verifiedPrice > 0) {
         paidData = {
           ...paidData,
           ...fetchedData,
@@ -799,22 +802,17 @@ async function processPaidRecord(record, data, { api, sock, logger }) {
   // Tagihan = record.amount (total dibayar termasuk biaya). Bila total tagihan tidak tersimpan,
   // pakai kebutuhan bersih (need/orderPrice). Kelebihan dari channel minimum tetap sah
   // karena total yang dibayar sama dengan tagihan, tetapi tetap dicatat untuk rekonsiliasi.
-  const expectedNeed = Number(record.need ?? record.orderPrice ?? 0);
-  const expectedTotal = Number(record.amount ?? 0);
-  const gatewayPrice = Number(data?.price);
-  const gatewayAmount = Number(data?.amount);
+  const expectedNeed = toRupiah(record.need ?? record.orderPrice ?? 0);
+  const expectedTotal = toRupiah(record.amount ?? 0);
+  const gatewayPrice = toRupiah(data?.price);
+  const gatewayAmount = toRupiah(data?.amount);
   let nominalMismatch = false;
-  if (expectedTotal > 0 && Number.isFinite(gatewayAmount) && gatewayAmount > 0) {
+  if (expectedTotal > 0 && gatewayAmount > 0) {
     nominalMismatch = gatewayAmount !== expectedTotal;
-  } else if (!(expectedTotal > 0) && Number.isFinite(gatewayPrice) && gatewayPrice > 0 && expectedNeed > 0) {
+  } else if (!(expectedTotal > 0) && gatewayPrice > 0 && expectedNeed > 0) {
     nominalMismatch = gatewayPrice !== expectedNeed;
   }
-  if (
-    Number.isFinite(gatewayPrice) &&
-    gatewayPrice > 0 &&
-    expectedNeed > 0 &&
-    gatewayPrice !== expectedNeed
-  ) {
+  if (gatewayPrice > 0 && expectedNeed > 0 && gatewayPrice !== expectedNeed) {
     db.updatePendingPurchase(record.topupRefId, { priceMismatch: gatewayPrice - expectedNeed });
     notifyOwners(
       api,
@@ -873,10 +871,10 @@ async function processPaidRecord(record, data, { api, sock, logger }) {
 
 async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
   const userCtx = buildUserCtx({ api, sock, logger, jid: record.jid });
-  const orderPrice = Number(record.orderPrice ?? record.orderSnapshot?.orderPrice ?? 0);
-  const paidPrice = Number(topupData?.price ?? record.price ?? 0);
-  const previousCredit = Number(record.topupCredit || 0);
-  const credit = previousCredit + (Number.isFinite(paidPrice) ? paidPrice : 0);
+  const orderPrice = toRupiah(record.orderPrice ?? record.orderSnapshot?.orderPrice ?? 0);
+  const paidPrice = toRupiah(topupData?.price ?? record.price ?? 0);
+  const previousCredit = toRupiah(record.topupCredit || 0);
+  const credit = toRupiah(previousCredit + paidPrice);
   const mode = record.mode || 'reseller_balance';
   const key = orderKey(record.jid);
 
@@ -885,7 +883,7 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
     mode === 'reseller_topup' || mode === 'addinvoice' || !config.payment.auto.customerTopup.requirePriceCoverOrder;
   if (shouldCheckBalance) {
     try {
-      availableBalance = extractBalance(await api.balance());
+      availableBalance = toRupiah(extractBalance(await api.balance()));
     } catch (error) {
       logger?.warn?.({ code: error.code, status: error.status }, 'Gagal cek saldo setelah top up');
     }
@@ -1165,9 +1163,9 @@ async function handlePaidButInsufficient({ record, orderPrice, credit, remaining
 export async function addInvoiceForOrder(ctx, order) {
   rememberRuntime(ctx);
   const key = orderKey(userJidOf(ctx));
-  const orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
-  const credit = Number(order.topupCredit || 0);
-  const need = Math.max(1, Number(order.pendingNeed || orderPrice - credit || orderPrice));
+  const orderPrice = toRupiah(order.orderPrice ?? estimateTotal(order.row, order));
+  const credit = toRupiah(order.topupCredit || 0);
+  const need = Math.max(1, toRupiah(order.pendingNeed || orderPrice - credit || orderPrice));
 
   order.orderPrice = orderPrice;
   order.pendingNeed = need;
@@ -1182,7 +1180,7 @@ export async function addInvoiceForOrder(ctx, order) {
 export async function retryUncertainOrder(ctx, order) {
   rememberRuntime(ctx);
   const key = orderKey(userJidOf(ctx));
-  const orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
+  const orderPrice = toRupiah(order.orderPrice ?? estimateTotal(order.row, order));
   order.refId = order.orderRefId;
   updateSession(key, { ...order, step: 'submitting', submitting: true, refId: order.refId }, sessionTtl());
 
@@ -1237,12 +1235,14 @@ export async function notifyOrderSuccess(ctx, order, result) {
     jid: userJidOf(ctx),
     itemId: order.row.id,
     itemName: order.row.displayName,
-    price: order.price,
+    price: toRupiah(order.price),
     quantity: order.quantity,
     status,
     lastStatus: status,
     terminal: isOrderTerminal(result)
   });
+  // Jangan kirim pesan sukses sebelum order benar-benar tersimpan di disk.
+  flushDatabaseOrThrow();
 
   await sendTextWithButtons(ctx, formatTransaction(result), {
     footer: footerText(),
