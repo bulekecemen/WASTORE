@@ -20,7 +20,7 @@ Temuan dokumentasi yang belum dikonfirmasi: `MIGRASI.md` menyebut 1140 entri dan
 
 - `scripts/feature-harness.js`: socket WhatsApp tiruan, `fetch` dimock, menguji perintah utama dan entri aktif manifest (tanpa argumen, argumen contoh/salah, non-owner). Shim kosong/stub dan URL placeholder `.invalid` tidak dianggap lulus.
 - Output: `docs/MATRIKS_FITUR.csv` dan `docs/HARNESS_SUMMARY.json`.
-- `scripts/regression-test.js` (`npm test`): 23 tes regresi untuk bug yang diperbaiki.
+- `scripts/regression-test.js` (`npm test`): 27 tes regresi untuk bug yang diperbaiki.
 - Catatan kejujuran: status **LULUS** berarti perintah merespons tanpa error dan tanpa stub/placeholder pada skenario harness; bukan bukti uji end-to-end di WhatsApp asli atau dengan API produksi.
 
 ### Ringkasan status matriks terakhir
@@ -59,7 +59,7 @@ GAGAL pada migrasi umumnya karena sumber masih memakai endpoint placeholder `.in
 ### Stabilitas
 
 - T-04: shutdown async (stop poller, notifier, webhook server, jadibot, socket, flush DB, release lock, timeout 8 detik).
-- S-03: `flushDatabase` mengembalikan status, fsync file + direktori, salinan `.bak`, dan `getLastFlushError()`. Status uang kritis kini memanggil `applyRecordPatch`: flush gagal → record dikembalikan ke keadaan semula dan melempar `DATABASE_FLUSH_FAILED`. `flushDatabaseOrThrow()` dipakai sebelum pesan sukses order (`notifyOrderSuccess`), saat membuat order/PAID jadibot, dan approval manual menulis order + status `approved` dalam satu flush sebelum user diberi tahu.
+- S-03: `flushDatabase` mengembalikan status, fsync file + direktori, salinan `.bak`, dan `getLastFlushError()`. Status uang kritis (termasuk `updateJbOrder`) memanggil `applyRecordPatch`: flush gagal → record dikembalikan ke keadaan semula dan melempar `DATABASE_FLUSH_FAILED`. Flush gagal pada approval manual membatalkan order yang baru ditambahkan dan mengembalikan status ke `waiting_approval`. `notifyOrderSuccess`, order/PAID jadibot, `deletePendingPurchase`, dan `addCreditMutation` juga rollback bila flush gagal; order sukses tidak dikirim sebelum tersimpan.
 - S-02: `pluginLoader` menangani error per plugin dan melaporkan `plugins.failed`.
 - S-04: notifier memakai outbox persisten `notificationOutbox` dengan idempotency key `order:<ref>:<status>:<terminal>:<hash>` / `topup:<ref>:<status>:<terminal>`. Status terkirim disimpan sebelum record order/topup diperbarui, sehingga crash setelah kirim tidak mengirim ulang update yang sama. Jaminan: **at-least-once** (crash di antara kirim dan `markNotificationSent` masih bisa mengirim ulang; didokumentasikan).
 - S-05: helper `toRupiah()` dan `roundUpRupiah()` di `src/helpers.js`. Semua nominal order, invoice gateway, tagihan, kredit, dan perbandingan nominal webhook dikonversi ke integer rupiah; harga gateway pecahan ditolak (`fetchFinalOrderPrice`) dan pembulatan hanya terjadi di helper.
@@ -77,7 +77,7 @@ GAGAL pada migrasi umumnya karena sumber masih memakai endpoint placeholder `.in
 ## Tes & Verifikasi Terakhir
 
 - `npm run check`: 1473/1473 file lulus.
-- `npm test`: 23 lulus, 0 gagal.
+- `npm test`: 27 lulus, 0 gagal.
 - `npm run smoke`: 191 lulus, 0 gagal.
 - `npm run harness`: selesai, 1281 baris matriks ditulis ulang.
 

@@ -354,6 +354,14 @@ const db = {
     return data.orders[refId] || null;
   },
 
+  // Kembalikan record order ke snapshot sebelum perubahan; null berarti hapus record baru.
+  restoreOrder(refId, before) {
+    const id = String(refId);
+    if (before === null || before === undefined) delete data.orders[id];
+    else data.orders[id] = before;
+    scheduleSave();
+  },
+
   listUserOrders(jid) {
     return Object.values(data.orders)
       .filter((record) => record.jid === jid)
@@ -468,10 +476,13 @@ const db = {
 
   deletePendingPurchase(topupRefId) {
     const id = String(topupRefId);
-    if (!data.pendingPurchases[id]) return false;
+    const before = data.pendingPurchases[id];
+    if (!before) return false;
     delete data.pendingPurchases[id];
-    scheduleSave();
-    flushDatabase();
+    if (!flushDatabase()) {
+      data.pendingPurchases[id] = before;
+      throw flushFailureError();
+    }
     return true;
   },
 
@@ -653,6 +664,13 @@ const db = {
     return data.jbInstances[String(key)] || null;
   },
 
+  restoreJbInstance(key, before) {
+    const id = String(key);
+    if (before === null || before === undefined) delete data.jbInstances[id];
+    else data.jbInstances[id] = before;
+    scheduleSave();
+  },
+
   setJbInstance(key, patch = {}) {
     const id = String(key);
     data.jbInstances[id] = { ...(data.jbInstances[id] || {}), ...patch, key: id, updatedAt: Date.now() };
@@ -698,10 +716,16 @@ const db = {
 
   updateJbOrder(id, patch = {}) {
     const key = String(id);
-    if (!data.jbOrders[key]) return null;
-    Object.assign(data.jbOrders[key], patch, { updatedAt: Date.now() });
+    const record = data.jbOrders[key];
+    if (!record) return null;
+    return applyRecordPatch(record, patch);
+  },
+
+  restoreJbOrder(id, before) {
+    const key = String(id);
+    if (before === null || before === undefined) delete data.jbOrders[key];
+    else data.jbOrders[key] = before;
     scheduleSave();
-    return data.jbOrders[key];
   },
 
   getJbOrder(id) {
@@ -801,8 +825,10 @@ const db = {
   addCreditMutation(record = {}) {
     const id = `CM-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     data.creditMutations[id] = { ...record, id, createdAt: Date.now() };
-    scheduleSave();
-    flushDatabase();
+    if (!flushDatabase()) {
+      delete data.creditMutations[id];
+      throw flushFailureError();
+    }
     return data.creditMutations[id];
   },
 

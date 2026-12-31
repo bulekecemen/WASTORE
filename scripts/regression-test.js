@@ -728,6 +728,196 @@ await test('R-02: dedupe webhook menyimpan lebih dari 1000 event dan kedaluwarsa
   assert.equal(db.hasWebhookEvent('ttl-event-new'), true, 'event baru tetap disimpan');
 });
 
+await test('S-03: approve manual mengembalikan waiting_approval dan membatalkan order saat flush gagal', async () => {
+  const ref = 'MO-FLUSH-1';
+  db.addManualOrder({
+    refId: ref,
+    jid: '628555000034@s.whatsapp.net',
+    status: 'waiting_approval',
+    approvalStatus: 'pending',
+    itemId: 1001,
+    itemName: 'Produk',
+    price: 20000,
+    total: 20000,
+    quantity: 1,
+    fields: { target: '123' },
+    orderSnapshot: {
+      row: { id: 1001, displayName: 'Produk', price: 20000, stock: null, requiredFields: [], validation: { available: false } },
+      quantity: 1,
+      fields: { target: '123' },
+      price: 20000,
+      orderPrice: 20000
+    }
+  });
+  createCalls = 0;
+  transactionHandler = async (refId) => ({
+    data: {
+      ref_id: refId,
+      status: 'completed',
+      items: [{ variant_id: 1001, status: 'sent', product_license: 'LIC-RB', price: 20000, qty: 1 }]
+    }
+  });
+  const owner = makeCtx('6281234567890@s.whatsapp.net', { owner: true });
+  const originalRename = fs.renameSync;
+  fs.renameSync = () => {
+    const error = new Error('disk penuh');
+    error.code = 'ENOSPC';
+    throw error;
+  };
+  sent.length = 0;
+  try {
+    await manualService.approveManualOrder(owner, ref);
+    assert.equal(db.getManualOrder(ref).status, 'waiting_approval', 'status kembali waiting_approval');
+    assert.equal(db.getOrder(ref), null, 'order yang ditambahkan dibatalkan');
+    assert.ok(sent.some((entry) => /Database gagal disimpan untuk order manual/i.test(textOf(entry))));
+    assert.ok(!sent.some((entry) => /Pembayaran disetujui owner/i.test(textOf(entry))), 'tidak ada pesan sukses');
+  } finally {
+    fs.renameSync = originalRename;
+  }
+  dbModule.flushDatabase();
+  sent.length = 0;
+  await manualService.approveManualOrder(owner, ref);
+  assert.equal(db.getManualOrder(ref).status, 'approved', 'bisa di-approve ulang setelah penyimpanan pulih');
+  assert.equal(db.getOrder(ref)?.status, 'completed');
+  transactionHandler = async () => {
+    const error = new Error('NOT_FOUND');
+    error.code = 'HTTP_404';
+    error.status = 404;
+    throw error;
+  };
+});
+
+await test('S-03: notifyOrderSuccess membatalkan order baru saat flush gagal', async () => {
+  const ctx = makeCtx('628555000035@s.whatsapp.net');
+  const ref = 'ORD-S03-ROLLBACK';
+  const originalRename = fs.renameSync;
+  fs.renameSync = () => {
+    const error = new Error('disk penuh');
+    error.code = 'ENOSPC';
+    throw error;
+  };
+  sent.length = 0;
+  try {
+    await assert.rejects(
+      paymentService.notifyOrderSuccess(
+        ctx,
+        { row: { id: 1001, displayName: 'Produk' }, price: 10000, quantity: 1, refId: ref },
+        { data: { ref_id: ref, status: 'completed', items: [] } }
+      ),
+      (error) => error.code === 'DATABASE_FLUSH_FAILED'
+    );
+    assert.equal(db.getOrder(ref), null, 'order baru dibatalkan');
+    assert.equal(sent.length, 0, 'tidak ada pesan sukses saat penyimpanan gagal');
+  } finally {
+    fs.renameSync = originalRename;
+  }
+  dbModule.flushDatabase();
+});
+
+await test('S-03: jadibot membatalkan order baru dan status PAID saat flush gagal', async () => {
+  const originalRename = fs.renameSync;
+  const failDisk = () => {
+    const error = new Error('disk penuh');
+    error.code = 'ENOSPC';
+    throw error;
+  };
+  const beforeCount = db.listJbOrders().length;
+  fs.renameSync = failDisk;
+  try {
+    await assert.rejects(
+      jadibotPayment.createJbOrder({
+        type: 'bot',
+        ownerJid: '628555000036@s.whatsapp.net',
+        number: '628555000036',
+        planId: 'mingguan',
+        method: 'manual',
+        api: fakeApi
+      }),
+      (error) => error.code === 'DATABASE_FLUSH_FAILED'
+    );
+    assert.equal(db.listJbOrders().length, beforeCount, 'order jadibot baru dibatalkan');
+  } finally {
+    fs.renameSync = originalRename;
+  }
+  dbModule.flushDatabase();
+  const created = await jadibotPayment.createJbOrder({
+    type: 'bot',
+    ownerJid: '628555000036@s.whatsapp.net',
+    number: '628555000036',
+    planId: 'mingguan',
+    method: 'manual',
+    api: fakeApi
+  });
+  assert.equal(created.ok, true);
+  let activated = 0;
+  const manager = {
+    activate: async () => {
+      activated += 1;
+      return { ok: true };
+    }
+  };
+  fs.renameSync = failDisk;
+  try {
+    await assert.rejects(
+      jadibotPayment.applyPaidOrder(created.order, { manager }),
+      (error) => error.code === 'DATABASE_FLUSH_FAILED'
+    );
+    assert.equal(db.getJbOrder(created.order.id).status, 'PENDING', 'status kembali PENDING');
+    assert.notEqual(db.getJbOrder(created.order.id).activationPending, true, 'tanda pending aktivasi dibatalkan');
+    assert.equal(activated, 0, 'aktivasi tidak dipanggil saat PAID gagal disimpan');
+  } finally {
+    fs.renameSync = originalRename;
+  }
+  dbModule.flushDatabase();
+  const retried = await jadibotPayment.applyPaidOrder(created.order, { manager });
+  assert.equal(retried.ok, true);
+  assert.equal(activated, 1);
+  assert.equal(db.getJbOrder(created.order.id).status, 'PAID');
+});
+
+await test('S-03: updateJbOrder kritis, hapus pending purchase, dan mutasi kredit rollback saat flush gagal', async () => {
+  const created = await jadibotPayment.createJbOrder({
+    type: 'bot',
+    ownerJid: '628555000037@s.whatsapp.net',
+    number: '628555000037',
+    planId: 'mingguan',
+    method: 'manual',
+    api: fakeApi
+  });
+  const ref = 'TP-S03-DELETE';
+  db.addPendingPurchase({
+    topupRefId: ref,
+    jid: '628555000038@s.whatsapp.net',
+    status: 'pending',
+    need: 10000,
+    orderPrice: 10000,
+    mode: 'customer_topup'
+  });
+  dbModule.flushDatabase();
+  const originalRename = fs.renameSync;
+  fs.renameSync = () => {
+    const error = new Error('disk penuh');
+    error.code = 'ENOSPC';
+    throw error;
+  };
+  try {
+    assert.throws(
+      () => db.updateJbOrder(created.order.id, { status: 'REJECTED' }),
+      (error) => error.code === 'DATABASE_FLUSH_FAILED'
+    );
+    assert.equal(db.getJbOrder(created.order.id).status, 'PENDING');
+    assert.throws(() => db.deletePendingPurchase(ref), (error) => error.code === 'DATABASE_FLUSH_FAILED');
+    assert.ok(db.getPendingPurchase(ref), 'pending purchase tidak terhapus saat flush gagal');
+    const beforeMutations = db.listCreditMutations().length;
+    assert.throws(() => db.addCreditMutation({ amount: 10000, jid: '628555000038@s.whatsapp.net' }), (error) => error.code === 'DATABASE_FLUSH_FAILED');
+    assert.equal(db.listCreditMutations().length, beforeMutations, 'mutasi kredit rollback');
+  } finally {
+    fs.renameSync = originalRename;
+  }
+  dbModule.flushDatabase();
+  db.deletePendingPurchase(ref);
+});
+
 console.log(`\n${passed} lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {

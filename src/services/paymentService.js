@@ -966,22 +966,9 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
       });
       result = submitted.result;
     }
+    const notifyStatus = await notifyOrderSuccessSafely({ userCtx, order, result, api, sock, logger, record });
+    if (notifyStatus === 'retry') return;
     db.updatePendingPurchase(record.topupRefId, { status: 'completed', orderRefId: order.refId });
-    try {
-      await notifyOrderSuccess(userCtx, order, result);
-    } catch (error) {
-      // Order sudah dibuat di gateway; gagal kirim WhatsApp tidak boleh mengubahnya jadi gagal.
-      logger?.warn?.(
-        { error: error.message, refId: record.topupRefId, orderRefId: order.refId },
-        'Order dibuat tetapi pesan sukses gagal dikirim'
-      );
-      notifyOwners(
-        api,
-        sock,
-        logger,
-        `⚠️ Order ${order.refId} untuk ${record.jid} sudah dibuat, tetapi pesan sukses gagal dikirim ke user.`
-      );
-    }
     db.deletePendingPurchase(record.topupRefId);
     clearSession(key);
   } catch (error) {
@@ -1037,21 +1024,9 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
     if (['TIMEOUT', 'NETWORK_ERROR', 'HTTP_5XX', 'INTERNAL_SERVER_ERROR'].includes(code)) {
       const existing = await tryFetchTransaction(api, order.refId);
       if (existing) {
+        const notifyStatus = await notifyOrderSuccessSafely({ userCtx, order, result: existing, api, sock, logger, record });
+        if (notifyStatus === 'retry') return;
         db.updatePendingPurchase(record.topupRefId, { status: 'completed', orderRefId: order.refId });
-        try {
-          await notifyOrderSuccess(userCtx, order, existing);
-        } catch (error) {
-          logger?.warn?.(
-            { error: error.message, refId: record.topupRefId, orderRefId: order.refId },
-            'Order sudah ada tetapi pesan sukses gagal dikirim'
-          );
-          notifyOwners(
-            api,
-            sock,
-            logger,
-            `⚠️ Order ${order.refId} untuk ${record.jid} sudah ada, tetapi pesan sukses gagal dikirim ke user.`
-          );
-        }
         db.deletePendingPurchase(record.topupRefId);
         clearSession(key);
         return;
@@ -1227,8 +1202,10 @@ export async function retryUncertainOrder(ctx, order) {
 
 export async function notifyOrderSuccess(ctx, order, result) {
   const data = unwrapData(result);
-  const refId = data.ref_id || order.refId;
+  const refId = String(data.ref_id || order.refId);
   const status = lower(data.status || 'pending');
+  const existingOrder = db.getOrder(refId);
+  const orderBefore = existingOrder ? { ...existingOrder } : null;
 
   db.addOrder({
     refId,
@@ -1242,7 +1219,14 @@ export async function notifyOrderSuccess(ctx, order, result) {
     terminal: isOrderTerminal(result)
   });
   // Jangan kirim pesan sukses sebelum order benar-benar tersimpan di disk.
-  flushDatabaseOrThrow();
+  try {
+    flushDatabaseOrThrow();
+  } catch (error) {
+    if (String(error?.code || '') === 'DATABASE_FLUSH_FAILED') {
+      db.restoreOrder(refId, orderBefore);
+    }
+    throw error;
+  }
 
   await sendTextWithButtons(ctx, formatTransaction(result), {
     footer: footerText(),
@@ -1252,6 +1236,40 @@ export async function notifyOrderSuccess(ctx, order, result) {
       { id: 'menu:home', text: '🏠 Menu' }
     ]
   });
+}
+
+// Kirim notifikasi sukses order tanpa menelan kegagalan flush database.
+async function notifyOrderSuccessSafely({ userCtx, order, result, api, sock, logger, record }) {
+  try {
+    await notifyOrderSuccess(userCtx, order, result);
+    return 'sent';
+  } catch (error) {
+    if (String(error?.code || '') === 'DATABASE_FLUSH_FAILED') {
+      logger?.warn?.(
+        { error: error.message, refId: record.topupRefId, orderRefId: order.refId },
+        'Order dibuat tetapi database gagal disimpan; akan dicoba lagi'
+      );
+      notifyOwners(
+        api,
+        sock,
+        logger,
+        `⚠️ Order ${order.refId} untuk ${record.jid} sudah dibuat, tetapi database gagal disimpan. Pembayaran akan dicoba ulang.`
+      );
+      return 'retry';
+    }
+    // Order sudah dibuat di gateway; gagal kirim WhatsApp tidak boleh mengubahnya jadi gagal.
+    logger?.warn?.(
+      { error: error.message, refId: record.topupRefId, orderRefId: order.refId },
+      'Order dibuat tetapi pesan sukses gagal dikirim'
+    );
+    notifyOwners(
+      api,
+      sock,
+      logger,
+      `⚠️ Order ${order.refId} untuk ${record.jid} sudah dibuat, tetapi pesan sukses gagal dikirim ke user.`
+    );
+    return 'failed';
+  }
 }
 
 // ---------- Cek status / manual admin ----------

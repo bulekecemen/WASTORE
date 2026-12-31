@@ -255,28 +255,41 @@ export async function approveManualOrder(ctx, refId) {
 async function finalizeManualApproval({ ctx, record, refId, order, rawResult, now, auditPatch, userCtx }) {
   const data = unwrapData(rawResult);
   const status = lower(data.status || 'pending');
+  const orderRefId = String(data.ref_id || refId);
+  const existingOrder = db.getOrder(orderRefId);
+  const orderBefore = existingOrder ? { ...existingOrder } : null;
   // Tulis order dulu, lalu update status approved yang memaksa flush sinkron:
   // keduanya tersimpan bersama sebelum user diberi tahu.
-  db.addOrder({
-    refId: data.ref_id || refId,
-    jid: record.jid,
-    itemId: record.itemId || order.row?.id,
-    itemName: record.itemName || order.row?.displayName || 'Produk',
-    price: record.price ?? order.price,
-    quantity: record.quantity || order.quantity,
-    status,
-    lastStatus: status,
-    terminal: Boolean(data.status && ['completed', 'failed', 'canceled', 'cancelled', 'refunded', 'expired'].includes(status)),
-    manual: true
-  });
-  db.updateManualOrder(refId, {
-    status: 'approved',
-    approvalStatus: 'approved',
-    approvedAt: now,
-    approvedBy: ctx.senderNumber || null,
-    lockToken: null,
-    ...auditPatch
-  });
+  try {
+    db.addOrder({
+      refId: orderRefId,
+      jid: record.jid,
+      itemId: record.itemId || order.row?.id,
+      itemName: record.itemName || order.row?.displayName || 'Produk',
+      price: record.price ?? order.price,
+      quantity: record.quantity || order.quantity,
+      status,
+      lastStatus: status,
+      terminal: Boolean(data.status && ['completed', 'failed', 'canceled', 'cancelled', 'refunded', 'expired'].includes(status)),
+      manual: true
+    });
+    db.updateManualOrder(refId, {
+      status: 'approved',
+      approvalStatus: 'approved',
+      approvedAt: now,
+      approvedBy: ctx.senderNumber || null,
+      lockToken: null,
+      ...auditPatch
+    });
+  } catch (error) {
+    if (String(error?.code || '') === 'DATABASE_FLUSH_FAILED') {
+      // Flush gagal: batalkan order yang baru ditulis dan kembalikan order manual
+      // ke waiting_approval agar owner bisa menekan Approve lagi.
+      db.restoreOrder(orderRefId, orderBefore);
+      db.updateManualOrder(refId, { status: 'waiting_approval', approvalStatus: 'pending', lockToken: null });
+    }
+    throw error;
+  }
   clearIfManualSession(record.jid, refId);
   try {
     await sendTextWithButtons(
@@ -388,7 +401,7 @@ async function processManualApproval(ctx, refId) {
     ctx.logger?.warn?.({ code, status: error?.status, refId }, 'Gagal memproses order manual setelah approval');
 
     if (code === 'DATABASE_FLUSH_FAILED') {
-      // Status approved sudah dikembalikan oleh db; order belum dilaporkan sukses ke user.
+      // finalizeManualApproval sudah membatalkan order dan mengembalikan status ke waiting_approval.
       await ctx.sendText(
         `❌ Database gagal disimpan untuk order manual *${refId}*. Status order tetap menunggu. Perbaiki penyimpanan lalu tekan ✅ Approve lagi.`
       );
