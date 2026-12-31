@@ -18,7 +18,7 @@ function parseCommand(rawText) {
   if (!matched) return null;
   const rest = trimmed.slice(matched.length).trim();
   if (!rest) return null;
-  const match = /^([a-z0-9-]+)(?:\s+([\s\S]*))?$/i.exec(rest);
+  const match = /^([a-z0-9._-]+)(?:\s+([\s\S]*))?$/i.exec(rest);
   if (!match) return null;
   const text = (match[2] || '').trim();
   return {
