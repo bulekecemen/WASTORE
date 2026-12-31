@@ -3,11 +3,11 @@
   "source": "arsip sumber v2.4.8 (lokal, tidak disertakan)",
   "note": "Perintah bot lama selalu menang. Entri disabled tidak dimuat. NSFW hanya dimuat bila MIGRASI_NSFW=true.",
   "summary": {
-    "totalEntries": 1140,
+    "totalEntries": 1113,
     "active": 947,
-    "disabled": 193,
+    "disabled": 166,
     "nsfw": 3,
-    "copiedPlugins": 1201,
+    "copiedPlugins": 1174,
     "scraperCount": 82,
     "dataFiles": 46,
     "skipped": 1,
@@ -4173,17 +4173,6 @@
       "reason": ""
     },
     {
-      "file": "plugins/game/tictactoe.js",
-      "category": "game",
-      "name": "tictactoe",
-      "alias": [],
-      "description": "Main TicTacToe dengan player lain",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
       "file": "plugins/game/ulartangga.js",
       "category": "game",
       "name": "ulartangga",
@@ -4269,17 +4258,6 @@
       "nsfw": false,
       "disabled": false,
       "reason": ""
-    },
-    {
-      "file": "plugins/games/blockblast.js",
-      "category": "games",
-      "name": "blockblast",
-      "alias": [],
-      "description": "Main game Block Blast Mini interaktif langsung di WhatsApp!",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
     },
     {
       "file": "plugins/games/dino.js",
@@ -5914,17 +5892,6 @@
       "reason": "bentrok dengan perintah bot ini"
     },
     {
-      "file": "plugins/image/tomanga.js",
-      "category": "image",
-      "name": "tomanga",
-      "alias": [],
-      "description": "Konversi foto jadi gaya manga",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
       "file": "plugins/image/upscale.js",
       "category": "image",
       "name": "upscale",
@@ -6637,17 +6604,6 @@
       "reason": "tautan skrip sumber"
     },
     {
-      "file": "plugins/main/search.js",
-      "category": "main",
-      "name": "carifitur",
-      "alias": [],
-      "description": "Mencari fitur berdasarkan keyword dengan detail lengkap",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "pencarian fitur berbasis menu sumber"
-    },
-    {
       "file": "plugins/main/stats.js",
       "category": "main",
       "name": "stats",
@@ -6768,17 +6724,6 @@
       "reason": ""
     },
     {
-      "file": "plugins/maker/fakecall.js",
-      "category": "maker",
-      "name": "fakecall",
-      "alias": [],
-      "description": "Membuat gambar fake incoming call iOS dari foto",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
       "file": "plugins/maker/fakecallandro.js",
       "category": "maker",
       "name": "fakecallandro",
@@ -6884,17 +6829,6 @@
       "nsfw": false,
       "disabled": false,
       "reason": ""
-    },
-    {
-      "file": "plugins/maker/iqcsticker.js",
-      "category": "maker",
-      "name": "iqcsticker",
-      "alias": [],
-      "description": "Buat stiker IQC dengan teks dan gambar",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
     },
     {
       "file": "plugins/maker/kompascanvas.js",
@@ -7050,28 +6984,6 @@
       "nsfw": false,
       "disabled": false,
       "reason": ""
-    },
-    {
-      "file": "plugins/other/tebakanime.js",
-      "category": "other",
-      "name": "tebakanime",
-      "alias": [],
-      "description": "Tebak judul anime dari cover/poster-nya",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
-      "file": "plugins/other/tebakml.js",
-      "category": "other",
-      "name": "tebakml",
-      "alias": [],
-      "description": "Tebak karakter Mobile Legends",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
     },
     {
       "file": "plugins/owner/addcmdreact.js",
@@ -7821,17 +7733,6 @@
       "nsfw": false,
       "disabled": false,
       "reason": ""
-    },
-    {
-      "file": "plugins/owner/ceksession.js",
-      "category": "owner",
-      "name": "ceksession",
-      "alias": [],
-      "description": "Lihat jumlah file & ukuran folder session per tipe key (read-only)",
-      "ownerOnly": true,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
     },
     {
       "file": "plugins/owner/cekvocache.js",
@@ -8761,28 +8662,6 @@
       "reason": ""
     },
     {
-      "file": "plugins/owner/ganti-botmp4.js",
-      "category": "owner",
-      "name": "ganti-bot.mp4",
-      "alias": [],
-      "description": "Ganti video bot.mp4",
-      "ownerOnly": true,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
-      "file": "plugins/owner/ganti-bot-2.js",
-      "category": "owner",
-      "name": "ganti-bot.jpg",
-      "alias": [],
-      "description": "Ganti gambar bot.jpg",
-      "ownerOnly": true,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
       "file": "plugins/owner/ganti-namabot.js",
       "category": "owner",
       "name": "ganti-namabot",
@@ -9274,17 +9153,6 @@
       "nsfw": false,
       "disabled": false,
       "reason": ""
-    },
-    {
-      "file": "plugins/owner/pinchat.js",
-      "category": "owner",
-      "name": "pinchat",
-      "alias": [],
-      "description": "Pin pesan penting di grup",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
     },
     {
       "file": "plugins/owner/pmnotif.js",
@@ -10371,17 +10239,6 @@
       "reason": ""
     },
     {
-      "file": "plugins/panel/seller.js",
-      "category": "panel",
-      "name": "addseller",
-      "alias": [],
-      "description": "Kelola seller/reseller panel",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
       "file": "plugins/pushkontak/pushkontak.js",
       "category": "pushkontak",
       "name": "pushkontak",
@@ -10562,17 +10419,6 @@
       "name": "audioquran",
       "alias": [],
       "description": "Cari dan putar audio Al-Quran dari berbagai Qari (mp3quran)",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
-      "file": "plugins/religi/islami.js",
-      "category": "religi",
-      "name": "islami",
-      "alias": [],
-      "description": "Kumpulan fitur Islami (Asmaul Husna, Niat Sholat, Surah, Doa, Artikel, Kata Mutiara)",
       "ownerOnly": false,
       "nsfw": false,
       "disabled": true,
@@ -11483,17 +11329,6 @@
       "reason": ""
     },
     {
-      "file": "plugins/rpg/slot.js",
-      "category": "rpg",
-      "name": "slot",
-      "alias": [],
-      "description": "Main slot machine gambling",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
       "file": "plugins/rpg/stamina.js",
       "category": "rpg",
       "name": "stamina",
@@ -11743,28 +11578,6 @@
       "reason": ""
     },
     {
-      "file": "plugins/search/chords.js",
-      "category": "search",
-      "name": "chords",
-      "alias": [],
-      "description": "Cari chord/kunci gitar lagu",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
-      "file": "plugins/search/cuaca.js",
-      "category": "search",
-      "name": "cuaca",
-      "alias": [],
-      "description": "Cek cuaca kota di Indonesia",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
       "file": "plugins/search/film.js",
       "category": "search",
       "name": "film",
@@ -11822,28 +11635,6 @@
       "nsfw": false,
       "disabled": false,
       "reason": ""
-    },
-    {
-      "file": "plugins/search/harilibur.js",
-      "category": "search",
-      "name": "harilibur",
-      "alias": [],
-      "description": "Cek hari libur dan hari nasional Indonesia",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
-      "file": "plugins/search/jadwalbola.js",
-      "category": "search",
-      "name": "jadwalbola",
-      "alias": [],
-      "description": "Jadwal pertandingan bola hari ini dan besok",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
     },
     {
       "file": "plugins/search/lyrics.js",
@@ -12248,17 +12039,6 @@
       "nsfw": false,
       "disabled": false,
       "reason": ""
-    },
-    {
-      "file": "plugins/search/soundcloud.js",
-      "category": "search",
-      "name": "soundcloud",
-      "alias": [],
-      "description": "Cari lagu di SoundCloud",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
     },
     {
       "file": "plugins/search/spekhp.js",
@@ -13568,17 +13348,6 @@
       "reason": ""
     },
     {
-      "file": "plugins/tools/cekkorupsi.js",
-      "category": "tools",
-      "name": "cekkorupsi",
-      "alias": [],
-      "description": "Cek indeks persepsi korupsi suatu negara menggunakan data publik",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
       "file": "plugins/tools/ceknomor.js",
       "category": "tools",
       "name": "ceknomor",
@@ -13678,17 +13447,6 @@
       "reason": ""
     },
     {
-      "file": "plugins/tools/compressvideo.js",
-      "category": "tools",
-      "name": "compressvid",
-      "alias": [],
-      "description": "Kompres video agar ukurannya lebih kecil",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
       "file": "plugins/tools/converter.js",
       "category": "tools",
       "name": "converter",
@@ -13733,17 +13491,6 @@
       "nsfw": false,
       "disabled": false,
       "reason": ""
-    },
-    {
-      "file": "plugins/tools/dafont.js",
-      "category": "tools",
-      "name": "dafont",
-      "alias": [],
-      "description": "Cari dan download font dari DaFont",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
     },
     {
       "file": "plugins/tools/delpp.js",
@@ -14286,17 +14033,6 @@
       "reason": "duplikat perintah"
     },
     {
-      "file": "plugins/tools/nulis.js",
-      "category": "tools",
-      "name": "nulis",
-      "alias": [],
-      "description": "Generate tulisan tangan di kertas",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
       "file": "plugins/tools/ocr.js",
       "category": "tools",
       "name": "ocr",
@@ -14530,17 +14266,6 @@
       "nsfw": false,
       "disabled": true,
       "reason": "bentrok dengan perintah bot ini"
-    },
-    {
-      "file": "plugins/tools/remini.js",
-      "category": "tools",
-      "name": "remini",
-      "alias": [],
-      "description": "Enhance gambar jadi HD",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
     },
     {
       "file": "plugins/tools/remini2.js",
@@ -15346,17 +15071,6 @@
       "reason": ""
     },
     {
-      "file": "plugins/user/daily.js",
-      "category": "user",
-      "name": "daily",
-      "alias": [],
-      "description": "Claim hadiah harian (Exp, Money, Potion)",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
       "file": "plugins/user/energi.js",
       "category": "user",
       "name": "energi",
@@ -15462,17 +15176,6 @@
       "name": "notifenergi",
       "alias": [],
       "description": "Toggle notifikasi pengurangan energi setiap pakai command",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": true,
-      "reason": "duplikat perintah"
-    },
-    {
-      "file": "plugins/user/profile.js",
-      "category": "user",
-      "name": "profile",
-      "alias": [],
-      "description": "Melihat profil user dengan RPG stats berbasis gambar Canvas",
       "ownerOnly": false,
       "nsfw": false,
       "disabled": true,
