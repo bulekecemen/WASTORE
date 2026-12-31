@@ -34,6 +34,9 @@ const migrasiBridge = (await import('../src/plugins/migrasi.js')).default;
 const manualPaymentPlugin = (await import('../src/plugins/manualPayment.js')).default;
 const paymentPlugin = (await import('../src/plugins/payment.js')).default;
 const { loadPlugins } = await import('../src/pluginLoader.js');
+const { createNotifier } = await import('../src/notifier.js');
+const { estimateTotal } = await import('../src/order.js');
+const { estimateInvoiceAmount } = await import('../src/services/catalogForm.js');
 
 const sent = [];
 const sock = {
@@ -559,6 +562,170 @@ await test('database: flush mengembalikan status, menulis fsync, dan menyimpan .
   assert.ok(fs.existsSync(path.join(ROOT, 'data/regression-db.json')));
   dbModule.flushDatabase();
   assert.ok(fs.existsSync(path.join(ROOT, 'data/regression-db.json.bak')), '.bak tersimpan');
+});
+
+
+await test('S-03: status uang kritis gagal disimpan melempar error dan record dikembalikan', async () => {
+  const ref = 'TP-S03-1';
+  db.addPendingPurchase({ topupRefId: ref, jid: '628555000030@s.whatsapp.net', status: 'pending', need: 10000, orderPrice: 10000, mode: 'customer_topup' });
+  const originalRename = fs.renameSync;
+  fs.renameSync = () => {
+    const error = new Error('disk penuh');
+    error.code = 'ENOSPC';
+    throw error;
+  };
+  try {
+    assert.throws(
+      () => db.updatePendingPurchase(ref, { status: 'paid' }),
+      (error) => error.code === 'DATABASE_FLUSH_FAILED'
+    );
+    assert.equal(db.getPendingPurchase(ref).status, 'pending', 'record dikembalikan ke status semula');
+    assert.throws(() => dbModule.flushDatabaseOrThrow(), (error) => error.code === 'DATABASE_FLUSH_FAILED');
+  } finally {
+    fs.renameSync = originalRename;
+  }
+  assert.equal(dbModule.flushDatabase(), true);
+  db.deletePendingPurchase(ref);
+});
+
+await test('S-03: pesan sukses order tidak dikirim bila database gagal disimpan', async () => {
+  const ctx = makeCtx('628555000031@s.whatsapp.net');
+  const originalRename = fs.renameSync;
+  fs.renameSync = () => {
+    const error = new Error('disk penuh');
+    error.code = 'ENOSPC';
+    throw error;
+  };
+  sent.length = 0;
+  try {
+    await assert.rejects(
+      paymentService.notifyOrderSuccess(
+        ctx,
+        { row: { id: 1001, displayName: 'Produk' }, price: 10000, quantity: 1, refId: 'ORD-S03-1' },
+        { data: { ref_id: 'ORD-S03-1', status: 'completed', items: [] } }
+      ),
+      (error) => error.code === 'DATABASE_FLUSH_FAILED'
+    );
+    assert.equal(sent.length, 0, 'tidak ada pesan sukses saat penyimpanan gagal');
+  } finally {
+    fs.renameSync = originalRename;
+  }
+  dbModule.flushDatabase();
+});
+
+await test('S-04: notifier memakai outbox idempoten dan tidak mengirim update sama dua kali', async () => {
+  const ref = 'ORD-S04-1';
+  const jid = '628555000032@s.whatsapp.net';
+  db.addOrder({ refId: ref, jid, itemId: 1001, itemName: 'Produk', price: 10000, quantity: 1, status: 'pending', lastStatus: 'pending', terminal: false });
+  const previousHandler = transactionHandler;
+  transactionHandler = async () => ({ data: { ref_id: ref, status: 'paid', items: [] } });
+  sent.length = 0;
+  try {
+    const notifier = createNotifier({ api: fakeApi, logger, getSock: () => sock });
+    await notifier.poll();
+    assert.equal(sent.filter((entry) => entry.to === jid).length, 1, 'update pertama terkirim sekali');
+    // Simulasikan crash setelah kirim sebelum record order sempat diperbarui.
+    db.updateOrder(ref, { status: 'pending', lastStatus: 'pending', terminal: false, licenseHash: null });
+    await notifier.poll();
+    assert.equal(sent.filter((entry) => entry.to === jid).length, 1, 'outbox mencegah pengiriman ulang');
+    assert.equal(db.getOrder(ref).lastStatus, 'paid', 'record disusulkan ke status terbaru');
+  } finally {
+    transactionHandler = previousHandler;
+  }
+});
+
+await test('S-05: nominal rupiah selalu bilangan bulat di order, invoice, dan webhook', async () => {
+  assert.equal(helpers.toRupiah('19999.6'), 20000);
+  assert.equal(helpers.toRupiah('abc'), 0);
+  assert.equal(helpers.roundUpRupiah(19999.1), 20000);
+  assert.equal(estimateTotal({ price: 19999.6 }, { price: 19999.6, quantity: 3 }), 60000);
+  assert.equal(estimateInvoiceAmount(19999.1), 20000);
+
+  const gatewayInstance = new gateway.SekaliPayBalanceGateway({
+    topupBalance: async () => ({ data: { ref_id: 'INV-S05', amount: '20000.6', price: '19999.4', fees: 1.2, status: 'pending' } })
+  });
+  const invoice = await gatewayInstance.createInvoice({ refId: 'INV-S05', amount: 20000, channel: 'QRIS' });
+  assert.equal(invoice.amount, 20001);
+  assert.equal(invoice.price, 19999);
+  assert.equal(invoice.fees, 1);
+
+  const ref = 'TP-S05-1';
+  db.addPendingPurchase({
+    topupRefId: ref,
+    jid: '628555000033@s.whatsapp.net',
+    status: 'pending',
+    need: 20000,
+    orderPrice: 20000,
+    amount: 20000,
+    mode: 'customer_topup',
+    orderSnapshot: {
+      row: { id: 1001, displayName: 'Produk', price: 20000, stock: null, requiredFields: [], validation: { available: false } },
+      quantity: 1,
+      fields: { target: '123' }
+    }
+  });
+  const previousHandler = transactionHandler;
+  transactionHandler = async () => {
+    const error = new Error('NOT_FOUND');
+    error.code = 'HTTP_404';
+    error.status = 404;
+    throw error;
+  };
+  createCalls = 0;
+  sent.length = 0;
+  try {
+    await paymentService.handlePaid(
+      db.getPendingPurchase(ref),
+      { price: 20000.00000001, amount: 20000.00000001, status: 'paid' },
+      { api: fakeApi, sock, logger }
+    );
+    assert.equal(createCalls, 1, 'nominal dengan noise floating point tetap cocok');
+    assert.equal(db.getPendingPurchase(ref), null, 'order selesai diproses');
+  } finally {
+    transactionHandler = previousHandler;
+  }
+});
+
+await test('R-01: body webhook melebihi batas memanggil destroy dan melempar BODY_TOO_LARGE', async () => {
+  const makeBigReq = () => {
+    const fakeReq = {
+      destroyed: false,
+      destroy() {
+        this.destroyed = true;
+      },
+      async *[Symbol.asyncIterator]() {
+        yield Buffer.alloc(700 * 1024);
+        yield Buffer.alloc(700 * 1024);
+      }
+    };
+    return fakeReq;
+  };
+  const req1 = makeBigReq();
+  await assert.rejects(gateway.readBodyLimited(req1, 1024 * 1024), (error) => error.code === 'BODY_TOO_LARGE');
+  assert.equal(req1.destroyed, true, 'req.destroy dipanggil saat body lewat batas');
+
+  const req2 = makeBigReq();
+  await assert.rejects(gateway.readBodyLimited(req2, 1024 * 1024, { destroy: false }), (error) => error.code === 'BODY_TOO_LARGE');
+  assert.equal(req2.destroyed, false, 'mode server menunda destroy sampai respons 413 selesai');
+});
+
+await test('R-02: dedupe webhook menyimpan lebih dari 1000 event dan kedaluwarsa berbasis waktu', async () => {
+  for (let i = 0; i < 1200; i += 1) db.markWebhookEvent(`bulk-event-${i}`);
+  assert.equal(db.hasWebhookEvent('bulk-event-0'), true, 'event lama tidak terhapus oleh batas 1000');
+  assert.equal(db.hasWebhookEvent('bulk-event-1199'), true);
+
+  const realNow = Date.now;
+  let fakeNow = realNow();
+  Date.now = () => fakeNow;
+  try {
+    db.markWebhookEvent('ttl-event-old');
+    fakeNow += 8 * 24 * 60 * 60 * 1000;
+    db.markWebhookEvent('ttl-event-new');
+  } finally {
+    Date.now = realNow;
+  }
+  assert.equal(db.hasWebhookEvent('ttl-event-old'), false, 'event lewat 7 hari dibersihkan');
+  assert.equal(db.hasWebhookEvent('ttl-event-new'), true, 'event baru tetap disimpan');
 });
 
 console.log(`\n${passed} lulus, ${failures.length} gagal.`);

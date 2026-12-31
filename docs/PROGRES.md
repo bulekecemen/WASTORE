@@ -20,7 +20,7 @@ Temuan dokumentasi yang belum dikonfirmasi: `MIGRASI.md` menyebut 1140 entri dan
 
 - `scripts/feature-harness.js`: socket WhatsApp tiruan, `fetch` dimock, menguji perintah utama dan entri aktif manifest (tanpa argumen, argumen contoh/salah, non-owner). Shim kosong/stub dan URL placeholder `.invalid` tidak dianggap lulus.
 - Output: `docs/MATRIKS_FITUR.csv` dan `docs/HARNESS_SUMMARY.json`.
-- `scripts/regression-test.js` (`npm test`): 17 tes regresi untuk bug yang diperbaiki.
+- `scripts/regression-test.js` (`npm test`): 23 tes regresi untuk bug yang diperbaiki.
 - Catatan kejujuran: status **LULUS** berarti perintah merespons tanpa error dan tanpa stub/placeholder pada skenario harness; bukan bukti uji end-to-end di WhatsApp asli atau dengan API produksi.
 
 ### Ringkasan status matriks terakhir
@@ -59,8 +59,12 @@ GAGAL pada migrasi umumnya karena sumber masih memakai endpoint placeholder `.in
 ### Stabilitas
 
 - T-04: shutdown async (stop poller, notifier, webhook server, jadibot, socket, flush DB, release lock, timeout 8 detik).
-- S-03: `flushDatabase` mengembalikan status, fsync file + direktori, salinan `.bak`, dan `getLastFlushError()`.
+- S-03: `flushDatabase` mengembalikan status, fsync file + direktori, salinan `.bak`, dan `getLastFlushError()`. Status uang kritis kini memanggil `applyRecordPatch`: flush gagal → record dikembalikan ke keadaan semula dan melempar `DATABASE_FLUSH_FAILED`. `flushDatabaseOrThrow()` dipakai sebelum pesan sukses order (`notifyOrderSuccess`), saat membuat order/PAID jadibot, dan approval manual menulis order + status `approved` dalam satu flush sebelum user diberi tahu.
 - S-02: `pluginLoader` menangani error per plugin dan melaporkan `plugins.failed`.
+- S-04: notifier memakai outbox persisten `notificationOutbox` dengan idempotency key `order:<ref>:<status>:<terminal>:<hash>` / `topup:<ref>:<status>:<terminal>`. Status terkirim disimpan sebelum record order/topup diperbarui, sehingga crash setelah kirim tidak mengirim ulang update yang sama. Jaminan: **at-least-once** (crash di antara kirim dan `markNotificationSent` masih bisa mengirim ulang; didokumentasikan).
+- S-05: helper `toRupiah()` dan `roundUpRupiah()` di `src/helpers.js`. Semua nominal order, invoice gateway, tagihan, kredit, dan perbandingan nominal webhook dikonversi ke integer rupiah; harga gateway pecahan ditolak (`fetchFinalOrderPrice`) dan pembulatan hanya terjadi di helper.
+- R-01: `readBodyLimited` memanggil `req.destroy()` saat body melewati batas; server webhook mengirim 413 dengan `Connection: close` lalu menghancurkan request setelah respons selesai.
+- R-02: `webhookEvents` tidak lagi dipotong di 1000 entri; ID disimpan dengan masa berlaku 7 hari dan dibersihkan berdasarkan waktu.
 - Runtime: `touchUser` menjaga data pengguna; migrasi `giveaway` manifest diperbaiki; loader migrasi mendukung nama array dan perintah bertitik (`ganti-bot-*.jpg`).
 
 ### Fungsi & Pengalaman Pengguna
@@ -72,18 +76,14 @@ GAGAL pada migrasi umumnya karena sumber masih memakai endpoint placeholder `.in
 
 ## Tes & Verifikasi Terakhir
 
-- `npm run check`: lulus.
-- `npm test`: 17 lulus, 0 gagal.
+- `npm run check`: 1473/1473 file lulus.
+- `npm test`: 23 lulus, 0 gagal.
 - `npm run smoke`: 191 lulus, 0 gagal.
 - `npm run harness`: selesai, 1281 baris matriks ditulis ulang.
 
 ## Sisa Temuan / Belum Selesai
 
-- S-04: notifikasi dobel setelah crash (dedup belum persisten) — belum diperbaiki.
-- S-05: perhitungan uang sebagian masih memakai float — belum diperbaiki menyeluruh.
-- S-03 lanjutan: pemanggil kritikal belum semuanya mewajibkan gagal saat flush gagal.
-- R-01: body limit webhook belum memanggil `req.destroy()`.
-- R-02: batas event webhook belum diubah.
+- S-04, S-05, S-03, R-01, R-02 sudah ditutup dengan tes regresi (lihat bagian Tahap 3).
 - Kontrak API SekaliPay yang belum jelas (harga di `POST /v1/trx`, `purchase_check`, arti `price`/`amount` webhook, endpoint refund, `POST /v1/balance` pelanggan) — tidak dikarang.
 - Selisih angka `MIGRASI.md` vs manifest — menunggu konfirmasi.
 - Fitur migrasi dengan endpoint placeholder `.invalid`, API key pihak ketiga, atau media WhatsApp asli tidak bisa disebut berfungsi sampai endpoint/key/perangkat tersedia.
