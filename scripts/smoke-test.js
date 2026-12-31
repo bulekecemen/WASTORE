@@ -7661,6 +7661,279 @@ await test('review 58: perwakilan handler dari beberapa kategori migrasi berjala
   assert.equal(unknown.handled, false, 'perintah tak dikenal tidak ditangani');
 });
 
+await test('review 59: database plugin migrasi terpisah per scope jadibot', async () => {
+  const { runInScope } = await import('../src/services/scope.js');
+  const { getDatabase } = await import('../src/migrasi/compat/lib/database.js');
+  const jid = '628999900001';
+  const main = getDatabase();
+  main.setUser(jid, { name: 'Main' });
+  const stamp = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+  const scopeA = { key: `testA${stamp}` };
+  const scopeB = { key: `testB${stamp}` };
+  try {
+    assert.equal(runInScope(scopeA, () => getDatabase().getUser(jid)), null, 'scope A tidak membaca user bot utama');
+    const instA = runInScope(scopeA, () => {
+      const scoped = getDatabase();
+      scoped.setUser(jid, { name: 'Instance A' });
+      return scoped;
+    });
+    assert.notEqual(instA, main, 'instance berbeda per scope');
+    assert.equal(main.getUser(jid).name, 'Main', 'data bot utama tidak berubah');
+    assert.equal(runInScope(scopeA, () => getDatabase().getUser(jid).name), 'Instance A', 'scope A membaca datanya sendiri');
+    assert.equal(runInScope(scopeB, () => getDatabase().getUser(jid)), null, 'scope B tidak membaca data scope A');
+    assert.equal(runInScope(scopeB, () => getDatabase()) !== instA, true, 'scope B memakai instance sendiri');
+  } finally {
+    main.deleteUser(jid);
+    fs.rmSync(`data/migrasi-store-${scopeA.key}.json`, { force: true });
+    fs.rmSync(`data/migrasi-store-${scopeB.key}.json`, { force: true });
+  }
+});
+
+await test('review 60: penyewa jadibot bukan admin grup otomatis', async () => {
+  const { runInstanceMessage } = await import('../src/services/jadibot/instancePipeline.js');
+  const number = '6287700001901';
+  const ownerJid = '6287700001902@s.whatsapp.net';
+  const adminJid = '6287700001903@s.whatsapp.net';
+  const groupJid = '6287700001904@g.us';
+  const botJid = `${number}@s.whatsapp.net`;
+  const participants = [
+    { id: ownerJid, jid: ownerJid, admin: null },
+    { id: adminJid, jid: adminJid, admin: 'admin' },
+    { id: botJid, jid: botJid, admin: 'admin' }
+  ];
+  const sock = {
+    user: { id: botJid },
+    async groupMetadata() {
+      return { subject: 'Grup Uji', participants };
+    },
+    async sendMessage() {
+      return { key: { id: 'm1' } };
+    }
+  };
+  const record = { key: number, number, ownerJid, prefix: '!' };
+  const seen = [];
+  const plugin = {
+    name: 'probe',
+    async onMessage(ctx) {
+      seen.push({ isOwner: ctx.isOwner, isAdmin: ctx.isAdmin });
+      return true;
+    }
+  };
+  const msg = (sender) => ({
+    key: { remoteJid: groupJid, participant: sender, fromMe: false },
+    pushName: 'Uji',
+    message: { conversation: 'tes' }
+  });
+
+  await runInstanceMessage({ record, message: msg(ownerJid), socket: sock, logger, plugins: [plugin] });
+  await runInstanceMessage({ record, message: msg(adminJid), socket: sock, logger, plugins: [plugin] });
+  assert.equal(seen[0].isOwner, true, 'penyewa tetap owner bot instance');
+  assert.equal(seen[0].isAdmin, false, 'penyewa bukan admin grup jika bukan admin');
+  assert.equal(seen[1].isAdmin, true, 'admin grup asli tetap dikenali');
+});
+
+await test('review 61: tombol cek status pembayaran menolak transaksi pengguna lain', async () => {
+  const { default: paymentPlugin } = await import('../src/plugins/payment.js');
+  const ref = 'TP-OWNERSHIP-REVIEW61';
+  const victim = '628777700001@s.whatsapp.net';
+  const attacker = '628777700002@s.whatsapp.net';
+  db.addTopup({ refId: ref, jid: victim, status: 'pending', amount: 50000, price: 50000 });
+  db.addPendingPurchase({ topupRefId: ref, jid: victim, status: 'pending', amount: 50000, price: 50000, need: 50000, orderPrice: 50000 });
+  let apiCalled = false;
+  const replies = [];
+  const ctx = {
+    sock: { sendMessage: async () => ({ key: { id: 'x' } }) },
+    jid: attacker,
+    userJid: attacker,
+    message: { key: { remoteJid: attacker } },
+    api: {
+      async transaction() {
+        apiCalled = true;
+        return { data: { ref_id: ref, status: 'paid', price: 50000, amount: 50000, buyer: 'rahasia' } };
+      }
+    },
+    logger,
+    isOwner: false,
+    async sendText(text) {
+      replies.push(String(text));
+    },
+    async sendButtons(payload) {
+      replies.push(JSON.stringify(payload));
+    }
+  };
+  try {
+    await paymentPlugin.onButton(ctx, { id: `payment:check:${ref}` });
+    assert.equal(apiCalled, false, 'gateway tidak dipanggil untuk transaksi milik orang lain');
+    assert.match(replies.join('\n'), /tidak ditemukan/i, 'pengguna lain mendapat pesan tidak ditemukan');
+  } finally {
+    db.deletePendingPurchase(ref);
+  }
+});
+
+await test('review 62: approve manual ganda bersamaan hanya membuat satu order', async () => {
+  const u = makeCtx('3838383@s.whatsapp.net');
+  const owner = makeCtx('6281234567890@s.whatsapp.net', ['6281234567890@s.whatsapp.net']);
+  sent.length = 0;
+  await press(u, 'buy:1001');
+  await press(u, 'pay:manual');
+  const refId = getSession(`order:${u.jid}`).manualOrderId;
+  const proof = {
+    key: { id: 'proof-dup', remoteJid: u.jid, fromMe: false },
+    message: { imageMessage: { caption: 'bukti', mimetype: 'image/jpeg' } }
+  };
+  await sendText({ ...u, message: proof }, 'bukti');
+  const start = mock.requests.length;
+  sent.length = 0;
+  await Promise.all([press(owner, `admin:approve:${refId}`), press(owner, `admin:approve:${refId}`)]);
+  const creates = mock.requests
+    .slice(start)
+    .filter((r) => r.method === 'POST' && r.path === '/v1/trx' && r.body?.ref_id === refId);
+  assert.equal(creates.length, 1, 'order gateway hanya dibuat sekali');
+  assert.equal(db.getManualOrder(refId).status, 'approved');
+});
+
+await test('review 63: URL gateway menolak IPv4-mapped IPv6 loopback dan privat', async () => {
+  const { isValidBaseUrl } = await import('../src/services/jadibot/gatewayVault.js');
+  assert.equal(isValidBaseUrl('https://[::ffff:127.0.0.1]/api'), false, 'mapped loopback ditolak');
+  assert.equal(isValidBaseUrl('https://[::ffff:10.0.0.5]/api'), false, 'mapped private ditolak');
+  assert.equal(isValidBaseUrl('https://[::ffff:7f00:1]/api'), false, 'mapped hex loopback ditolak');
+  assert.equal(isValidBaseUrl('https://api.sekalipay.test/api'), true, 'host publik https tetap diterima');
+});
+
+await test('review 64: penyimpanan plugin migrasi ditulis atomik dengan izin 0600', async () => {
+  const { runInScope } = await import('../src/services/scope.js');
+  const { default: migrasiStore } = await import('../src/migrasi/adapters/store.js');
+  const scope = { key: `testMode${Date.now()}${Math.floor(Math.random() * 1000)}` };
+  const file = `data/migrasi-store-${scope.key}.json`;
+  try {
+    runInScope(scope, () => migrasiStore.set('sample', { saldo: 12345 }));
+    const stat = fs.statSync(file);
+    assert.equal(stat.mode & 0o777, 0o600, 'file data plugin migrasi hanya bisa dibaca pemilik');
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(parsed.sample, { saldo: 12345 });
+    assert.equal(fs.existsSync(`${file}.tmp`), false, 'file sementara sudah di-rename');
+  } finally {
+    fs.rmSync(file, { force: true });
+    fs.rmSync(`${file}.tmp`, { force: true });
+  }
+});
+
+await test('review 65: handlePaid bersamaan untuk tagihan yang sama hanya membuat satu order', async () => {
+  const { handlePaid } = await import('../src/services/paymentService.js');
+  const ref = 'TP-RACE-REVIEW65';
+  const record = db.addPendingPurchase({
+    topupRefId: ref,
+    jid: 'user65@s.whatsapp.net',
+    status: 'paid',
+    mode: 'customer_topup',
+    need: 45000,
+    orderPrice: 45000,
+    price: 45000,
+    amount: 45000,
+    topupCredit: 0,
+    topupRefId: ref,
+    orderSnapshot: { row: { id: 1001, displayName: 'Produk', price: 45000, stock: 0 }, quantity: 1, fields: {}, price: 45000, orderPrice: 45000 }
+  });
+  db.addTopup({ refId: ref, jid: 'user65@s.whatsapp.net', status: 'paid', amount: 45000, price: 45000, terminal: true });
+  const start = mock.requests.length;
+  sent.length = 0;
+  await Promise.all([
+    handlePaid(record, { price: 45000, amount: 45000, status: 'paid' }, { api, sock, logger }),
+    handlePaid(record, { price: 45000, amount: 45000, status: 'paid' }, { api, sock, logger })
+  ]);
+  const creates = mock.requests.slice(start).filter((r) => r.method === 'POST' && r.path === '/v1/trx');
+  assert.equal(creates.length, 1, 'order gateway hanya dibuat sekali walau dipanggil bersamaan');
+});
+
+await test('review 66: toko jadibot tidak bisa membaca file di luar folder medianya', async () => {
+  const number = '6287700002001';
+  const ownerJid = '6287700002002@s.whatsapp.net';
+  const secretFile = 'data/smoke-secret-review66.txt';
+  fs.mkdirSync('data', { recursive: true });
+  fs.writeFileSync(secretFile, 'RAHASIA-BOT-UTAMA');
+  db.setJbInstance(number, {
+    ownerJid,
+    ownerNumber: '6287700002002',
+    number,
+    status: 'ACTIVE',
+    storeActive: true,
+    storeExpiresAt: Date.now() + 86_400_000,
+    expiresAt: Date.now() + 86_400_000,
+    prefix: '!'
+  });
+  const added = jbStore.addProduct(number, { nama: 'Bocor', harga: 1000, stok: 1, gambar: secretFile });
+  const replies = [];
+  const sock = {
+    user: { id: `${number}@s.whatsapp.net` },
+    async sendMessage(jid, payload) {
+      replies.push(payload);
+      return { key: { id: 'x' } };
+    }
+  };
+  try {
+    await handleInstanceCommand({
+      record: db.getJbInstance(number),
+      message: { key: { remoteJid: ownerJid, fromMe: false }, pushName: 'Tes', message: { conversation: '!store' } },
+      reply: async (payload) => sock.sendMessage(ownerJid, typeof payload === 'string' ? { text: payload } : payload),
+      sock,
+      logger
+    });
+    const leaked = replies.some((payload) => payload?.image && Buffer.from(payload.image).toString('utf8').includes('RAHASIA'));
+    assert.equal(leaked, false, 'file rahasia tidak boleh dikirim sebagai gambar produk');
+    const storedGambar = added.product?.gambar || jbStore.getProduct(number, added.product.id)?.gambar || '';
+    assert.equal(String(storedGambar).includes('smoke-secret-review66'), false, 'path di luar folder media ditolak');
+  } finally {
+    fs.rmSync(secretFile, { force: true });
+  }
+});
+
+await test('review 67: loader migrasi menghormati ownerOnly dari plugin sumber', async () => {
+  const { default: migrasiPlugin } = await import('../src/plugins/migrasi.js');
+  const { getMigrasiPlugin } = await import('../src/migrasi/loader.js');
+  await migrasiPlugin.init();
+  const plugin = getMigrasiPlugin('testai');
+  assert.ok(plugin, 'plugin testai termuat');
+  assert.equal(plugin.config.isOwner, true, 'plugin sumber dengan ownerOnly wajib dianggap owner-only');
+});
+
+await test('review 68: sesi kedaluwarsa pada scope jadibot dihapus dari memori', async () => {
+  const { runInScope } = await import('../src/services/scope.js');
+  const { setSession, getSession, sessionCount } = await import('../src/state.js');
+  const scope = { key: 'review68scope' };
+  const before = sessionCount();
+  runInScope(scope, () => {
+    setSession('review68', { value: 1 }, -1);
+    assert.equal(getSession('review68'), null, 'sesi kedaluwarsa mengembalikan null');
+  });
+  assert.equal(sessionCount(), before, 'entri sesi kedaluwarsa scope tidak tertinggal di memori');
+});
+
+await test('review 69: plugin upscale menolak URL lokal dan tidak mengambilnya (SSRF)', async () => {
+  const { default: upscalePlugin } = await import('../src/migrasi/plugins/image/upscale.js');
+  const originalFetch = globalThis.fetch;
+  let fetched = null;
+  globalThis.fetch = async (url) => {
+    fetched = String(url);
+    throw new Error('fetch dipanggil untuk URL lokal');
+  };
+  const replies = [];
+  const m = {
+    chat: 'review69@s.whatsapp.net',
+    prefix: '.',
+    text: '.upscale http://127.0.0.1:3000/proof',
+    quoted: null,
+    reply: async (text) => replies.push(String(text)),
+    react: async () => null
+  };
+  try {
+    await upscalePlugin.handler(m, { sock: { sendMessage: async () => ({}) }, config: { command: { prefix: '.' } } });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.equal(fetched, null, 'URL loopback tidak boleh di-fetch');
+  assert.ok(replies.some((text) => /tidak diizinkan|URL/i.test(text)), 'user mendapat pesan penolakan URL');
+});
+
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {

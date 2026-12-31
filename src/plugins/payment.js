@@ -272,6 +272,12 @@ async function handleCheckStatus(ctx, refId, { fromRetry = false } = {}) {
     await ctx.sendText('Ref tagihan tidak ditemukan.');
     return;
   }
+  const record =
+    db.getPendingPurchase(refId) || db.getTopup(refId) || db.getOrder(refId) || null;
+  if (!isOwner(ctx) && (!record || record.jid !== userJidOf(ctx))) {
+    await ctx.sendText('Transaksi tidak ditemukan.');
+    return;
+  }
   try {
     const result = await checkPaymentByRef(ctx, refId);
     if (result.resumed) {

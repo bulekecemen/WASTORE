@@ -24,8 +24,13 @@ function load(scopeKey) {
 }
 
 function persist(scopeKey, data) {
-  fs.mkdirSync(dataDir, { recursive: true });
-  fs.writeFileSync(fileFor(scopeKey), JSON.stringify(data, null, 2));
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const target = fileFor(scopeKey);
+  const tmp = `${target}.tmp`;
+  // Tulis atomik dan batasi izin file karena berisi data pelanggan.
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+  fs.chmodSync(tmp, 0o600);
+  fs.renameSync(tmp, target);
 }
 
 const currentFileKey = () => {

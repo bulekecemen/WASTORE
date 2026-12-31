@@ -2,8 +2,27 @@
  * Add-on Store untuk jadibot. Data produk dipisah per instance_number,
  * sehingga instance lain tidak bisa membaca atau mengubah data ini.
  */
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import db from '../../db.js';
 import { makeRefId } from '../../helpers.js';
+import config from '../../../config.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+
+/** Folder gambar milik satu instance jadibot. */
+export function productMediaRoot(number) {
+  return path.resolve(ROOT, config.jadibot?.mediaDir || 'data/jadibot-media', String(number || '').replace(/\D/g, ''));
+}
+
+/** Hanya path di dalam folder media instance sendiri yang boleh dipakai sebagai gambar produk. */
+export function isSafeProductImage(number, value) {
+  const raw = String(value || '').trim();
+  if (!raw) return true;
+  const target = path.resolve(ROOT, raw);
+  const root = productMediaRoot(number);
+  return target.startsWith(root + path.sep);
+}
 
 export const ORDER_STATUSES = ['PENDING', 'PROCESSING', 'DONE', 'CANCELED'];
 // Kunci stok sementara saat checkout agar dua request bersamaan tidak minus.
@@ -40,7 +59,7 @@ export function addProduct(number, { nama, harga, stok = 0, kategori = 'Umum', g
     harga: Math.round(price),
     stok: Math.floor(stock),
     kategori: String(kategori || 'Umum').trim().slice(0, 30) || 'Umum',
-    gambar: String(gambar || '').trim().slice(0, 300),
+    gambar: isSafeProductImage(number, gambar) ? String(gambar || '').trim().slice(0, 300) : '',
     lockedUntil: 0,
     createdAt: Date.now()
   });
@@ -63,7 +82,9 @@ export function editProduct(number, id, patch = {}) {
     next.stok = Math.floor(stock);
   }
   if (patch.kategori !== undefined) next.kategori = String(patch.kategori).trim().slice(0, 30) || next.kategori;
-  if (patch.gambar !== undefined) next.gambar = String(patch.gambar).trim().slice(0, 300);
+  if (patch.gambar !== undefined) {
+    if (isSafeProductImage(number, patch.gambar)) next.gambar = String(patch.gambar).trim().slice(0, 300);
+  }
   const product = db.setJbStoreProduct(number, id, next);
   return { ok: true, product };
 }

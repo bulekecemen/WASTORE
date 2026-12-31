@@ -111,7 +111,20 @@ function isPrivateHost(host = '') {
     const value = host.toLowerCase();
     if (value === '::' || value === '::1') return true;
     if (value.startsWith('fc') || value.startsWith('fd') || value.startsWith('fe80')) return true;
-    if (value.startsWith('::ffff:')) return isPrivateHost(value.slice(7));
+    if (value.startsWith('::ffff:')) {
+      const rest = value.slice(7);
+      if (rest.includes('.')) return isPrivateHost(rest);
+      // Bentuk hex hasil normalisasi URL, mis. ::ffff:7f00:1 (127.0.0.1).
+      const hex = rest.split(':');
+      if (hex.length === 2) {
+        const hi = Number.parseInt(hex[0], 16);
+        const lo = Number.parseInt(hex[1], 16);
+        if (Number.isFinite(hi) && Number.isFinite(lo)) {
+          return isPrivateHost(`${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`);
+        }
+      }
+      return true;
+    }
     return false;
   }
   return false;

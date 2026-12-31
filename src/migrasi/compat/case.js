@@ -7,7 +7,7 @@ let cachedCases = null;
 
 function loadCases() {
   if (cachedCases) return cachedCases;
-  const file = path.join(__dirname, '../../data/cases.json');
+  const file = path.join(__dirname, '../static/cases.json');
   try {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
     cachedCases = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.cases) ? parsed.cases : [];

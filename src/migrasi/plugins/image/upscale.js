@@ -1,3 +1,7 @@
+import { isSafePublicHttpUrl } from "../../compat/lib/utils.js";
+
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
 const pluginConfig = {
   name: "upscale",
   alias: ["hd", "enhance", "upscaler"],
@@ -36,10 +40,14 @@ async function getInputBuffer(m) {
   const args = m.text?.split(" ").slice(1) || [];
   const url = args[0];
   if (url && /^https?:\/\//i.test(url)) {
+    if (!isSafePublicHttpUrl(url)) throw new Error("URL gambar tidak diizinkan. Gunakan URL publik http/https.");
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Gagal ambil gambar dari URL (status ${res.status})`);
+    const declared = Number(res.headers.get("content-length") || 0);
+    if (declared > MAX_IMAGE_BYTES) throw new Error("Gambar terlalu besar (maks 10 MB).");
     const arrayBuf = await res.arrayBuffer();
     const buffer = Buffer.from(arrayBuf);
+    if (buffer.length > MAX_IMAGE_BYTES) throw new Error("Gambar terlalu besar (maks 10 MB).");
     const mime = res.headers.get("content-type") || "image/jpeg";
     return { buffer, mime };
   }

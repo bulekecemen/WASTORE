@@ -235,7 +235,24 @@ function buildOwnerSummary(record, message) {
   ].join('\n');
 }
 
+// Cegah dua klik Approve bersamaan memproses order yang sama dua kali.
+const approvingManualOrders = new Set();
+
 export async function approveManualOrder(ctx, refId) {
+  const key = String(refId);
+  if (approvingManualOrders.has(key)) {
+    await ctx.sendText(`⏳ Order manual *${refId}* sedang diproses. Tunggu sebentar.`);
+    return;
+  }
+  approvingManualOrders.add(key);
+  try {
+    await processManualApproval(ctx, refId);
+  } finally {
+    approvingManualOrders.delete(key);
+  }
+}
+
+async function processManualApproval(ctx, refId) {
   const record = db.getManualOrder(refId);
   if (!record) {
     await ctx.sendText(`Order manual *${refId}* tidak ditemukan.`);

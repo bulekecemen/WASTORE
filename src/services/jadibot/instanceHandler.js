@@ -564,7 +564,9 @@ export function handleInstanceCommand({ record, message, reply, sendList, now = 
       .map((item) => `• *${item.id}* ${truncate(item.nama, 40)} — ${formatRupiah(item.harga)} (stok ${item.stok}) [${item.kategori}]`);
     const textKatalog = `🛒 *Katalog Toko*\n\n${lines.join('\n')}\n\nCheckout: *${prefix}checkout <id> [jumlah]*`;
     // Kirim gambar produk utama bila ada.
-    const withImage = products.find((item) => item.gambar && fs.existsSync(item.gambar));
+    const withImage = products.find(
+      (item) => item.gambar && store.isSafeProductImage(number, item.gambar) && fs.existsSync(item.gambar)
+    );
     if (withImage) {
       try {
         const image = fs.readFileSync(withImage.gambar);

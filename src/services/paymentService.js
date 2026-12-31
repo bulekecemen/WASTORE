@@ -732,7 +732,21 @@ async function notifyUser(userCtx, { title, body, buttons = [] }) {
   }
 }
 
-export async function handlePaid(record, data, { api, sock, logger }) {
+// Cegah webhook dan poller memproses tagihan yang sama bersamaan.
+const processingPaidRefs = new Set();
+
+export async function handlePaid(record, data, options) {
+  const key = String(record?.topupRefId || '');
+  if (key && processingPaidRefs.has(key)) return;
+  if (key) processingPaidRefs.add(key);
+  try {
+    return await processPaidRecord(record, data, options);
+  } finally {
+    if (key) processingPaidRefs.delete(key);
+  }
+}
+
+async function processPaidRecord(record, data, { api, sock, logger }) {
   db.updateTopup(record.topupRefId, {
     status: 'paid',
     lastStatus: 'paid',

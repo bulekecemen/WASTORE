@@ -16,7 +16,7 @@ export function getSession(key) {
   if (!session) return null;
 
   if (Date.now() > session._expiresAt) {
-    sessions.delete(key);
+    sessions.delete(sessionKey(key));
     return null;
   }
 

@@ -1,4 +1,5 @@
 import migrasiStore from '../../adapters/store.js';
+import { currentScope } from '../../../services/scope.js';
 
 const DEFAULTS = {
   users: {},
@@ -259,10 +260,18 @@ class Database {
   get partner() { return this.data.partner; }
 }
 
-let dbInstance = null;
+// Satu instance Database per scope (bot utama atau bot jadibot) agar data
+// plugin migrasi tidak tercampur antar instance.
+const dbInstances = new Map();
 
 function getDatabase() {
-  if (!dbInstance) dbInstance = new Database();
+  const scope = currentScope();
+  const key = scope?.key ? String(scope.key) : 'main';
+  let dbInstance = dbInstances.get(key);
+  if (!dbInstance) {
+    dbInstance = new Database();
+    dbInstances.set(key, dbInstance);
+  }
   return dbInstance;
 }
 

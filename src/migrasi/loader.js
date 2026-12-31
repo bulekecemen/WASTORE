@@ -125,7 +125,7 @@ export async function loadMigrasiPlugins() {
           failed.push({ file: entry.file, reason: `perintah ganda: ${clash}` });
           continue;
         }
-        if (entry.ownerOnly || entry.nsfw) plugin.config.isOwner = true;
+        if (entry.ownerOnly || entry.nsfw || plugin.config.ownerOnly) plugin.config.isOwner = true;
         for (const name of commands) registry.set(name, plugin);
         loaded.push(plugin);
         if (!entry.nsfw) registerGroup(entry.category, { config: plugin.config });

@@ -184,7 +184,9 @@ export async function runInstanceMessage({
       const isMainOwner =
         Boolean(isOwnerDevice) === false && allSenderIds.some((id) => mainOwnerNumbers.includes(getSenderNumber(id)));
       const senderIsBot = isGroup && isBotIdentity(socket, allSenderIds);
-      const senderAdmin = isGroup ? owner || Boolean(senderMember?.isAdmin) || senderIsBot : owner;
+      // Di grup, admin ditentukan dari data peserta grup. Penyewa bot bukan
+      // admin grup hanya karena dia pemilik bot instance.
+      const senderAdmin = isGroup ? Boolean(senderMember?.isAdmin) || senderIsBot : owner;
       const botIds = collectBotIds(socket);
       const trimmedText = text.trim();
       const isCommand = isGroup
