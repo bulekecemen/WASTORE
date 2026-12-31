@@ -30,6 +30,16 @@ export const formatRupiah = (value) => {
 
 export const cleanNumber = (value = '') => String(value).replace(/[^\d]/g, '');
 
+/** Samarkan JID/nomor untuk log: 6281234567890@s.whatsapp.net -> 6281****890@s.whatsapp.net. */
+export function maskJid(value = '') {
+  const raw = String(value || '').trim();
+  if (!raw) return '-';
+  const [local, domain] = raw.split('@');
+  const digits = local.replace(/\D/g, '');
+  const masked = digits.length >= 8 ? `${digits.slice(0, 4)}****${digits.slice(-3)}` : '***';
+  return domain ? `${masked}@${domain}` : masked;
+}
+
 // Format tanggal ISO ke WIB yang mudah dibaca. Mengembalikan string asli jika tidak valid.
 export function formatDateTimeLoose(value) {
   if (!value) return '-';
@@ -235,7 +245,20 @@ export async function sendButtons(
     }
   };
 
-  return sock.sendMessage(jid, payload, finalOptions);
+  try {
+    return await sock.sendMessage(jid, payload, finalOptions);
+  } catch (error) {
+    // Perangkat yang menolak pesan interaktif tetap mendapat pilihan dalam teks.
+    const lines = [title, body];
+    quickButtons.forEach((button, index) => lines.push(`${index + 1}. ${button.text}`));
+    linkButtons.forEach((button) => lines.push(`${button.text}: ${button.url}`));
+    if (footer) lines.push(footer);
+    try {
+      return await sock.sendMessage(jid, { text: lines.filter(Boolean).join('\n\n') }, finalOptions);
+    } catch {
+      throw error;
+    }
+  }
 }
 
 /**
@@ -297,26 +320,45 @@ export async function sendList(
     );
   }
 
-  return sock.sendMessage(
-    jid,
-    {
-      interactive: {
-        header: image ? { image } : title ? { title: truncate(title, 60) } : undefined,
-        body: truncate(body || '', 1024),
-        footer: footer ? truncate(footer, 60) : undefined,
-        nativeFlow: {
-          buttons: [
-            {
-              type: 'single_select',
-              title: truncate(buttonText, 20),
-              sections: limitedSections
-            }
-          ]
+  try {
+    return await sock.sendMessage(
+      jid,
+      {
+        interactive: {
+          header: image ? { image } : title ? { title: truncate(title, 60) } : undefined,
+          body: truncate(body || '', 1024),
+          footer: footer ? truncate(footer, 60) : undefined,
+          nativeFlow: {
+            buttons: [
+              {
+                type: 'single_select',
+                title: truncate(buttonText, 20),
+                sections: limitedSections
+              }
+            ]
+          }
         }
+      },
+      finalOptions
+    );
+  } catch (error) {
+    // Fallback teks bila list interaktif ditolak perangkat.
+    const lines = [title, body];
+    let number = 1;
+    for (const section of limitedSections) {
+      lines.push(`*${section.title}*`);
+      for (const row of section.rows) {
+        lines.push(`${number}. ${row.title}${row.description ? ` — ${row.description}` : ''}`);
+        number += 1;
       }
-    },
-    finalOptions
-  );
+    }
+    if (footer) lines.push(footer);
+    try {
+      return await sock.sendMessage(jid, { text: lines.filter(Boolean).join('\n') }, finalOptions);
+    } catch {
+      throw error;
+    }
+  }
 }
 
 // Pecah pesan panjang agar tidak melebihi batas WhatsApp.

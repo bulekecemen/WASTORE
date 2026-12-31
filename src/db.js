@@ -78,16 +78,50 @@ function load() {
 let data = load();
 let saveTimer = null;
 
+let lastFlushError = null;
+
+export function getLastFlushError() {
+  return lastFlushError;
+}
+
 export function flushDatabase() {
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     const tmp = `${filePath}.tmp`;
     // File DB berisi data pelanggan: tulis dengan permission ketat (0600).
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
-    fs.chmodSync(tmp, 0o600);
+    const fd = fs.openSync(tmp, 'w', 0o600);
+    try {
+      fs.writeFileSync(fd, JSON.stringify(data, null, 2));
+      fs.fchmodSync(fd, 0o600);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    // Simpan salinan database terakhir yang valid sebelum mengganti file utama.
+    if (fs.existsSync(filePath)) {
+      try {
+        fs.copyFileSync(filePath, `${filePath}.bak`);
+      } catch {
+        // Salinan cadangan gagal tidak boleh menghalangi penyimpanan utama.
+      }
+    }
     fs.renameSync(tmp, filePath);
+    try {
+      const dirFd = fs.openSync(path.dirname(filePath), 'r');
+      try {
+        fs.fsyncSync(dirFd);
+      } finally {
+        fs.closeSync(dirFd);
+      }
+    } catch {
+      // fsync direktori tidak didukung di semua sistem file.
+    }
+    lastFlushError = null;
+    return true;
   } catch (error) {
+    lastFlushError = error;
     console.error(`Gagal menyimpan database: ${error.message}`);
+    return false;
   }
 }
 
@@ -219,7 +253,13 @@ const db = {
   },
 
   listBroadcastUsers() {
-    return Object.values(data.users).filter((user) => !user.optOut);
+    // Hanya chat pribadi yang pernah menghubungi bot; JID grup tidak boleh menerima broadcast.
+    return Object.values(data.users).filter(
+      (user) =>
+        !user.optOut &&
+        typeof user.jid === 'string' &&
+        /@(s\.whatsapp\.net|lid)$/i.test(user.jid)
+    );
   },
 
   userCount() {

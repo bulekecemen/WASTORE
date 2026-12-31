@@ -1,6 +1,6 @@
 import config from '../../config.js';
 import { formatRupiah, sendLongText, truncate, makeRefId, cleanDigits, userJidOf } from '../helpers.js';
-import { getSession, setSession, updateSession, clearSession } from '../state.js';
+import { getSession, setSession, updateSession, clearSession, wasSessionExpired } from '../state.js';
 import { formatTopup, isTopupTerminal } from '../order.js';
 import { unwrapData, isNotFoundError } from '../sekalipay.js';
 import { toUserMessage } from '../errors.js';
@@ -30,7 +30,13 @@ export default {
 
     const key = keyFor(userJidOf(ctx));
     const session = getSession(key);
-    if (!session || session.step !== 'amount') return false;
+    if (!session || session.step !== 'amount') {
+      if (!session && wasSessionExpired(key) && !trimmed.startsWith(prefix) && !trimmed.startsWith('/')) {
+        await ctx.sendText('⏰ Sesi top up sudah berakhir. Ketik *!topup* untuk mulai lagi.');
+        return true;
+      }
+      return false;
+    }
 
     if (CANCEL_TEXT.test(lower)) {
       clearSession(key);
