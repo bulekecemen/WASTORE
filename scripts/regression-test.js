@@ -634,6 +634,46 @@ await test('S-04: notifier memakai outbox idempoten dan tidak mengirim update sa
   }
 });
 
+await test('S-03: markNotificationSent rollback saat flush gagal', async () => {
+  const id = 'order:ORD-OUTBOX-1:paid:1:abc';
+  db.enqueueNotification(id, { kind: 'order', refId: 'ORD-OUTBOX-1', jid: '628555000039@s.whatsapp.net' });
+  dbModule.flushDatabase();
+  const originalRename = fs.renameSync;
+  fs.renameSync = () => {
+    const error = new Error('disk penuh');
+    error.code = 'ENOSPC';
+    throw error;
+  };
+  try {
+    assert.throws(
+      () => db.markNotificationSent(id),
+      (error) => error.code === 'DATABASE_FLUSH_FAILED'
+    );
+    const item = db.getNotification(id);
+    assert.equal(item.sentAt, null, 'sentAt dikembalikan');
+    assert.equal(item.attempts, 0, 'attempts dikembalikan');
+    assert.equal(item.lastError, null, 'lastError dikembalikan');
+  } finally {
+    fs.renameSync = originalRename;
+  }
+  dbModule.flushDatabase();
+  const sentItem = db.markNotificationSent(id);
+  assert.equal(typeof sentItem.sentAt, 'number', 'status terkirim tersimpan setelah flush pulih');
+  assert.equal(sentItem.attempts, 1);
+});
+
+await test('S-03: markNotificationFailed tidak menimpa entri yang sudah terkirim', async () => {
+  const id = 'order:ORD-OUTBOX-2:paid:1:abc';
+  db.enqueueNotification(id, { kind: 'order', refId: 'ORD-OUTBOX-2', jid: '628555000040@s.whatsapp.net' });
+  const sentItem = db.markNotificationSent(id);
+  const before = { sentAt: sentItem.sentAt, attempts: sentItem.attempts, lastError: sentItem.lastError };
+  const after = db.markNotificationFailed(id, 'gagal kirim setelah sent');
+  assert.equal(after.sentAt, before.sentAt, 'sentAt tidak berubah');
+  assert.equal(after.attempts, before.attempts, 'attempts tidak berubah');
+  assert.equal(after.lastError, before.lastError, 'lastError tidak berubah');
+  assert.equal(db.getNotification(id).lastError, null, 'entri di memori tetap bersih');
+});
+
 await test('S-05: nominal rupiah selalu bilangan bulat di order, invoice, dan webhook', async () => {
   assert.equal(helpers.toRupiah('19999.6'), 20000);
   assert.equal(helpers.toRupiah('abc'), 0);

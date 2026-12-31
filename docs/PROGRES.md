@@ -61,7 +61,7 @@ GAGAL pada migrasi umumnya karena sumber masih memakai endpoint placeholder `.in
 - T-04: shutdown async (stop poller, notifier, webhook server, jadibot, socket, flush DB, release lock, timeout 8 detik).
 - S-03: `flushDatabase` mengembalikan status, fsync file + direktori, salinan `.bak`, dan `getLastFlushError()`. Status uang kritis (termasuk `updateJbOrder`) memanggil `applyRecordPatch`: flush gagal → record dikembalikan ke keadaan semula dan melempar `DATABASE_FLUSH_FAILED`. Flush gagal pada approval manual membatalkan order yang baru ditambahkan dan mengembalikan status ke `waiting_approval`. `notifyOrderSuccess`, order/PAID jadibot, `deletePendingPurchase`, dan `addCreditMutation` juga rollback bila flush gagal; order sukses tidak dikirim sebelum tersimpan.
 - S-02: `pluginLoader` menangani error per plugin dan melaporkan `plugins.failed`.
-- S-04: notifier memakai outbox persisten `notificationOutbox` dengan idempotency key `order:<ref>:<status>:<terminal>:<hash>` / `topup:<ref>:<status>:<terminal>`. Status terkirim disimpan sebelum record order/topup diperbarui, sehingga crash setelah kirim tidak mengirim ulang update yang sama. Jaminan: **at-least-once** (crash di antara kirim dan `markNotificationSent` masih bisa mengirim ulang; didokumentasikan).
+- S-04: notifier memakai outbox persisten `notificationOutbox` dengan idempotency key `order:<ref>:<status>:<terminal>:<hash>` / `topup:<ref>:<status>:<terminal>`. Status terkirim disimpan sebelum record order/topup diperbarui, sehingga crash setelah kirim tidak mengirim ulang update yang sama. `markNotificationSent` rollback dan melempar `DATABASE_FLUSH_FAILED` bila flush gagal; `markNotificationFailed` tidak mengubah entri yang sudah terkirim. Jaminan: **at-least-once** (crash di antara kirim dan `markNotificationSent` masih bisa mengirim ulang; didokumentasikan).
 - S-05: helper `toRupiah()` dan `roundUpRupiah()` di `src/helpers.js`. Semua nominal order, invoice gateway, tagihan, kredit, dan perbandingan nominal webhook dikonversi ke integer rupiah; harga gateway pecahan ditolak (`fetchFinalOrderPrice`) dan pembulatan hanya terjadi di helper.
 - R-01: `readBodyLimited` memanggil `req.destroy()` saat body melewati batas; server webhook mengirim 413 dengan `Connection: close` lalu menghancurkan request setelah respons selesai.
 - R-02: `webhookEvents` tidak lagi dipotong di 1000 entri; ID disimpan dengan masa berlaku 7 hari dan dibersihkan berdasarkan waktu.
@@ -77,7 +77,7 @@ GAGAL pada migrasi umumnya karena sumber masih memakai endpoint placeholder `.in
 ## Tes & Verifikasi Terakhir
 
 - `npm run check`: 1473/1473 file lulus.
-- `npm test`: 27 lulus, 0 gagal.
+- `npm test`: 29 lulus, 0 gagal.
 - `npm run smoke`: 191 lulus, 0 gagal.
 - `npm run harness`: selesai, 1281 baris matriks ditulis ulang.
 

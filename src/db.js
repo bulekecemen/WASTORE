@@ -566,16 +566,24 @@ const db = {
   markNotificationSent(id) {
     const item = data.notificationOutbox[String(id)];
     if (!item) return null;
+    const before = { sentAt: item.sentAt ?? null, attempts: item.attempts, lastError: item.lastError ?? null };
     item.sentAt = Date.now();
     item.attempts = Number(item.attempts || 0) + 1;
     item.lastError = null;
-    flushDatabase();
+    if (!flushDatabase()) {
+      item.sentAt = before.sentAt;
+      item.attempts = before.attempts;
+      item.lastError = before.lastError;
+      throw flushFailureError();
+    }
     return item;
   },
 
   markNotificationFailed(id, message) {
     const item = data.notificationOutbox[String(id)];
     if (!item) return null;
+    // Entri yang sudah terkirim tidak boleh diubah lagi oleh kegagalan berikutnya.
+    if (item.sentAt) return item;
     item.attempts = Number(item.attempts || 0) + 1;
     item.lastError = String(message || '').slice(0, 200);
     scheduleSave();
