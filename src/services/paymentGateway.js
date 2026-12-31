@@ -200,8 +200,25 @@ export async function handleWebhook({ payload, signature, api, sock = null, logg
   }
 
   if (FAILED_STATUSES.has(event.status)) {
-    db.updateTopup(event.refId, { status: event.status, lastStatus: event.status, terminal: true });
-    db.deletePendingPurchase(event.refId);
+    const finalPaid = [
+      'paid',
+      'completed',
+      'paid_order_failed',
+      'paid_but_insufficient',
+      'paid_amount_mismatch',
+      'paid_amount_unverified',
+      'paid_waiting_admin',
+      'order_uncertain',
+      'paid_review_required',
+      'refunded_manual',
+      'refunded'
+    ];
+    if (finalPaid.includes(record.status)) {
+      // Event gagal yang terlambat tidak boleh menimpa pembayaran yang sudah lunas.
+      return { ok: true, ignored: true, reason: 'FINAL_STATUS', eventId: event.eventId, refId: event.refId };
+    }
+    const paymentService = await import('./paymentService.js');
+    await paymentService.handleFailedWebhook(record, event.data, { api, sock, logger });
     return { ok: true, handled: event.status, eventId: event.eventId, refId: event.refId };
   }
 

@@ -2,6 +2,7 @@ import config from '../../config.js';
 import { makeRefId } from '../helpers.js';
 import { buildNote, buildCart } from './catalogForm.js';
 import { unwrapData } from '../sekalipay.js';
+import { estimateTotal, getRequirements } from '../order.js';
 
 /**
  * Layanan order: stock lock, ref_id idempoten, pembuatan transaksi POST /v1/trx.
@@ -59,6 +60,74 @@ export function ensureRefId(order, prefix = 'WA') {
 }
 
 /**
+ * Verifikasi harga, stok, dan purchase_check terakhir tepat sebelum POST /v1/trx.
+ * Mengembalikan { ok:false, code, message } bila harga/stok berubah setelah pembayaran.
+ */
+export async function verifyOrderBeforeSubmit(api, order = {}) {
+  if (typeof api?.itemDetail !== 'function' || !order.row) return { ok: true };
+  const row = order.row;
+  const itemId = row.variantId ?? row.itemId ?? row.id;
+  if (itemId === undefined || itemId === null || itemId === '') return { ok: true };
+  const req = getRequirements(row);
+  const quantity = Math.max(1, Number(order.quantity) || 1);
+  const providerQty = Number(order.fields?.provider_qty ?? order.providerQty ?? 0);
+  if (req.openDenom && (!Number.isFinite(providerQty) || providerQty <= 0)) return { ok: true };
+
+  let data;
+  try {
+    data = unwrapData(
+      await api.itemDetail(itemId, {
+        quantity: 1,
+        ...(req.openDenom ? { providerQty } : {})
+      })
+    );
+  } catch {
+    // Cek gagal (mis. API sibuk) tidak memblokir; gateway tetap punya validasi sendiri.
+    return { ok: true };
+  }
+  if (!data || typeof data !== 'object') return { ok: true };
+
+  const detailId = data.variant_id ?? data.variantId ?? data.id ?? data.item_id;
+  if (detailId !== undefined && detailId !== null && String(detailId) !== String(itemId)) return { ok: true };
+
+  if (data.purchase_check?.purchasable === false) {
+    return {
+      ok: false,
+      code: 'NOT_PURCHASABLE',
+      message: data.purchase_check?.message || 'Produk sedang tidak bisa dibeli saat ini. Dana kamu aman dan akan dicek admin.'
+    };
+  }
+  if (data.stock !== undefined && data.stock !== null && Number(data.stock) < quantity) {
+    return {
+      ok: false,
+      code: 'OUT_OF_STOCK',
+      message: `Stok produk tidak mencukupi (tersisa ${Number(data.stock) || 0}, diminta ${quantity}). Dana kamu aman dan akan dicek admin.`
+    };
+  }
+
+  const unitPrice = Number(data.price);
+  if (!Number.isFinite(unitPrice) || unitPrice <= 0) return { ok: true };
+  const newTotal = req.openDenom
+    ? estimateTotal({ ...row, price: unitPrice }, { ...order, price: unitPrice })
+    : unitPrice * quantity;
+  const expectedTotal = Number(order.orderPrice ?? order.total ?? estimateTotal(row, order) ?? 0);
+  if (Number.isFinite(newTotal) && newTotal > 0 && expectedTotal > 0 && Math.abs(newTotal - expectedTotal) >= 1) {
+    const code = newTotal > expectedTotal ? 'PRICE_INCREASED' : 'PRICE_CHANGED';
+    return {
+      ok: false,
+      code,
+      oldTotal: expectedTotal,
+      newTotal,
+      message:
+        newTotal > expectedTotal
+          ? `Harga produk naik dari Rp${expectedTotal} menjadi Rp${newTotal} sebelum order dibuat. Order ditahan; owner akan menghubungi kamu untuk selisih harga.`
+          : `Harga produk berubah dari Rp${expectedTotal} menjadi Rp${newTotal} sebelum order dibuat. Order ditahan untuk dicek admin.`
+    };
+  }
+  return { ok: true, detail: data, unitPrice, total: newTotal };
+}
+
+/**
  * Buat transaksi dengan lock dan ref yang sama bila diulang.
  * `save` dipanggil setiap state berubah agar ref/lock tersimpan.
  */
@@ -70,6 +139,15 @@ export async function submitOrder(api, order, { refId, save } = {}) {
   if (refId) order.refId = refId;
   const finalRefId = ensureRefId(order);
   ensure({ refId: finalRefId });
+
+  const verified = await verifyOrderBeforeSubmit(api, order);
+  if (!verified.ok) {
+    const error = new Error(verified.message);
+    error.code = verified.code;
+    error.oldTotal = verified.oldTotal;
+    error.newTotal = verified.newTotal;
+    throw error;
+  }
 
   const lockToken = await ensureLock(api, order);
   if (lockToken) ensure({ lockToken: order.lockToken, lockExpiresAt: order.lockExpiresAt });

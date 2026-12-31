@@ -395,24 +395,35 @@ export async function createJbOrder({
 }
 
 /** Aktivasi order yang sudah PAID. Idempoten: order PAID tidak menambah masa aktif dua kali. */
-export async function applyPaidOrder(order, { manager, now = Date.now() } = {}) {
+export async function applyPaidOrder(orderInput, { manager, now = Date.now() } = {}) {
+  let order = orderInput ? db.getJbOrder(orderInput.id) || orderInput : null;
   if (!order) return { ok: false, error: 'ORDER_NOT_FOUND' };
-  if (order.status === 'PAID') return { ok: true, duplicate: true, order };
+  const needsRetry = order.status === 'PAID' && order.activationPending === true;
+  if (order.status === 'PAID' && !order.activationPending) return { ok: true, duplicate: true, order };
   if (['REJECTED', 'CANCELED', 'EXPIRED'].includes(order.status)) {
     return { ok: false, error: 'ORDER_NOT_PENDING' };
   }
   // Catat jalur pembayaran (instance/owner) dan komisi owner bila diaktifkan.
   const paidVia = order.gatewayVia === 'instance' ? 'instance' : 'owner';
-  const paidPatch = { status: 'PAID', paidAt: now, updatedAt: now, paidVia };
+  const paidPatch = {
+    status: 'PAID',
+    paidAt: order.paidAt || now,
+    updatedAt: now,
+    paidVia,
+    activationPending: true
+  };
   const commissionPercent = Math.min(100, Math.max(0, Number(config.jadibot.commissionPercent) || 0));
   if (paidVia === 'instance' && commissionPercent > 0) {
     // Hanya catatan laporan; tidak memotong saldo otomatis.
     paidPatch.commissionPercent = commissionPercent;
     paidPatch.commissionAmount = Math.round((Number(order.harga || 0) * commissionPercent) / 100);
   }
-  db.updateJbOrder(order.id, paidPatch);
-  // Tulis DB sinkron tepat setelah status PAID agar tidak hilang bila proses mati.
-  flushDatabase();
+  if (!needsRetry) {
+    db.updateJbOrder(order.id, paidPatch);
+    // Tulis DB sinkron tepat setelah status PAID agar tidak hilang bila proses mati.
+    flushDatabase();
+  }
+  order = db.getJbOrder(order.id);
   const days = Number(order.days) || 0;
 
   if (order.type === 'store') {
@@ -428,10 +439,22 @@ export async function applyPaidOrder(order, { manager, now = Date.now() } = {}) 
       storeActive: true,
       storeExpiresAt: base + days * DAY_MS
     });
+    db.updateJbOrder(order.id, { activationPending: false, activatedAt: now, activationError: '' });
     flushDatabase();
     await notifyUser(manager, order.ownerJid, `✅ Add-on Store aktif untuk *${order.number}* sampai ${new Date(base + days * DAY_MS).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB.`);
   } else {
-    if (manager?.activate) {
+    if (typeof manager?.activate !== 'function') {
+      // Status tetap PAID agar pembayaran tercatat, tetapi aktivasi ditandai belum selesai.
+      db.updateJbOrder(order.id, {
+        activationPending: true,
+        activationError: 'MANAGER_UNAVAILABLE',
+        activationAttempts: Number(order.activationAttempts || 0) + 1,
+        updatedAt: now
+      });
+      flushDatabase();
+      return { ok: false, error: 'Manager jadibot tidak tersedia untuk aktivasi.', order: db.getJbOrder(order.id) };
+    }
+    try {
       const activated = await manager.activate({
         ownerJid: order.ownerJid,
         number: order.number,
@@ -441,12 +464,21 @@ export async function applyPaidOrder(order, { manager, now = Date.now() } = {}) 
         now
       });
       if (activated && activated.ok === false) {
-        // Aktivasi gagal: kembalikan order ke PENDING agar bisa dikonfirmasi ulang.
-        db.updateJbOrder(order.id, { status: 'PENDING', paidAt: 0, updatedAt: now });
-        flushDatabase();
-        return { ok: false, error: activated.error || 'Gagal mengaktifkan bot jadibot.' };
+        throw new Error(activated.error || 'Gagal mengaktifkan bot jadibot.');
       }
+    } catch (error) {
+      // Jangan kembalikan ke PENDING: pembayaran sudah diterima. Simpan status belum aktif
+      // agar retry berikutnya hanya mengulang aktivasi, bukan membuat order baru.
+      db.updateJbOrder(order.id, {
+        activationPending: true,
+        activationError: String(error?.message || error).slice(0, 200),
+        activationAttempts: Number(order.activationAttempts || 0) + 1,
+        updatedAt: now
+      });
+      flushDatabase();
+      return { ok: false, error: String(error?.message || 'Gagal mengaktifkan bot jadibot.'), order: db.getJbOrder(order.id) };
     }
+    db.updateJbOrder(order.id, { activationPending: false, activatedAt: now, activationError: '' });
     flushDatabase();
   }
   return { ok: true, order: db.getJbOrder(order.id) };
@@ -489,7 +521,7 @@ export async function handleJadibotWebhook({ event, api, manager, now = Date.now
   if (!amountOk) {
     return { ok: false, error: 'AMOUNT_MISMATCH', order };
   }
-  if (order.status === 'PAID') return { ok: true, duplicate: true, order };
+  if (order.status === 'PAID' && !order.activationPending) return { ok: true, duplicate: true, order };
 
   // Catat kelebihan bayar agar tidak hilang dari laporan komisi/rekonsiliasi.
   const expectedHarga = Number(order.harga || 0);
@@ -506,8 +538,10 @@ export async function confirmManualOrder(orderId, { manager, now = Date.now(), b
   manager = manager || getJadibotRuntime()?.manager;
   const order = db.getJbOrder(orderId);
   if (!order) return { ok: false, error: 'Order tidak ditemukan.' };
-  if (order.status === 'PAID') return { ok: true, duplicate: true, order };
-  if (order.status !== 'PENDING') return { ok: false, error: `Order sudah ${order.status}.` };
+  if (order.status === 'PAID' && !order.activationPending) return { ok: true, duplicate: true, order };
+  if (order.status !== 'PENDING' && !(order.status === 'PAID' && order.activationPending)) {
+    return { ok: false, error: `Order sudah ${order.status}.` };
+  }
   // Bukti harus tersimpan di disk (proofPath), bukan hanya penanda tipe.
   if (!order.proofPath || !order.bukti) return { ok: false, error: 'Bukti pembayaran belum dikirim user.' };
   db.updateJbOrder(order.id, { confirmedBy: String(by || '') });
@@ -590,6 +624,13 @@ export async function pollPendingJbOrders({ api, manager, logger, now = Date.now
   let checked = 0;
   let paid = 0;
   for (const order of db.listJbOrders()) {
+    // Order yang sudah lunas tetapi aktivasi gagal dicoba ulang tanpa polling invoice.
+    if (order.status === 'PAID' && order.activationPending) {
+      checked += 1;
+      const result = await applyPaidOrder(order, { manager, now });
+      if (result.ok && !result.duplicate) paid += 1;
+      continue;
+    }
     if (order.status !== 'PENDING' || order.method !== 'auto' || !order.payment_ref) continue;
     // Order lewat 24 jam tidak dipolling lagi (ditandai EXPIRED oleh checkJadibotExpiry).
     if (now - Number(order.createdAt || 0) > PENDING_ORDER_TTL_MS) continue;
