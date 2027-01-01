@@ -77,9 +77,11 @@ function registerGroup(category, entry) {
   const key = GROUP_BY_CATEGORY[category] || 'tools';
   const group = FEATURE_GROUPS.find((item) => item.key === key);
   if (!group) return;
+  const cmdName = Array.isArray(entry.config.name) ? entry.config.name[0] : entry.config.name;
+  if (!cmdName) return;
   const command = {
-    cmd: entry.config.name,
-    desc: entry.config.description || `Perintah ${entry.config.name}`
+    cmd: cmdName,
+    desc: entry.config.description || `Perintah ${cmdName}`
   };
   if (entry.config.isOwner) command.ownerOnly = true;
   if (group.commands.some((item) => item.cmd === command.cmd)) return;
@@ -117,7 +119,8 @@ export async function loadMigrasiPlugins() {
         }
         // Manifest menyimpan alias final (alias yang bentrok sudah dibuang).
         const aliasList = Array.isArray(entry.alias) ? entry.alias : plugin.config.alias;
-        const commands = [plugin.config.name, ...(Array.isArray(aliasList) ? aliasList : [])]
+        const names = Array.isArray(plugin.config.name) ? plugin.config.name : [plugin.config.name];
+        const commands = [...names, ...(Array.isArray(aliasList) ? aliasList : [])]
           .map((name) => String(name || '').toLowerCase())
           .filter(Boolean);
         const clash = commands.find((name) => registry.has(name));

@@ -411,7 +411,7 @@ async function showCategories(ctx, page = 0) {
     });
   } catch (error) {
     ctx.logger?.warn?.(
-      { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
+      { code: error.code, status: error.status, apiMessage: error.message },
       'Gagal memuat kategori'
     );
     await ctx.sendText(`Gagal memuat kategori: ${toUserMessage(error)}`);
@@ -489,7 +489,7 @@ async function showGroup(ctx, groupKey, page = 0) {
     });
   } catch (error) {
     ctx.logger?.warn?.(
-      { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
+      { code: error.code, status: error.status, apiMessage: error.message },
       'Gagal memuat kategori'
     );
     await ctx.sendText(`Gagal memuat kategori: ${toUserMessage(error)}`);
@@ -555,7 +555,7 @@ async function showGameList(ctx, page = 0) {
     });
   } catch (error) {
     ctx.logger?.warn?.(
-      { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
+      { code: error.code, status: error.status, apiMessage: error.message },
       'Gagal memuat katalog'
     );
     await ctx.sendText(`Gagal memuat katalog: ${toUserMessage(error)}`);
@@ -818,7 +818,7 @@ async function showProducts(ctx, { category = '', keyword = '', game = '', regio
     });
   } catch (error) {
     ctx.logger?.warn?.(
-      { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
+      { code: error.code, status: error.status, apiMessage: error.message },
       'Gagal memuat produk'
     );
     await ctx.sendText(`Gagal memuat produk: ${toUserMessage(error)}`);
@@ -1231,7 +1231,7 @@ async function fetchInquiry(ctx, order, req) {
     return true;
   } catch (error) {
     ctx.logger?.warn?.(
-      { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
+      { code: error.code, status: error.status, apiMessage: error.message },
       'Cek tagihan (inquiry) gagal'
     );
     const code = String(error?.code || '');
@@ -1440,7 +1440,7 @@ async function handleOrderFailure(ctx, key, order, error) {
   order.submitting = false;
   const code = String(error?.code || '');
   ctx.logger?.warn?.(
-    { code, status: error?.status, apiMessage: error?.message, apiResponse: error?.data },
+    { code, status: error?.status,  },
     'Order gagal'
   );
 

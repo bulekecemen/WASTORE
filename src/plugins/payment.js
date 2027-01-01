@@ -28,8 +28,15 @@ export default {
 
   init(ctx) {
     configurePayment({ api: ctx.api, logger: ctx.logger, getSock: ctx.getSock });
-    // Lanjutkan polling tagihan pending yang tersimpan sebelum bot restart.
-    if (db.listPendingPurchases().some((record) => record.status === 'pending')) ensurePoller();
+    // Lanjutkan polling tagihan yang tersimpan sebelum bot restart, termasuk yang perlu
+    // rekonsiliasi pembatalan atau order yang tertunda setelah pembayaran lunas.
+    if (
+      db.listPendingPurchases().some((record) =>
+        ['pending', 'cancel_requested', 'paid', 'order_uncertain'].includes(record.status)
+      )
+    ) {
+      ensurePoller();
+    }
   },
 
   async onMessage(ctx, { text }) {

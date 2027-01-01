@@ -252,6 +252,64 @@ export async function approveManualOrder(ctx, refId) {
   }
 }
 
+async function finalizeManualApproval({ ctx, record, refId, order, rawResult, now, auditPatch, userCtx }) {
+  const data = unwrapData(rawResult);
+  const status = lower(data.status || 'pending');
+  const orderRefId = String(data.ref_id || refId);
+  const existingOrder = db.getOrder(orderRefId);
+  const orderBefore = existingOrder ? { ...existingOrder } : null;
+  // Tulis order dulu, lalu update status approved yang memaksa flush sinkron:
+  // keduanya tersimpan bersama sebelum user diberi tahu.
+  try {
+    db.addOrder({
+      refId: orderRefId,
+      jid: record.jid,
+      itemId: record.itemId || order.row?.id,
+      itemName: record.itemName || order.row?.displayName || 'Produk',
+      price: record.price ?? order.price,
+      quantity: record.quantity || order.quantity,
+      status,
+      lastStatus: status,
+      terminal: Boolean(data.status && ['completed', 'failed', 'canceled', 'cancelled', 'refunded', 'expired'].includes(status)),
+      manual: true
+    });
+    db.updateManualOrder(refId, {
+      status: 'approved',
+      approvalStatus: 'approved',
+      approvedAt: now,
+      approvedBy: ctx.senderNumber || null,
+      lockToken: null,
+      ...auditPatch
+    });
+  } catch (error) {
+    if (String(error?.code || '') === 'DATABASE_FLUSH_FAILED') {
+      // Flush gagal: batalkan order yang baru ditulis dan kembalikan order manual
+      // ke waiting_approval agar owner bisa menekan Approve lagi.
+      db.restoreOrder(orderRefId, orderBefore);
+      db.updateManualOrder(refId, { status: 'waiting_approval', approvalStatus: 'pending', lockToken: null });
+    }
+    throw error;
+  }
+  clearIfManualSession(record.jid, refId);
+  try {
+    await sendTextWithButtons(
+      userCtx,
+      `✅ *Pembayaran disetujui owner*\n\n${formatTransaction(rawResult)}`,
+      {
+        footer: footerText(),
+        buttons: [
+          { id: `trx:detail:${data.ref_id || refId}`, text: '🔎 Cek Status' },
+          { id: 'menu:history', text: '🧾 Riwayat' },
+          { id: 'menu:home', text: '🏠 Menu' }
+        ]
+      }
+    );
+  } catch (error) {
+    ctx.logger?.warn?.({ error: error.message }, 'Gagal kirim hasil order manual ke user');
+  }
+  return data;
+}
+
 async function processManualApproval(ctx, refId) {
   const record = db.getManualOrder(refId);
   if (!record) {
@@ -266,7 +324,12 @@ async function processManualApproval(ctx, refId) {
     await ctx.sendText(`Order manual *${refId}* sudah ditolak.`);
     return;
   }
-  if (record.status !== 'waiting_approval' && record.status !== 'waiting_payment') {
+  if (record.status === 'approving') {
+    await ctx.sendText(`⏳ Order manual *${refId}* sedang diproses. Tunggu sebentar.`);
+    return;
+  }
+  // Approval hanya boleh untuk order yang sudah ada bukti (waiting_approval).
+  if (record.status !== 'waiting_approval') {
     await ctx.sendText(`Status order manual *${refId}*: ${record.status}. Tidak bisa disetujui.`);
     return;
   }
@@ -316,97 +379,47 @@ async function processManualApproval(ctx, refId) {
     topupCredit: Number(record.total || 0)
   });
 
+  // Tandai sedang diproses agar Reject tidak bisa balapan dan restart bisa lanjut.
+  db.updateManualOrder(refId, { status: 'approving', approvalStatus: 'pending' });
   try {
+    // Idempoten: transaksi dengan ref ini mungkin sudah dibuat sebelum proses terputus.
+    const existingBefore = await tryFetchTransaction(ctx.api, refId);
+    if (existingBefore) {
+      await finalizeManualApproval({ ctx, record, refId, order, rawResult: existingBefore, now, auditPatch, userCtx });
+      await ctx.sendText(`✅ Order manual *${refId}* sudah ada di server dan disetujui.`);
+      return;
+    }
+
     const submitted = await submitOrder(ctx.api, order, {
       refId,
       save: (patch) => db.updateManualOrder(refId, { lockToken: patch.lockToken || null })
     });
-    const result = submitted.result;
-    const data = unwrapData(result);
-    const status = lower(data.status || 'pending');
-
-    db.updateManualOrder(refId, {
-      status: 'approved',
-      approvalStatus: 'approved',
-      approvedAt: now,
-      approvedBy: ctx.senderNumber || null,
-      lockToken: null,
-      ...auditPatch
-    });
-    db.addOrder({
-      refId: data.ref_id || refId,
-      jid: record.jid,
-      itemId: record.itemId || order.row?.id,
-      itemName: record.itemName || order.row?.displayName || 'Produk',
-      price: record.price ?? order.price,
-      quantity: record.quantity || order.quantity,
-      status,
-      lastStatus: status,
-      terminal: Boolean(data.status && ['completed', 'failed', 'canceled', 'cancelled', 'refunded', 'expired'].includes(status)),
-      manual: true
-    });
-
-    clearIfManualSession(record.jid, refId);
-
-    try {
-      await sendTextWithButtons(
-        userCtx,
-        `✅ *Pembayaran disetujui owner*\n\n${formatTransaction(result)}`,
-        {
-          footer: footerText(),
-          buttons: [
-            { id: `trx:detail:${data.ref_id || refId}`, text: '🔎 Cek Status' },
-            { id: 'menu:history', text: '🧾 Riwayat' },
-            { id: 'menu:home', text: '🏠 Menu' }
-          ]
-        }
-      );
-    } catch (error) {
-      ctx.logger?.warn?.({ error: error.message }, 'Gagal kirim hasil order manual ke user');
-    }
-
+    await finalizeManualApproval({ ctx, record, refId, order, rawResult: submitted.result, now, auditPatch, userCtx });
     await ctx.sendText(`✅ Order manual *${refId}* disetujui dan diproses. Saldo reseller dipotong.`);
   } catch (error) {
     const code = String(error?.code || '');
-    ctx.logger?.warn?.(
-      { code, status: error?.status, apiMessage: error?.message, apiResponse: error?.data, refId },
-      'Gagal memproses order manual setelah approval'
-    );
+    ctx.logger?.warn?.({ code, status: error?.status, refId }, 'Gagal memproses order manual setelah approval');
 
-    // Timeout: cek transaksi dengan ref yang sama sebelum menyerah.
-    if (['TIMEOUT', 'NETWORK_ERROR', 'HTTP_5XX', 'INTERNAL_SERVER_ERROR'].includes(code)) {
+    if (code === 'DATABASE_FLUSH_FAILED') {
+      // finalizeManualApproval sudah membatalkan order dan mengembalikan status ke waiting_approval.
+      await ctx.sendText(
+        `❌ Database gagal disimpan untuk order manual *${refId}*. Status order tetap menunggu. Perbaiki penyimpanan lalu tekan ✅ Approve lagi.`
+      );
+      return;
+    }
+
+    // Timeout atau ref sudah ada: cek transaksi dengan ref yang sama sebelum menyerah.
+    if (['TIMEOUT', 'NETWORK_ERROR', 'HTTP_5XX', 'INTERNAL_SERVER_ERROR', 'REF_ID_ALREADY_EXIST'].includes(code)) {
       const existing = await tryFetchTransaction(ctx.api, refId);
       if (existing) {
-        const data = unwrapData(existing);
-        const status = lower(data.status || 'pending');
-        db.updateManualOrder(refId, {
-          status: 'approved',
-          approvalStatus: 'approved',
-          approvedAt: now,
-          approvedBy: ctx.senderNumber || null,
-          ...auditPatch
-        });
-        db.addOrder({
-          refId: data.ref_id || refId,
-          jid: record.jid,
-          itemId: record.itemId || order.row?.id,
-          itemName: record.itemName || order.row?.displayName || 'Produk',
-          price: record.price ?? order.price,
-          quantity: record.quantity || order.quantity,
-          status,
-          lastStatus: status,
-          terminal: Boolean(data.status && ['completed', 'failed', 'canceled', 'cancelled', 'refunded', 'expired'].includes(status)),
-          manual: true
-        });
-        clearIfManualSession(record.jid, refId);
-        await sendLongText(userCtx, `✅ *Pembayaran disetujui owner*\n\n${formatTransaction(existing)}`);
+        await finalizeManualApproval({ ctx, record, refId, order, rawResult: existing, now, auditPatch, userCtx });
         await ctx.sendText(`✅ Order manual *${refId}* sudah ada di server dan disetujui.`);
         return;
       }
     }
 
     await releaseLock(ctx.api, order);
-    db.updateManualOrder(refId, { lockToken: null });
+    db.updateManualOrder(refId, { status: 'waiting_approval', approvalStatus: 'pending', lockToken: null });
 
     if (code === 'BALANCE_IS_INSUFFICIENT') {
       await ctx.sendText(
@@ -415,8 +428,11 @@ async function processManualApproval(ctx, refId) {
       return;
     }
 
+    const friendly = ['PRICE_CHANGED', 'PRICE_INCREASED', 'OUT_OF_STOCK', 'NOT_PURCHASABLE'].includes(code)
+      ? error.message
+      : toUserMessage(error);
     await ctx.sendText(
-      `❌ Gagal memproses order manual *${refId}*: ${toUserMessage(error)}\n\nStatus order tetap menunggu. Perbaiki masalah lalu tekan ✅ Approve lagi.`
+      `❌ Gagal memproses order manual *${refId}*: ${friendly}\n\nStatus order tetap menunggu. Perbaiki masalah lalu tekan ✅ Approve lagi.`
     );
   }
 }
@@ -433,6 +449,10 @@ export async function rejectManualOrder(ctx, refId) {
   }
   if (record.status === 'approved') {
     await ctx.sendText(`Order manual *${refId}* sudah disetujui dan tidak bisa ditolak.`);
+    return;
+  }
+  if (record.status === 'approving' || approvingManualOrders.has(String(refId))) {
+    await ctx.sendText(`⏳ Order manual *${refId}* sedang diproses. Tunggu sebentar.`);
     return;
   }
 

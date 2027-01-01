@@ -1,10 +1,11 @@
 import config from '../../config.js';
-import db from '../db.js';
+import db, { flushDatabaseOrThrow } from '../db.js';
 import {
   footerText,
   formatDateTimeLoose,
   formatRupiah,
   makeRefId,
+  toRupiah,
   sendButtons,
   sendList,
   sendTextWithButtons,
@@ -229,7 +230,7 @@ export async function showChannelPicker(ctx, order, flow) {
     channels = await fetchActiveChannels(ctx.api);
   } catch (error) {
     ctx.logger?.warn?.(
-      { code: error.code, status: error.status, apiMessage: error.message, apiResponse: error.data },
+      { code: error.code, status: error.status, apiMessage: error.message },
       'Gagal ambil channel pembayaran'
     );
     await ctx.sendText(`Gagal memuat channel pembayaran: ${toUserMessage(error)}`);
@@ -287,7 +288,7 @@ export async function showChannelPicker(ctx, order, flow) {
 export async function offerResellerTopup(ctx, order, { balance } = {}) {
   rememberRuntime(ctx);
   const key = orderKey(userJidOf(ctx));
-  const orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
+  const orderPrice = toRupiah(order.orderPrice ?? estimateTotal(order.row, order));
 
   let currentBalance = Number.isFinite(Number(balance)) ? Number(balance) : null;
   if (currentBalance === null) {
@@ -300,7 +301,7 @@ export async function offerResellerTopup(ctx, order, { balance } = {}) {
 
   if (currentBalance !== null && currentBalance >= orderPrice) return false;
 
-  const need = Math.max(1, orderPrice - (currentBalance ?? 0));
+  const need = Math.max(1, toRupiah(orderPrice) - toRupiah(currentBalance ?? 0));
   order.orderPrice = orderPrice;
   order.pendingNeed = need;
   order.topupRefId = null;
@@ -330,8 +331,8 @@ export async function startCustomerTopup(ctx, order) {
   rememberRuntime(ctx);
   order.paymentMode = 'auto';
   order.autoStrategy = 'customer_topup';
-  order.orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
-  order.topupCredit = Number(order.topupCredit || 0);
+  order.orderPrice = toRupiah(order.orderPrice ?? estimateTotal(order.row, order));
+  order.topupCredit = toRupiah(order.topupCredit || 0);
   return showChannelPicker(ctx, order, 'customer_topup');
 }
 
@@ -368,7 +369,8 @@ async function fetchFinalOrderPrice(ctx, order = {}) {
   if (detailId !== undefined && detailId !== null && String(detailId) !== String(itemId)) return null;
 
   const unitPrice = Number(detail.price);
-  if (!Number.isFinite(unitPrice) || unitPrice <= 0) return null;
+  // Harga gateway wajib bilangan bulat rupiah; pecahan tidak dipakai untuk tagihan.
+  if (!Number.isFinite(unitPrice) || !Number.isInteger(unitPrice) || unitPrice <= 0) return null;
 
   let total;
   if (req.openDenom) {
@@ -378,6 +380,7 @@ async function fetchFinalOrderPrice(ctx, order = {}) {
     // itemDetail diminta quantity 1, jadi kalikan sendiri dengan jumlah order.
     total = unitPrice * Math.max(1, Number(order.quantity) || 1);
   }
+  total = toRupiah(total);
   if (!Number.isFinite(total) || total <= 0) return null;
   return { itemId, unitPrice, total };
 }
@@ -407,8 +410,8 @@ export async function selectChannelForOrder(ctx, order, service) {
   }
 
   const flow = order.paymentFlow || (order.autoStrategy === 'customer_topup' ? 'customer_topup' : 'reseller_topup');
-  const orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
-  const credit = Number(order.topupCredit || 0);
+  const orderPrice = toRupiah(order.orderPrice ?? estimateTotal(order.row, order));
+  const credit = toRupiah(order.topupCredit || 0);
 
   // Cocokkan harga katalog lokal dengan harga final gateway sebelum membuat tagihan.
   const finalPrice = await fetchFinalOrderPrice(ctx, order);
@@ -466,7 +469,7 @@ export async function selectChannelForOrder(ctx, order, service) {
   } catch (error) {
     const code = String(error?.code || '');
     ctx.logger?.warn?.(
-      { code, status: error?.status, apiMessage: error?.message, apiResponse: error?.data, refId },
+      { code, status: error?.status, refId },
       'Gagal membuat tagihan top up'
     );
 
@@ -602,6 +605,12 @@ export function stopPoller() {
   pollTimer = null;
 }
 
+export function isPollerActive() {
+  return Boolean(pollTimer);
+}
+
+export const RESUMABLE_PENDING_STATUSES = ['pending', 'cancel_requested', 'paid'];
+
 export async function pollPendingPayments({
   force = false,
   api = runtime.api,
@@ -613,7 +622,7 @@ export async function pollPendingPayments({
   try {
     const now = Date.now();
     for (const record of db.listPendingPurchases()) {
-      if (!['pending', 'cancel_requested', 'paid'].includes(record.status)) continue;
+      if (!RESUMABLE_PENDING_STATUSES.includes(record.status)) continue;
       if (!force && now < Number(record.nextPollAt || 0)) continue;
       await processPendingRecord(record, { api, sock, logger });
     }
@@ -628,7 +637,7 @@ async function processPendingRecord(record, { api, sock, logger }) {
 
   // Sudah lunas tetapi pemrosesan order tertunda: coba lanjutkan lagi tanpa polling invoice
   // dan tanpa menganggapnya kedaluwarsa.
-  if (record.status === 'paid') {
+  if (record.status === 'paid' || record.status === 'order_uncertain') {
     await handlePaid(record, { price: record.price, amount: record.amount, status: 'paid' }, { api, sock, logger });
     return;
   }
@@ -740,7 +749,36 @@ export async function handlePaid(record, data, options) {
   if (key && processingPaidRefs.has(key)) return;
   if (key) processingPaidRefs.add(key);
   try {
-    return await processPaidRecord(record, data, options);
+    let paidData = data || {};
+    const providedPrice = toRupiah(paidData.price);
+    if (!Number.isFinite(providedPrice) || providedPrice <= 0) {
+      // Webhook tanpa nominal: verifikasi dulu lewat GET transaksi sebelum memproses order.
+      const fetched = await tryFetchTransaction(options?.api, record.topupRefId);
+      const fetchedData = fetched ? unwrapData(fetched) : null;
+      const verifiedPrice = toRupiah(fetchedData?.price);
+      if (fetchedData && verifiedPrice > 0) {
+        paidData = {
+          ...paidData,
+          ...fetchedData,
+          price: verifiedPrice,
+          amount: fetchedData.amount ?? paidData.amount
+        };
+      } else {
+        db.updateTopup(record.topupRefId, { status: 'paid', lastStatus: 'paid' });
+        db.updatePendingPurchase(record.topupRefId, {
+          status: 'paid_amount_unverified',
+          paidAt: record.paidAt || Date.now()
+        });
+        notifyOwners(
+          options?.api,
+          options?.sock,
+          options?.logger,
+          `⚠️ Pembayaran ${record.topupRefId} dilaporkan lunas tanpa nominal yang bisa diverifikasi. Order ditahan sampai dicek admin.`
+        );
+        return;
+      }
+    }
+    return await processPaidRecord(record, paidData, options);
   } finally {
     if (key) processingPaidRefs.delete(key);
   }
@@ -760,10 +798,21 @@ async function processPaidRecord(record, data, { api, sock, logger }) {
     price: data.price ?? record.price
   });
 
-  // Bandingkan nominal bersih dari gateway dengan tagihan yang diminta.
-  const expectedNeed = Number(record.need ?? record.orderPrice ?? 0);
-  const gatewayPrice = Number(data?.price);
-  if (Number.isFinite(gatewayPrice) && gatewayPrice > 0 && expectedNeed > 0 && gatewayPrice !== expectedNeed) {
+  // Bandingkan nominal dari gateway dengan tagihan yang tersimpan.
+  // Tagihan = record.amount (total dibayar termasuk biaya). Bila total tagihan tidak tersimpan,
+  // pakai kebutuhan bersih (need/orderPrice). Kelebihan dari channel minimum tetap sah
+  // karena total yang dibayar sama dengan tagihan, tetapi tetap dicatat untuk rekonsiliasi.
+  const expectedNeed = toRupiah(record.need ?? record.orderPrice ?? 0);
+  const expectedTotal = toRupiah(record.amount ?? 0);
+  const gatewayPrice = toRupiah(data?.price);
+  const gatewayAmount = toRupiah(data?.amount);
+  let nominalMismatch = false;
+  if (expectedTotal > 0 && gatewayAmount > 0) {
+    nominalMismatch = gatewayAmount !== expectedTotal;
+  } else if (!(expectedTotal > 0) && gatewayPrice > 0 && expectedNeed > 0) {
+    nominalMismatch = gatewayPrice !== expectedNeed;
+  }
+  if (gatewayPrice > 0 && expectedNeed > 0 && gatewayPrice !== expectedNeed) {
     db.updatePendingPurchase(record.topupRefId, { priceMismatch: gatewayPrice - expectedNeed });
     notifyOwners(
       api,
@@ -771,6 +820,14 @@ async function processPaidRecord(record, data, { api, sock, logger }) {
       logger,
       `⚠️ Nominal gateway ${record.topupRefId} (${formatRupiah(gatewayPrice)}) berbeda dari tagihan (${formatRupiah(expectedNeed)}). Cek sebelum memproses.`
     );
+  }
+  if (nominalMismatch) {
+    // Nominal berbeda dari tagihan: tahan untuk rekonsiliasi owner, jangan buat order.
+    db.updatePendingPurchase(record.topupRefId, {
+      status: 'paid_amount_mismatch',
+      paidAt: record.paidAt || Date.now()
+    });
+    return;
   }
 
   try {
@@ -814,10 +871,10 @@ async function processPaidRecord(record, data, { api, sock, logger }) {
 
 async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
   const userCtx = buildUserCtx({ api, sock, logger, jid: record.jid });
-  const orderPrice = Number(record.orderPrice ?? record.orderSnapshot?.orderPrice ?? 0);
-  const paidPrice = Number(topupData?.price ?? record.price ?? 0);
-  const previousCredit = Number(record.topupCredit || 0);
-  const credit = previousCredit + (Number.isFinite(paidPrice) ? paidPrice : 0);
+  const orderPrice = toRupiah(record.orderPrice ?? record.orderSnapshot?.orderPrice ?? 0);
+  const paidPrice = toRupiah(topupData?.price ?? record.price ?? 0);
+  const previousCredit = toRupiah(record.topupCredit || 0);
+  const credit = toRupiah(previousCredit + paidPrice);
   const mode = record.mode || 'reseller_balance';
   const key = orderKey(record.jid);
 
@@ -826,7 +883,7 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
     mode === 'reseller_topup' || mode === 'addinvoice' || !config.payment.auto.customerTopup.requirePriceCoverOrder;
   if (shouldCheckBalance) {
     try {
-      availableBalance = extractBalance(await api.balance());
+      availableBalance = toRupiah(extractBalance(await api.balance()));
     } catch (error) {
       logger?.warn?.({ code: error.code, status: error.status }, 'Gagal cek saldo setelah top up');
     }
@@ -909,26 +966,34 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
       });
       result = submitted.result;
     }
+    const notifyStatus = await notifyOrderSuccessSafely({ userCtx, order, result, api, sock, logger, record });
+    if (notifyStatus === 'retry') return;
     db.updatePendingPurchase(record.topupRefId, { status: 'completed', orderRefId: order.refId });
-    try {
-      await notifyOrderSuccess(userCtx, order, result);
-    } catch (error) {
-      // Order sudah dibuat di gateway; gagal kirim WhatsApp tidak boleh mengubahnya jadi gagal.
-      logger?.warn?.(
-        { error: error.message, refId: record.topupRefId, orderRefId: order.refId },
-        'Order dibuat tetapi pesan sukses gagal dikirim'
-      );
-      notifyOwners(
-        api,
-        sock,
-        logger,
-        `⚠️ Order ${order.refId} untuk ${record.jid} sudah dibuat, tetapi pesan sukses gagal dikirim ke user.`
-      );
-    }
     db.deletePendingPurchase(record.topupRefId);
     clearSession(key);
   } catch (error) {
     const code = String(error?.code || '');
+    if (['PRICE_CHANGED', 'PRICE_INCREASED', 'OUT_OF_STOCK', 'NOT_PURCHASABLE'].includes(code)) {
+      // Harga/stok berubah setelah pembayaran diterima: jangan panggil POST /v1/trx.
+      db.updatePendingPurchase(record.topupRefId, {
+        status: 'paid_review_required',
+        error: code,
+        orderRefId: order.refId || record.orderRefId || null,
+        paidAt: record.paidAt || Date.now()
+      });
+      await notifyUser(userCtx, {
+        title: '⚠️ Pesanan Perlu Dicek',
+        body: error.message || toUserMessage(error),
+        buttons: [{ id: 'menu:help', text: '🆘 Hubungi Admin' }]
+      });
+      notifyOwners(
+        api,
+        sock,
+        logger,
+        `⚠️ Pembayaran ${record.topupRefId} untuk ${record.jid} ditahan (${code}) sebelum order dibuat.`
+      );
+      return;
+    }
     if (code === 'BALANCE_IS_INSUFFICIENT') {
       db.updatePendingPurchase(record.topupRefId, { status: 'paid_but_insufficient' });
       updateSession(
@@ -959,21 +1024,9 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
     if (['TIMEOUT', 'NETWORK_ERROR', 'HTTP_5XX', 'INTERNAL_SERVER_ERROR'].includes(code)) {
       const existing = await tryFetchTransaction(api, order.refId);
       if (existing) {
+        const notifyStatus = await notifyOrderSuccessSafely({ userCtx, order, result: existing, api, sock, logger, record });
+        if (notifyStatus === 'retry') return;
         db.updatePendingPurchase(record.topupRefId, { status: 'completed', orderRefId: order.refId });
-        try {
-          await notifyOrderSuccess(userCtx, order, existing);
-        } catch (error) {
-          logger?.warn?.(
-            { error: error.message, refId: record.topupRefId, orderRefId: order.refId },
-            'Order sudah ada tetapi pesan sukses gagal dikirim'
-          );
-          notifyOwners(
-            api,
-            sock,
-            logger,
-            `⚠️ Order ${order.refId} untuk ${record.jid} sudah ada, tetapi pesan sukses gagal dikirim ke user.`
-          );
-        }
         db.deletePendingPurchase(record.topupRefId);
         clearSession(key);
         return;
@@ -1002,7 +1055,7 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
     }
 
     logger?.warn?.(
-      { code, status: error?.status, apiMessage: error?.message, refId: record.topupRefId },
+      { code, status: error?.status, refId: record.topupRefId },
       'Gagal membuat order setelah pembayaran'
     );
     db.updatePendingPurchase(record.topupRefId, {
@@ -1085,9 +1138,9 @@ async function handlePaidButInsufficient({ record, orderPrice, credit, remaining
 export async function addInvoiceForOrder(ctx, order) {
   rememberRuntime(ctx);
   const key = orderKey(userJidOf(ctx));
-  const orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
-  const credit = Number(order.topupCredit || 0);
-  const need = Math.max(1, Number(order.pendingNeed || orderPrice - credit || orderPrice));
+  const orderPrice = toRupiah(order.orderPrice ?? estimateTotal(order.row, order));
+  const credit = toRupiah(order.topupCredit || 0);
+  const need = Math.max(1, toRupiah(order.pendingNeed || orderPrice - credit || orderPrice));
 
   order.orderPrice = orderPrice;
   order.pendingNeed = need;
@@ -1102,7 +1155,7 @@ export async function addInvoiceForOrder(ctx, order) {
 export async function retryUncertainOrder(ctx, order) {
   rememberRuntime(ctx);
   const key = orderKey(userJidOf(ctx));
-  const orderPrice = Number(order.orderPrice ?? estimateTotal(order.row, order));
+  const orderPrice = toRupiah(order.orderPrice ?? estimateTotal(order.row, order));
   order.refId = order.orderRefId;
   updateSession(key, { ...order, step: 'submitting', submitting: true, refId: order.refId }, sessionTtl());
 
@@ -1149,20 +1202,31 @@ export async function retryUncertainOrder(ctx, order) {
 
 export async function notifyOrderSuccess(ctx, order, result) {
   const data = unwrapData(result);
-  const refId = data.ref_id || order.refId;
+  const refId = String(data.ref_id || order.refId);
   const status = lower(data.status || 'pending');
+  const existingOrder = db.getOrder(refId);
+  const orderBefore = existingOrder ? { ...existingOrder } : null;
 
   db.addOrder({
     refId,
     jid: userJidOf(ctx),
     itemId: order.row.id,
     itemName: order.row.displayName,
-    price: order.price,
+    price: toRupiah(order.price),
     quantity: order.quantity,
     status,
     lastStatus: status,
     terminal: isOrderTerminal(result)
   });
+  // Jangan kirim pesan sukses sebelum order benar-benar tersimpan di disk.
+  try {
+    flushDatabaseOrThrow();
+  } catch (error) {
+    if (String(error?.code || '') === 'DATABASE_FLUSH_FAILED') {
+      db.restoreOrder(refId, orderBefore);
+    }
+    throw error;
+  }
 
   await sendTextWithButtons(ctx, formatTransaction(result), {
     footer: footerText(),
@@ -1172,6 +1236,40 @@ export async function notifyOrderSuccess(ctx, order, result) {
       { id: 'menu:home', text: '🏠 Menu' }
     ]
   });
+}
+
+// Kirim notifikasi sukses order tanpa menelan kegagalan flush database.
+async function notifyOrderSuccessSafely({ userCtx, order, result, api, sock, logger, record }) {
+  try {
+    await notifyOrderSuccess(userCtx, order, result);
+    return 'sent';
+  } catch (error) {
+    if (String(error?.code || '') === 'DATABASE_FLUSH_FAILED') {
+      logger?.warn?.(
+        { error: error.message, refId: record.topupRefId, orderRefId: order.refId },
+        'Order dibuat tetapi database gagal disimpan; akan dicoba lagi'
+      );
+      notifyOwners(
+        api,
+        sock,
+        logger,
+        `⚠️ Order ${order.refId} untuk ${record.jid} sudah dibuat, tetapi database gagal disimpan. Pembayaran akan dicoba ulang.`
+      );
+      return 'retry';
+    }
+    // Order sudah dibuat di gateway; gagal kirim WhatsApp tidak boleh mengubahnya jadi gagal.
+    logger?.warn?.(
+      { error: error.message, refId: record.topupRefId, orderRefId: order.refId },
+      'Order dibuat tetapi pesan sukses gagal dikirim'
+    );
+    notifyOwners(
+      api,
+      sock,
+      logger,
+      `⚠️ Order ${order.refId} untuk ${record.jid} sudah dibuat, tetapi pesan sukses gagal dikirim ke user.`
+    );
+    return 'failed';
+  }
 }
 
 // ---------- Cek status / manual admin ----------
@@ -1210,6 +1308,34 @@ export async function tryFetchTransaction(api, refId) {
   } catch {
     return null;
   }
+}
+
+/** Tutup pembayaran gagal dari webhook lewat jalur yang sama dengan poller. */
+export async function handleFailedWebhook(record, data, { api, sock, logger } = {}) {
+  if (!record) return false;
+  const status = lower(data?.status || 'failed');
+  const finalPaid = ['paid', 'completed', 'paid_order_failed', 'paid_but_insufficient', 'paid_amount_mismatch', 'paid_amount_unverified', 'paid_waiting_admin', 'order_uncertain', 'paid_review_required', 'refunded_manual', 'refunded'];
+  if (finalPaid.includes(record.status)) return false;
+  const now = Date.now();
+  if (record.expiresAt && now > Number(record.expiresAt) && !TERMINAL_FAILED.has(status)) return false;
+  db.updateTopup(record.topupRefId, { status, lastStatus: status, terminal: true });
+  db.deletePendingPurchase(record.topupRefId);
+  const key = orderKey(record.jid);
+  const session = getSession(key);
+  if (session && session.topupRefId === record.topupRefId) {
+    updateSession(key, { step: 'confirm', topupRefId: null, submitting: false }, sessionTtl());
+  }
+  if (record.status === 'cancel_requested') return true;
+  const userCtx = buildUserCtx({ api: api || runtime.api, sock: sock || activeSock(), logger: logger || runtime.logger, jid: record.jid });
+  await notifyUser(userCtx, {
+    title: 'Pembayaran Gagal',
+    body: `Pembayaran dengan ref *${record.topupRefId}* berstatus *${status}*. Kamu bisa mencoba bayar lagi.`,
+    buttons: [
+      { id: 'payment:retry', text: '🔄 Coba Bayar' },
+      { id: 'order:cancel', text: '❌ Batal' }
+    ]
+  });
+  return true;
 }
 
 export function notifyOwners(api, sock, logger, text) {

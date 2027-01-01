@@ -3,6 +3,8 @@
  * memakai API builder lama tetap jalan dan mengirim pesan teks biasa dengan
  * gaya bot ini (bukan tampilan sumber).
  */
+import { randomUUID } from 'crypto';
+
 const VERSION = '1.0-migrasi';
 
 function formatValue(value) {
@@ -25,7 +27,7 @@ function formatValue(value) {
 }
 
 function makeBuilder(sock, kind = 'rich') {
-  const state = { sock, kind, title: '', footer: '', blocks: [], suggestions: [], lastKey: null, jid: null };
+  const state = { sock, kind, title: '', footer: '', blocks: [], suggestions: [], lastKey: null, jid: null, responseId: null };
 
   const render = () => {
     const lines = [];
@@ -100,7 +102,10 @@ function makeBuilder(sock, kind = 'rich') {
         addButton: () => proxy,
         addReply: () => proxy,
         addUrl: () => proxy,
-        setResponseId: () => proxy,
+        setResponseId: (value) => {
+          if (value) state.responseId = String(value);
+          return proxy;
+        },
         setBotResponseId: () => proxy,
         setImage: (value) => {
           if (value) state.blocks.push(`🖼️ ${formatValue(value)}`);
@@ -119,10 +124,12 @@ function makeBuilder(sock, kind = 'rich') {
         },
         finish: () => proxy,
         update: () => proxy,
-        build: () => {
+        build: (jid) => {
           const text = render();
+          const id = state.responseId || randomUUID();
           return {
             text,
+            key: { id, remoteJid: typeof jid === 'string' ? jid : undefined, fromMe: true },
             message: { conversation: text },
             unifiedResponse: { data: { result: text } }
           };
@@ -139,16 +146,18 @@ function makeBuilder(sock, kind = 'rich') {
           state.jid = jid;
           return sent;
         },
-        sendEdit: async (jid) => {
+        sendEdit: async (jid, messageId, options = {}) => {
           const activeSock = sock || state.sock;
           const targetJid = jid || state.jid;
           if (!activeSock?.sendMessage || !targetJid) throw new Error('Socket WhatsApp belum siap');
-          if (state.lastKey) {
+          const text = options?.msg?.conversation || render();
+          const key = state.lastKey || (typeof messageId === 'string' ? { remoteJid: targetJid, id: messageId, fromMe: true } : messageId);
+          if (key) {
             try {
-              return await activeSock.sendMessage(targetJid, { text: render(), edit: state.lastKey });
+              return await activeSock.sendMessage(targetJid, { text, edit: key });
             } catch {}
           }
-          return activeSock.sendMessage(targetJid, { text: render() });
+          return activeSock.sendMessage(targetJid, { text });
         }
       };
       if (prop in handlers) return handlers[prop];
