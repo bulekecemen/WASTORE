@@ -7994,7 +7994,7 @@ await test('review 77: setiap kategori menu terpisah dan menu owner hanya untuk 
     assert.match(result.text, /!gpt5/);
     assert.doesNotMatch(result.text, /!play|!kick|!mode/);
   }
-  const groupMenu = await open('!menugroup');
+  const groupMenu = await open('!menugroup teks');
   for (const { cmd } of FEATURE_GROUPS.find((group) => group.key === 'group').commands) {
     assert.ok(groupMenu.text.includes(`!${cmd}`), `menu grup tidak terpotong: ${cmd}`);
   }
@@ -8019,6 +8019,8 @@ await test('review 77: setiap kategori menu terpisah dan menu owner hanya untuk 
   };
   for (const text of ['!menuai', '!menu ai']) assert.match(await instance(text), /!gpt5/, `${text} jalan di jadibot`);
   assert.match(await instance('!menuowner'), /khusus pemilik/);
+  assert.match(await instance('!menugroup'), /!menugroup member/);
+  for (const text of ['!menugroup member', '!menu grup member']) assert.match(await instance(text), /\*!kick\*/, text);
   assert.equal((await open('menuai apa')).handled, false);
 });
 
@@ -8267,7 +8269,7 @@ await test('review 83: error server tampil ringkas dan server mati bisa dicek', 
   assert.equal((await checkHost('a.test', async () => { throw Object.assign(new Error('x'), { cause: { code: 'ENOTFOUND' } }); })).info, 'alamat tidak ada');
 });
 
-await test('review 84: menu grup berupa kartu HTML satu pesan dengan cadangan teks', async () => {
+await test('review 84: menu grup berupa list per bagian, kartu HTML hanya bila diminta', async () => {
   const { FEATURE_GROUPS, categoryMenuText } = await import('../src/plugins/menu.js');
   const { groupMenuHtml, groupMenuSections } = await import('../src/services/groupMenuCard.js');
   const { commands } = FEATURE_GROUPS.find((group) => group.key === 'group');
@@ -8279,7 +8281,7 @@ await test('review 84: menu grup berupa kartu HTML satu pesan dengan cadangan te
   assert.match(html, /#kick <i>@user<\/i>/);
   assert.match(html, /&lt;domain&gt;/);
 
-  const open = async (text, { fail = false, button = false } = {}) => {
+  const open = async (text, { button = false } = {}) => {
     const relayed = [];
     const other = [];
     const ctx = {
@@ -8292,7 +8294,6 @@ await test('review 84: menu grup berupa kartu HTML satu pesan dengan cadangan te
       sock: {
         user: { id: GROUP_BOT },
         relayMessage: async (jid, message) => {
-          if (fail) throw new Error('ditolak');
           relayed.push(message);
         }
       },
@@ -8303,18 +8304,22 @@ await test('review 84: menu grup berupa kartu HTML satu pesan dengan cadangan te
     assert.equal(button ? await plugins.menu.onButton(ctx, { id: text }) : await plugins.menu.onMessage(ctx, { text }), true);
     return { relayed, other };
   };
-  for (const result of [await open('!menugroup'), await open('menu:grouphelp', { button: true })]) {
-    assert.equal(result.relayed.length, 1, 'hanya satu pesan');
-    assert.equal(result.other.length, 0);
-    const rich = result.relayed[0].botForwardedMessage.message.richResponseMessage;
-    assert.match(rich.submessages[0].messageText, /!kick/, 'cadangan teks ikut dikirim');
-    const unified = JSON.parse(Buffer.from(rich.unifiedResponse.data, 'base64').toString());
-    assert.match(unified.sections[0].view_model.primitive.payload, /Grup Tes, \d+ perintah/);
+  for (const result of [await open('!menugroup'), await open('!menu grup'), await open('menu:grouphelp', { button: true })]) {
+    assert.equal(result.relayed.length, 0, 'kartu HTML tidak dikirim otomatis');
+    assert.equal(result.other.length, 1, 'hanya satu pesan');
+    assert.match(result.other[0], /!menugroup member/);
+    assert.ok(result.other[0].length <= 1024);
   }
-  const text = await open('!menugroup teks');
-  assert.equal(text.relayed.length, 0);
-  assert.match(text.other.join('\n'), /!kick/);
-  assert.match((await open('!menugroup', { fail: true })).other.join('\n'), /!kick/, 'kartu gagal: list biasa dikirim');
+  for (const result of [await open('!menugroup member'), await open('!menu grup member'), await open('menu:gc:member', { button: true })]) {
+    assert.match(result.other.join(), /\*!kick\* @user\nKeluarkan member/);
+    assert.doesNotMatch(result.other.join(), /!antilink/);
+  }
+  assert.match((await open('!menugroup teks')).other.join(), /!antilink/);
+  const card = (await open('!menugroup html')).relayed;
+  assert.equal(card.length, 1);
+  const rich = card[0].botForwardedMessage.message.richResponseMessage;
+  assert.match(rich.submessages[0].messageText, /!kick/);
+  assert.match(JSON.parse(Buffer.from(rich.unifiedResponse.data, 'base64').toString()).sections[0].view_model.primitive.payload, /Grup Tes, \d+ perintah/);
   for (const line of categoryMenuText('group').split('\n')) assert.ok(line.length <= 36, `baris muat di layar HP: ${line}`);
 });
 

@@ -3,7 +3,7 @@ import { fillTemplate, footerText, formatUptime, truncate, userJidOf } from '../
 import db from '../db.js';
 import { clearSession } from '../state.js';
 import { groupCommandPrefixes } from '../services/groupStore.js';
-import { sendGroupMenuCard } from '../services/groupMenuCard.js';
+import { groupMenuSections, groupSectionText, sendGroupMenuCard } from '../services/groupMenuCard.js';
 
 const commandList = (names, { prefix, isGroup = false } = {}) => {
   const prefixes = groupCommandPrefixes(prefix);
@@ -47,10 +47,14 @@ export default {
     }
 
     // Menu per kategori: !menuai, !menu ai, !menugroup, !menuowner, dst.
-    const category = command.match(/^([^a-z0-9\s])menu\s*([a-z]+)(\s+teks)?$/);
+    const category = command.match(/^([^a-z0-9\s])menu\s*([a-z]+)(?:\s+([a-z]+))?$/);
     const group = category && groupCommandPrefixes(prefix).includes(category[1]) ? findMenuGroup(category[2]) : null;
-    if (group) {
-      await sendFeatureList(ctx, group.key, 0, { textOnly: Boolean(category[3]) });
+    if (group?.key === 'group') {
+      await sendGroupMenu(ctx, category[3]);
+      return true;
+    }
+    if (group && !category[3]) {
+      await sendFeatureList(ctx, group.key, 0);
       return true;
     }
 
@@ -87,7 +91,12 @@ export default {
     }
 
     if (id === 'menu:grouphelp') {
-      await sendFeatureList(ctx, 'group', 0);
+      await sendGroupMenu(ctx);
+      return true;
+    }
+
+    if (id.startsWith('menu:gc:')) {
+      await sendGroupMenu(ctx, id.slice('menu:gc:'.length));
       return true;
     }
 
@@ -623,24 +632,53 @@ export function commandGuide(cmd, { prefix = config.bot.prefix } = {}) {
 
 const LIST_BODY_MAX = 1024;
 
-/** Kirim menu grup sebagai kartu HTML. Mengembalikan false bila gagal, agar pemanggil mengirim list biasa. */
-export async function sendGroupCard({ sock, jid, groupName = '', prefix = config.bot.prefix, quoted, logger }) {
-  if (typeof sock?.relayMessage !== 'function') return false;
-  try {
-    await sendGroupMenuCard(sock, jid, {
-      commands: FEATURE_GROUPS.find((group) => group.key === 'group').commands,
-      prefix,
-      botName: config.bot.name,
-      groupName,
-      quoted,
-      fallbackText: categoryMenuText('group', { prefix })
-    });
-    return true;
-  } catch (error) {
-    logger?.warn?.({ error: error.message }, 'Kartu menu grup gagal, kirim list biasa');
-    return false;
+/**
+ * Buka menu grup. `choice` kosong = daftar bagian, nama bagian = isi bagian itu,
+ * `teks` = semua perintah, `html` = kartu HTML percobaan.
+ */
+export async function openGroupMenu({ choice = '', prefix = config.bot.prefix, backId = 'menu:home', sendText, sendList, sendCard = null }) {
+  const { commands } = FEATURE_GROUPS.find((group) => group.key === 'group');
+  const sections = groupMenuSections(commands);
+  const name = String(choice || '').toLowerCase();
+  const section = sections.find((entry) => entry.key === name);
+  if (section) return sendText(groupSectionText(section, { prefix }));
+  const allText = categoryMenuText('group', { prefix });
+  if (name === 'html' && sendCard) {
+    return sendCard({ commands, prefix, botName: config.bot.name, fallbackText: allText });
   }
+  if (name === 'teks' || typeof sendList !== 'function') return sendText(allText);
+  const preview = (items) => truncate(items.map((item) => item.cmd).join(', '), 72);
+  return sendList({
+    title: truncate(`🧩 Menu Grup — ${config.bot.name}`, 60),
+    body: [
+      `${commands.length} perintah grup, dibagi ${sections.length} bagian:`,
+      '',
+      ...sections.map((entry) => `*${entry.title}* (${entry.items.length})\n${prefix}menugroup ${entry.key}`),
+      '',
+      'Tekan tombol di bawah untuk memilih bagian.'
+    ].join('\n'),
+    footer: footerText(),
+    buttonText: 'Pilih Bagian',
+    sections: [
+      {
+        title: 'Menu Grup',
+        rows: [
+          ...sections.map((entry) => ({ id: `menu:gc:${entry.key}`, title: entry.title, description: preview(entry.items) })),
+          { id: 'menu:gc:teks', title: 'Semua perintah', description: 'Daftar singkat semua perintah grup' },
+          { id: backId, title: '🏠 Menu Utama', description: 'Kembali ke menu' }
+        ]
+      }
+    ]
+  });
 }
+
+const sendGroupMenu = (ctx, choice = '') =>
+  openGroupMenu({
+    choice,
+    sendText: (text) => ctx.sendText(text),
+    sendList: (payload) => ctx.sendList(payload),
+    sendCard: (data) => sendGroupMenuCard(ctx.sock, ctx.jid, { ...data, groupName: ctx.groupMetadata?.subject, quoted: ctx.message })
+  });
 
 /**
  * Isi pesan satu kategori: `text` dikirim lebih dulu bila daftar perintahnya
@@ -656,7 +694,7 @@ export function categoryMessage(result, { prefix = config.bot.prefix } = {}) {
 }
 
 // Tampilkan satu kategori saja: semua perintahnya plus list untuk cara pakai.
-async function sendFeatureList(ctx, groupKey, page = 0, { textOnly = false } = {}) {
+async function sendFeatureList(ctx, groupKey, page = 0) {
   const owner = Boolean(ctx.isOwner);
   const target = FEATURE_GROUPS.find((entry) => entry.key === groupKey);
   if (target?.ownerOnly && !owner) {
@@ -667,10 +705,6 @@ async function sendFeatureList(ctx, groupKey, page = 0, { textOnly = false } = {
   if (!result.group) {
     await ctx.sendMenu();
     return;
-  }
-  if (groupKey === 'group' && page === 0 && !textOnly) {
-    const sent = await sendGroupCard({ sock: ctx.sock, jid: ctx.jid, groupName: ctx.groupMetadata?.subject, quoted: ctx.message, logger: ctx.logger });
-    if (sent) return;
   }
   const { text, body } = categoryMessage(result);
   if (text) await ctx.sendText(text);

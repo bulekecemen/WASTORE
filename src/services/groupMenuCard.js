@@ -1,6 +1,7 @@
 /**
- * Menu grup sebagai kartu HTML di dalam chat (AIRich). Tab memakai CSS saja,
- * tanpa JavaScript dan tanpa aset dari internet.
+ * Menu grup: daftar bagian (list bawaan WhatsApp), teks tiap bagian, dan kartu
+ * HTML percobaan. Kartu HTML (AIRich) tampil kosong di sebagian HP dan bot tidak
+ * bisa mengetahuinya, jadi hanya dikirim bila diminta lewat `!menugroup html`.
  */
 import { AIRich } from '../lib/akszyn-builder.js';
 
@@ -23,10 +24,19 @@ export function groupMenuSections(commands) {
   const sections = SECTIONS.map(([title, names]) => {
     const items = names.filter((name) => left.has(name)).map((name) => left.get(name));
     for (const item of items) left.delete(item.cmd);
-    return { title, items };
+    return { key: title.toLowerCase(), title, items };
   });
   sections.at(-1).items.push(...left.values());
   return sections.filter((section) => section.items.length);
+}
+
+/** Teks satu bagian: perintah, cara pakai, dan keterangannya. */
+export function groupSectionText(section, { prefix = '!' } = {}) {
+  const rows = section.items.map((item) => {
+    const { info, args } = splitDescription(item, prefix);
+    return `*${prefix}${item.cmd}*${args ? ` ${args}` : ''}\n${info}`;
+  });
+  return [`🧩 *Menu Grup: ${section.title}*`, ...rows].join('\n\n');
 }
 
 // Deskripsi inti berbentuk "Keluarkan member: !kick @user".
