@@ -11,6 +11,8 @@ export function getAccess() {
   return {
     banned: saved.banned && typeof saved.banned === 'object' ? saved.banned : {},
     maintenance: saved.maintenance || '',
+    fitur: Array.isArray(saved.fitur) ? saved.fitur : [],
+    menu: Array.isArray(saved.menu) ? saved.menu : [],
     only: ['grup', 'pribadi'].includes(saved.only) ? saved.only : ''
   };
 }
@@ -48,6 +50,8 @@ export function accessBlock({ isOwner, isGroup, isCommand, jid, senderIds = [] }
   else if (only === 'grup' && !isGroup) notice = 'ℹ️ Saat ini bot hanya melayani chat grup.';
   else if (only === 'pribadi' && isGroup) notice = 'ℹ️ Saat ini bot hanya melayani chat pribadi.';
   if (!notice) return null;
+  // Saat maintenance, setiap perintah dijawab; obrolan biasa cukup sesekali.
+  if (maintenance && (isCommand || interaction)) return { notice };
   if (now - (noticeAt.get(jid) || 0) < NOTICE_INTERVAL_MS) return { notice: '' };
   if (noticeAt.size > 1000) noticeAt.clear();
   noticeAt.set(jid, now);

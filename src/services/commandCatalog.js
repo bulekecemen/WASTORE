@@ -106,7 +106,7 @@ export const COMMAND_CATALOG = [
   { cmd: 'ban', desc: 'Larang user memakai bot' },
   { cmd: 'unban', desc: 'Izinkan user lagi' },
   { cmd: 'listban', desc: 'Daftar user banned' },
-  { cmd: 'maintenance', desc: 'Mode perbaikan' },
+  { cmd: 'maintenance', desc: 'Maintenance seluruh bot, satu fitur, atau satu menu (owner)' },
   { cmd: 'onlygc', desc: 'Layani grup saja' },
   { cmd: 'onlypc', desc: 'Layani chat pribadi saja' },
   { cmd: 'anticulik', desc: 'Keluar dari grup tanpa izin' },

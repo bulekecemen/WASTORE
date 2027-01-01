@@ -68,6 +68,7 @@ import {
   isSelfMode
 } from './services/botSettings.js';
 import { accessBlock } from './services/aksesBot.js';
+import { maintenanceNotice } from './services/maintenanceFitur.js';
 import { recordCommand } from './services/commandStats.js';
 import { logError } from './services/errorLog.js';
 import { createAntibanQueue } from './services/antiban.js';
@@ -592,6 +593,11 @@ async function handleMessage(message, socket) {
   const blocked = accessBlock(ctx, { interaction: Boolean(interaction) });
   if (blocked) {
     if (blocked.notice) await ctx.sendText(blocked.notice);
+    return;
+  }
+  const closedNotice = maintenanceNotice(ctx, interaction);
+  if (closedNotice) {
+    await ctx.sendText(closedNotice);
     return;
   }
   // Owner tidak terkena rate limit agar tetap bisa menangani pesanan.

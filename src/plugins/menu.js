@@ -507,7 +507,7 @@ export const FEATURE_GROUPS = [
       { cmd: 'ban', desc: 'Larang user memakai bot: !ban @user [alasan]' },
       { cmd: 'unban', desc: 'Izinkan user lagi: !unban @user' },
       { cmd: 'listban', desc: 'Daftar user banned: !listban' },
-      { cmd: 'maintenance', desc: 'Mode perbaikan: !maintenance on [pesan]' },
+      { cmd: 'maintenance', desc: 'Tutup bot, fitur, atau menu: !maintenance on' },
       { cmd: 'onlygc', desc: 'Layani grup saja: !onlygc on|off' },
       { cmd: 'onlypc', desc: 'Layani chat pribadi saja: !onlypc on|off' },
       { cmd: 'anticulik', desc: 'Keluar dari grup tanpa izin: !anticulik on|off' },

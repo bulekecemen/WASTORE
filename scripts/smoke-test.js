@@ -8685,7 +8685,8 @@ await test('review 96: ban, perbaikan, dan batas grup menolak orang yang tepat',
   assert.equal(accessBlock(user()), null);
   await run('!maintenance on Sebentar ya');
   assert.match(accessBlock(user()).notice, /Sebentar ya/);
-  assert.equal(accessBlock(user()).notice, '', 'pemberitahuan tidak diulang');
+  assert.equal(accessBlock(user()).notice, '', 'obrolan biasa tidak dijawab berulang');
+  for (let i = 0; i < 2; i += 1) assert.match(accessBlock(user({ isCommand: true })).notice, /Sebentar ya/, 'tiap perintah dijawab');
   assert.equal(accessBlock(user({ isOwner: true })), null);
   await run('!maintenance off');
   await run('!onlygc on');
@@ -8851,6 +8852,55 @@ await test('review 100: stiker audio dari foto lalu voice note, dan langsung dar
     const sticker = content.audioStickerMessage?.message?.stickerMessage || content.stickerMessage;
     assert.ok(sticker.audioMessage.seconds > 0 && sticker.audioMessage.seconds <= 30);
   }
+});
+
+await test('review 101: maintenance seluruh bot, satu fitur, dan satu menu', async () => {
+  const { maintenanceNotice } = await import('../src/services/maintenanceFitur.js');
+  const { accessBlock } = await import('../src/services/aksesBot.js');
+  const run = async (text) => {
+    const start = sent.length;
+    await plugins.botAccess.onMessage(makeCtx('6281234567890@s.whatsapp.net'), { text });
+    return allTextSince(start);
+  };
+  const check = (text, extra = {}) => maintenanceNotice({ text, isCommand: text.startsWith('!'), command: text.slice(1).split(' ')[0].toLowerCase(), ...extra });
+  const tap = (id) => maintenanceNotice({}, { id });
+
+  assert.match(await run('!maintenance on'), /waktu selesainya belum bisa ditentukan/);
+  assert.match(accessBlock({ jid: 'x1', isCommand: true }).notice, /sedang maintenance/);
+  assert.match(await run('!maintenance off'), /bisa dipakai lagi/);
+  assert.equal(accessBlock({ jid: 'x1', isCommand: true }), null);
+
+  assert.match(await run('!maintenance sticker on'), /Fitur sticker\* masuk maintenance/);
+  assert.equal(accessBlock({ jid: 'x1', isCommand: true }), null, 'bot tetap jalan');
+  for (const text of ['!sticker', '!stiker', '!STICKER a|b', 'sticker']) assert.match(check(text), /Fitur sticker\* sedang maintenance/, text);
+  assert.match(tap('menu:cmd:sticker'), /maintenance/);
+  assert.equal(check('!brat halo'), '');
+  assert.equal(check('!menusticker'), '');
+  assert.equal(check('!sticker', { isOwner: true }), '', 'owner tetap bisa');
+  assert.equal(check('sticker', { isGroup: true }), '', 'obrolan grup tidak dijawab');
+  await run('!maintenance off sticker');
+  assert.equal(check('!sticker'), '');
+
+  await run('!maintenance menu sticker on');
+  for (const text of ['!sticker', '!brat halo', '!smeme a', '!menusticker', '!menu stiker', '!menusticker teks']) assert.match(check(text), /Menu Sticker/, text);
+  assert.match(tap('menu:features:sticker:0'), /maintenance/);
+  for (const text of ['!menu', '!ping', '!menuai', '!play lagu', 'halo']) assert.equal(check(text), '', text);
+  assert.match(await run('!maintenance'), /• Menu sticker/);
+  await run('!maintenance menu sticker off');
+
+  await run('!maintenance menu game on');
+  assert.match(tap('mg:hangman stop'), /Menu Game/);
+  await run('!maintenance menu game off');
+  await run('!maintenance topup on');
+  assert.match(tap('topup:open'), /Fitur topup/);
+  await run('!maintenance topup off');
+  await run('!maintenance menu grup on');
+  assert.match(tap('menu:gc:member'), /Menu Grup/);
+  await run('!maintenance menu grup off');
+
+  assert.match(await run('!maintenance tidakada on'), /tidak ditemukan/);
+  assert.equal(accessBlock({ jid: 'x1', isCommand: true }), null);
+  assert.equal(check('!sticker') + tap('mg:hangman'), '');
 });
 
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);

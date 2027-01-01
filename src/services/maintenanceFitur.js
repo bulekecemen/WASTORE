@@ -1,0 +1,72 @@
+/** Maintenance per fitur dan per menu. Maintenance seluruh bot ada di aksesBot.js. */
+import { FEATURE_GROUPS, findMenuGroup } from '../plugins/menu.js';
+import { getMigrasiPlugin } from '../migrasi/loader.js';
+import { COMMAND_CATALOG } from './commandCatalog.js';
+import { getAccess, updateAccess } from './aksesBot.js';
+
+// Nama lain perintah bawaan, supaya fitur tidak bisa dibuka lewat nama lainnya.
+const ALIASES = {
+  stiker: 'sticker', hitung: 'calc', b64: 'base64', bilang: 'terbilang', convert: 'konversi', qr: 'qrcode', jamdunia: 'worldclock',
+  remove: 'kick', tendang: 'kick', addmember: 'add', all: 'tagall', ht: 'hidetag', connect4: 'c4', minesweeper: 'ranjau', snake: 'ular',
+  mastermind: 'tebakkode', stickeraudio: 'stikeraudio', audiosticker: 'stikeraudio', start: 'menu', mulai: 'menu', bantuan: 'help'
+};
+// Awalan ID tombol yang namanya berbeda dari perintahnya.
+const BUTTON_COMMANDS = { jb: 'jadibot', catalog: 'katalog', fav: 'favorit' };
+const MENU_BUTTONS = { 'menu:grouphelp': 'group', 'menu:gc': 'group', 'menu:ownerhelp': 'owner', 'admin:open': 'admin' };
+
+const canonical = (name) => {
+  const cmd = String(name || '').toLowerCase();
+  return ALIASES[cmd] || getMigrasiPlugin(cmd)?.config?.name?.toLowerCase() || cmd;
+};
+const groupOf = (cmd) => FEATURE_GROUPS.find((group) => group.commands.some((entry) => entry.cmd.toLowerCase() === cmd));
+
+/** Cari sasaran dari kata owner: ['sticker'] atau ['menu', 'sticker']. */
+export function findMaintenanceTarget(words) {
+  if (words.length === 2 && words[0].toLowerCase() === 'menu') {
+    const group = findMenuGroup(words[1]);
+    return group && { type: 'menu', key: group.key, label: group.title };
+  }
+  if (words.length !== 1) return null;
+  const word = words[0].toLowerCase().replace(/^[^a-z0-9]+/, '');
+  const group = word.startsWith('menu') && word !== 'menu' ? findMenuGroup(word) : null;
+  if (group) return { type: 'menu', key: group.key, label: group.title };
+  const cmd = canonical(word);
+  const exists = groupOf(cmd) || getMigrasiPlugin(cmd) || COMMAND_CATALOG.some((entry) => entry.cmd === cmd);
+  return exists ? { type: 'fitur', key: cmd, label: cmd } : null;
+}
+
+export function setMaintenance({ type, key }, on) {
+  const list = getAccess()[type].filter((item) => item !== key);
+  updateAccess({ [type]: on ? [...list, key] : list });
+}
+
+/** Perintah dan menu yang dituju sebuah pesan atau tombol. */
+function requested(ctx, interaction) {
+  if (interaction) {
+    const [head, second = '', third = ''] = interaction.id.split(':');
+    if (head === 'menu' && second === 'features') return { menu: third };
+    if (head === 'menu' && second === 'cmd') return { cmd: canonical(third) };
+    const menu = MENU_BUTTONS[`${head}:${second}`];
+    if (menu) return { menu };
+    return { cmd: canonical(head === 'mg' ? second.split(' ')[0] : BUTTON_COMMANDS[head] || head) };
+  }
+  const words = String(ctx.text || '').trim().toLowerCase().split(/\s+/);
+  // Di chat pribadi, satu kata seperti "sticker" atau "jadibot" juga dianggap perintah.
+  const name = ctx.isCommand ? ctx.command : !ctx.isGroup && words.length === 1 ? words[0] : '';
+  if (!name) return {};
+  const menu = name === 'menu' && words[1] ? findMenuGroup(words[1]) : name.startsWith('menu') ? findMenuGroup(name) : null;
+  return menu ? { menu: menu.key } : { cmd: canonical(name) };
+}
+
+/** Pesan maintenance bila fitur atau menunya sedang ditutup, atau ''. Owner tetap bisa memakai. */
+export function maintenanceNotice(ctx, interaction = null) {
+  if (ctx.isOwner) return '';
+  const { fitur, menu } = getAccess();
+  if (!fitur.length && !menu.length) return '';
+  const target = requested(ctx, interaction);
+  const group = target.menu ? FEATURE_GROUPS.find((item) => item.key === target.menu) : target.cmd && groupOf(target.cmd);
+  const closed = (what) => `🛠️ *${what}* sedang maintenance.\nPerbaikan sedang berjalan dan waktu selesainya belum bisa ditentukan.`;
+  if (target.cmd && fitur.includes(target.cmd)) return closed(`Fitur ${target.cmd}`);
+  if (group && menu.includes(group.key)) return closed(group.title);
+  return '';
+}

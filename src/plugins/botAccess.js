@@ -4,11 +4,14 @@ import { isOwner, truncate } from '../helpers.js';
 import { banUser, getAccess, unbanUser, updateAccess } from '../services/aksesBot.js';
 import { isBotGroupAdmin, collectBotIds, isBotIdentity, parseGroupCommand, participantCandidates, participantJid, resolveMember, userPart } from '../services/groupStore.js';
 import { getAutoReadStatus, setAutoReadStatus } from '../services/botSettings.js';
+import { findMaintenanceTarget, setMaintenance } from '../services/maintenanceFitur.js';
 import { listBotGroups } from './jpm.js';
+import { findMenuGroup } from './menu.js';
 
 /** Kendali akses bot untuk owner: banned, perbaikan, khusus grup/pribadi, anti culik, daftar grup. */
 
 const COMMANDS = ['ban', 'unban', 'listban', 'maintenance', 'onlygc', 'onlypc', 'listgrup', 'anticulik', 'autoreadsw'];
+const DEFAULT_MAINTENANCE = 'Bot sedang maintenance.\nPerbaikan sedang berjalan dan waktu selesainya belum bisa ditentukan.';
 const ANTI_KIDNAP = 'bot.anticulik';
 
 function targetIds(ctx, args) {
@@ -45,11 +48,33 @@ const HANDLERS = {
     return ctx.sendText(list.length ? `🚫 *Daftar banned (${list.length})*\n\n${list.slice(0, 50).map(([id, { reason }], i) => `${i + 1}. ${id}${reason ? `: ${reason}` : ''}`).join('\n')}` : 'ℹ️ Tidak ada yang dibanned.');
   },
   async maintenance(ctx, { args, rest }, p) {
-    const choice = (args[0] || '').toLowerCase();
-    if (choice === 'on') updateAccess({ maintenance: truncate(rest.slice(2).trim(), 300) || 'Bot sedang dalam perbaikan. Coba lagi nanti ya.' });
-    else if (choice === 'off') updateAccess({ maintenance: '' });
-    else return ctx.sendText(`*Mode perbaikan*: ${onOff(getAccess().maintenance)}\nGunakan: *${p}maintenance on [pesan]* / *off*`);
-    return ctx.sendText(choice === 'on' ? `🛠️ Mode perbaikan aktif. Hanya owner yang dilayani.\nPesan: ${getAccess().maintenance}` : '✅ Mode perbaikan dimatikan.');
+    const isSwitch = (word = '') => /^(on|off)$/i.test(word);
+    // Diterima: "on [pesan]", "sticker on", "menu sticker on", dan "on sticker".
+    const last = args.length > 1 && isSwitch(args.at(-1));
+    const choice = (last ? args.at(-1) : isSwitch(args[0]) ? args[0] : '').toLowerCase();
+    const words = last ? args.slice(0, -1) : args.slice(1);
+    const target = choice && words.length ? findMaintenanceTarget(words) : null;
+    if (target) {
+      setMaintenance(target, choice === 'on');
+      const name = target.type === 'menu' ? target.label : `Fitur ${target.label}`;
+      const hint = target.type === 'fitur' && findMenuGroup(target.key) ? `\nUntuk satu menu penuh: *${p}maintenance menu ${target.key} ${choice}*` : '';
+      return ctx.sendText(choice === 'on' ? `🛠️ *${name}* masuk maintenance. Selain owner tidak bisa memakainya.${hint}` : `✅ *${name}* sudah bisa dipakai lagi.${hint}`);
+    }
+    if (last || (choice === 'off' && words.length)) return ctx.sendText(`❌ "${truncate(words.join(' '), 40)}" tidak ditemukan. Cari nama perintahnya dengan *${p}carifitur <kata>*.`);
+    const { maintenance, fitur, menu } = getAccess();
+    const closed = [...menu.map((key) => `• Menu ${key}`), ...fitur.map((key) => `• Fitur ${key}`)];
+    if (!choice) {
+      return ctx.sendText(
+        `*🛠️ Maintenance*\nSeluruh bot: ${onOff(maintenance)}\n${closed.length ? `\nSedang ditutup:\n${closed.join('\n')}\n` : ''}\n` +
+          `Seluruh bot: *${p}maintenance on* / *off*\nSatu fitur: *${p}maintenance sticker on* / *off*\nSatu menu: *${p}maintenance menu sticker on* / *off*\nPesan sendiri: *${p}maintenance on <pesan>*`
+      );
+    }
+    if (choice === 'off') {
+      updateAccess({ maintenance: '' });
+      return ctx.sendText(`✅ Maintenance selesai, bot bisa dipakai lagi.${closed.length ? `\n\nMasih ditutup:\n${closed.join('\n')}` : ''}`);
+    }
+    updateAccess({ maintenance: truncate(rest.slice(2).trim(), 300) || DEFAULT_MAINTENANCE });
+    return ctx.sendText(`🛠️ Maintenance aktif. Hanya owner yang bisa memakai bot.\n\nPesan untuk pengguna:\n${getAccess().maintenance}`);
   },
   onlygc: (ctx, { args }, p) =>
     toggle(ctx, args, { label: 'Hanya grup', usage: `${p}onlygc`, get: () => getAccess().only === 'grup', set: (on) => updateAccess({ only: on ? 'grup' : '' }) }),
