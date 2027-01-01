@@ -1,0 +1,153 @@
+{
+    "_comment": "Egg Pterodactyl untuk AKSZYN MD. Impor lewat Admin > Nests > Import Egg.",
+    "meta": {
+        "version": "PTDL_v2",
+        "update_url": null
+    },
+    "exported_at": "2027-01-01T00:00:00+00:00",
+    "name": "AKSZYN MD",
+    "author": "akszyn@example.com",
+    "description": "Bot WhatsApp AKSZYN MD dengan update otomatis dari GitHub, ffmpeg, dan Node.js 22.",
+    "features": null,
+    "docker_images": {
+        "Node.js 22": "ghcr.io/parkervcp/yolks:nodejs_22",
+        "Node.js 24": "ghcr.io/parkervcp/yolks:nodejs_24"
+    },
+    "file_denylist": [],
+    "startup": "node scripts/panel.js",
+    "config": {
+        "files": "{}",
+        "startup": "{\"done\": \"plugin dimuat\"}",
+        "logs": "{}",
+        "stop": "^C"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\n# Pemasangan bot. File server: /mnt/server\nset -e\napt-get update\napt-get install -y --no-install-recommends git ca-certificates\n\nmkdir -p /mnt/server\ncd /mnt/server\nexport HOME=/tmp\ngit config --global --add safe.directory /mnt/server\n\nGIT_ADDRESS=\"${GIT_ADDRESS:-https://github.com/bulekecemen/Akszyn-MD.git}\"\nBRANCH=\"${BRANCH:-main}\"\n\n# Aman untuk instal ulang: .env, sesi WhatsApp, dan folder data tidak ikut di repo, jadi tidak tersentuh.\n[ -d .git ] || git init -q\ngit remote remove origin 2>/dev/null || true\ngit remote add origin \"$GIT_ADDRESS\"\ngit fetch origin \"$BRANCH\"\ngit checkout -f -B \"$BRANCH\" FETCH_HEAD\nrm -f .git/panel-versi-gagal\n\nnpm install --omit=dev --no-audit --no-fund\necho \"Pemasangan selesai. Isi nomor bot dan owner di tab Startup, lalu tekan Start.\"\n",
+            "container": "node:22-bookworm-slim",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "Nomor bot",
+            "description": "Nomor WhatsApp bot tanpa + dan spasi. Contoh: 6281234567890. Kode pairing muncul di Console.",
+            "env_variable": "PAIRING_PHONE_NUMBER",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:20",
+            "field_type": "text"
+        },
+        {
+            "name": "Nomor owner",
+            "description": "Nomor owner, pisahkan dengan koma bila lebih dari satu. Contoh: 6281234567890",
+            "env_variable": "OWNER_NUMBERS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:200",
+            "field_type": "text"
+        },
+        {
+            "name": "Cara login",
+            "description": "pairing = kode 8 digit, qr = scan QR di Console.",
+            "env_variable": "LOGIN_METHOD",
+            "default_value": "pairing",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:pairing,qr",
+            "field_type": "text"
+        },
+        {
+            "name": "Kode pairing sendiri",
+            "description": "Opsional, tepat 8 huruf atau angka. Kosongkan untuk kode acak.",
+            "env_variable": "PAIRING_CODE",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|alpha_num|size:8",
+            "field_type": "text"
+        },
+        {
+            "name": "Nama bot",
+            "description": "Nama yang tampil di menu.",
+            "env_variable": "BOT_NAME",
+            "default_value": "akszyn-Md",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:40",
+            "field_type": "text"
+        },
+        {
+            "name": "Prefix",
+            "description": "Tanda perintah yang ditampilkan di menu.",
+            "env_variable": "BOT_PREFIX",
+            "default_value": "!",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:.,!,#,$,/",
+            "field_type": "text"
+        },
+        {
+            "name": "API key pembayaran",
+            "description": "Opsional, untuk fitur toko dan pembayaran otomatis.",
+            "env_variable": "PAYMENT_API_KEY",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:200",
+            "field_type": "text"
+        },
+        {
+            "name": "Update otomatis",
+            "description": "1 = aktif, 0 = mati. Update diambil dari GitHub saat server dinyalakan dan secara berkala.",
+            "env_variable": "AUTO_UPDATE",
+            "default_value": "1",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|boolean",
+            "field_type": "text"
+        },
+        {
+            "name": "Periksa update tiap (jam)",
+            "description": "Jeda pemeriksaan selama bot menyala. 0 = hanya saat start.",
+            "env_variable": "UPDATE_INTERVAL_HOURS",
+            "default_value": "6",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|between:0,168",
+            "field_type": "text"
+        },
+        {
+            "name": "Zona waktu",
+            "description": "Contoh: Asia/Jakarta, Asia/Makassar, Asia/Jayapura.",
+            "env_variable": "TZ",
+            "default_value": "Asia/Jakarta",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:40",
+            "field_type": "text"
+        },
+        {
+            "name": "Alamat GitHub",
+            "description": "Repositori bot.",
+            "env_variable": "GIT_ADDRESS",
+            "default_value": "https://github.com/bulekecemen/Akszyn-MD.git",
+            "user_viewable": true,
+            "user_editable": false,
+            "rules": "required|string|max:200",
+            "field_type": "text"
+        },
+        {
+            "name": "Branch",
+            "description": "Branch yang dipakai.",
+            "env_variable": "BRANCH",
+            "default_value": "main",
+            "user_viewable": true,
+            "user_editable": false,
+            "rules": "required|string|max:60",
+            "field_type": "text"
+        }
+    ]
+}

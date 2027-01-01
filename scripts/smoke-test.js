@@ -9086,6 +9086,68 @@ await test('review 105: stiker karakter, qc, tempel stiker, dan sticker pack', a
   }
 });
 
+await test('review 106: penjalan panel memperbarui dengan aman dan egg sah', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const os = await import('node:os');
+  const { botEnv, createUpdater } = await import('./panel.js');
+  assert.deepEqual(botEnv({ A: '', B: '1', SERVER_PORT: '2500' }), { B: '1', SERVER_PORT: '2500', PAYMENT_WEBHOOK_PORT: '2500' });
+
+  const egg = JSON.parse(fs.readFileSync('pterodactyl/egg-akszyn-md.json', 'utf8'));
+  assert.equal(egg.meta.version, 'PTDL_v2');
+  assert.ok(fs.existsSync(egg.startup.replace('node ', '')), 'berkas startup ada');
+  assert.match(fs.readFileSync('src/index.js', 'utf8'), new RegExp(JSON.parse(egg.config.startup).done), 'tanda bot siap masih dipakai');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-'));
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  const [source, server] = [path.join(dir, 'asal'), path.join(dir, 'server')];
+  const commit = (file, text) => {
+    fs.writeFileSync(path.join(source, file), text);
+    git(source, 'add', '-A');
+    git(source, 'commit', '-qm', text);
+  };
+  const realLog = console.log;
+  console.log = () => {};
+  try {
+    fs.mkdirSync(source);
+    git(source, 'init', '-q', '-b', 'main');
+    commit('bot.js', 'v1');
+    commit('config.js', 'asli');
+    commit('package.json', '{}');
+    git(dir, 'clone', '-q', source, server);
+    fs.writeFileSync(path.join(server, '.env'), 'RAHASIA=1');
+    let installs = 0;
+    let broken = false;
+    const updater = createUpdater({ root: server, install: async () => { installs += 1; }, check: async () => { if (broken) throw new Error('rusak'); } });
+    const read = (file) => fs.readFileSync(path.join(server, file), 'utf8');
+    assert.equal(await updater.findUpdate(), null, 'sudah terbaru');
+
+    commit('bot.js', 'v2');
+    assert.equal(await updater.applyUpdate(await updater.findUpdate()), true);
+    assert.equal(read('bot.js'), 'v2');
+    assert.equal(installs, 0, 'npm tidak dijalankan bila paket sama');
+
+    broken = true;
+    commit('package.json', '{"versi":3}');
+    assert.equal(await updater.applyUpdate(await updater.findUpdate()), false);
+    assert.equal(read('package.json'), '{}', 'kembali ke versi lama');
+    assert.equal(installs, 2, 'paket lama dipasang lagi');
+    assert.equal(await updater.findUpdate(), null, 'versi rusak tidak dicoba terus');
+
+    broken = false;
+    fs.writeFileSync(path.join(server, 'config.js'), 'ubahan owner');
+    commit('bot.js', 'v4');
+    assert.equal(await updater.applyUpdate(await updater.findUpdate()), true, 'ubahan di file lain tidak menghalangi');
+    assert.equal(read('config.js'), 'ubahan owner');
+    commit('config.js', 'baru');
+    assert.equal(await updater.applyUpdate(await updater.findUpdate()), false);
+    assert.equal(read('config.js'), 'ubahan owner', 'ubahan owner tidak ditimpa');
+    assert.equal(read('.env'), 'RAHASIA=1');
+  } finally {
+    console.log = realLog;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {

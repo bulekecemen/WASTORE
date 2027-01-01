@@ -148,6 +148,14 @@ pm2 startup
 
 Jalankan `npm start` sekali dulu sampai pairing selesai sebelum memakai pm2. Jangan menjalankan nomor bot yang sama di Termux dan VPS bersamaan.
 
+### Menjalankan di panel Pterodactyl
+
+1. Admin panel: **Nests → Import Egg**, pilih `pterodactyl/egg-akszyn-md.json`.
+2. Buat server dengan egg **AKSZYN MD**: RAM minimal 1 GB dan disk minimal 2 GB.
+3. Di tab **Startup**, isi *Nomor bot* dan *Nomor owner*, lalu tekan **Start**. Kode pairing muncul di Console.
+
+`scripts/panel.js` memperbarui bot dari GitHub saat start dan tiap 6 jam (ubah di tab Startup). Versi yang gagal dipasang dikembalikan ke versi sebelumnya, dan file bot yang Anda ubah sendiri tidak ditimpa. Pengaturan lain bisa ditulis di `.env`; variabel yang terisi di tab Startup lebih diutamakan.
+
 ### Menjalankan di Termux
 
 Pasang Termux dari F-Droid (bukan Play Store), lalu:
