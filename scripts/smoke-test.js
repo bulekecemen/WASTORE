@@ -7473,7 +7473,7 @@ await test('review 56: perintah hasil migrasi penuh jalan dengan prefix dan data
   const migrasiNames = new Set(getMigrasiPlugins().map((plugin) => plugin.config.name));
   assert.equal(migrasiNames.has('cekjodoh'), false, 'cekjodoh tidak didaftarkan ganda');
   assert.ok(migrasiNames.has('cekbaik') && migrasiNames.has('rate'), 'perintah batch 1 tetap termuat');
-  assert.ok(migrasiNames.size > 450, `perintah migrasi penuh termuat (${migrasiNames.size})`);
+  assert.ok(migrasiNames.size > 430, `perintah migrasi penuh termuat (${migrasiNames.size})`);
   assert.equal(getMigrasiFailures().length, 0, 'tidak ada plugin migrasi yang gagal dimuat');
 
   const menuCommands = new Set(FEATURE_GROUPS.flatMap((group) => group.commands.map((entry) => entry.cmd)));
@@ -8269,17 +8269,13 @@ await test('review 83: error server tampil ringkas dan server mati bisa dicek', 
   assert.equal((await checkHost('a.test', async () => { throw Object.assign(new Error('x'), { cause: { code: 'ENOTFOUND' } }); })).info, 'alamat tidak ada');
 });
 
-await test('review 84: menu grup berupa list per bagian, kartu HTML hanya bila diminta', async () => {
+await test('review 84: menu grup berupa list per bagian', async () => {
   const { FEATURE_GROUPS, categoryMenuText } = await import('../src/plugins/menu.js');
-  const { groupMenuHtml, groupMenuSections } = await import('../src/services/groupMenuCard.js');
+  const { groupMenuSections } = await import('../src/services/groupMenu.js');
   const { commands } = FEATURE_GROUPS.find((group) => group.key === 'group');
   const shown = groupMenuSections(commands).flatMap((section) => section.items.map((item) => item.cmd));
   assert.deepEqual([...shown].sort(), commands.map((item) => item.cmd).sort(), 'setiap perintah tampil tepat sekali');
   assert.equal(groupMenuSections([{ cmd: 'barusekali', desc: 'x' }])[0].title, 'Lainnya');
-  const html = groupMenuHtml(commands, { prefix: '#', groupName: '<img src=x onerror=alert(1)>' });
-  assert.doesNotMatch(html, /<img|<script/i, 'nama grup tidak bisa menyisipkan HTML');
-  assert.match(html, /#kick <i>@user<\/i>/);
-  assert.match(html, /&lt;domain&gt;/);
 
   const open = async (text, { button = false } = {}) => {
     const relayed = [];
@@ -8315,12 +8311,30 @@ await test('review 84: menu grup berupa list per bagian, kartu HTML hanya bila d
     assert.doesNotMatch(result.other.join(), /!antilink/);
   }
   assert.match((await open('!menugroup teks')).other.join(), /!antilink/);
-  const card = (await open('!menugroup html')).relayed;
-  assert.equal(card.length, 1);
-  const rich = card[0].botForwardedMessage.message.richResponseMessage;
-  assert.match(rich.submessages[0].messageText, /!kick/);
-  assert.match(JSON.parse(Buffer.from(rich.unifiedResponse.data, 'base64').toString()).sections[0].view_model.primitive.payload, /Grup Tes, \d+ perintah/);
   for (const line of categoryMenuText('group').split('\n')) assert.ok(line.length <= 36, `baris muat di layar HP: ${line}`);
+});
+
+await test('review 85: tidak ada perintah aktif yang hanya mengirim kartu HTML', async () => {
+  const { default: migrasiPlugin } = await import('../src/plugins/migrasi.js');
+  const { getMigrasiPlugin } = await import('../src/migrasi/loader.js');
+  await migrasiPlugin.init();
+  const manifest = JSON.parse(fs.readFileSync('src/migrasi/plugin-manifest.json', 'utf8'));
+  for (const entry of manifest.plugins) {
+    const source = fs.readFileSync(path.join('src/migrasi', entry.file), 'utf8');
+    if (/HtmlPrimitive/.test(source)) assert.equal(entry.html, true, `${entry.name} memakai kartu HTML tetapi belum ditandai`);
+    if (entry.html) assert.equal(getMigrasiPlugin(entry.name), null, `${entry.name} tidak dimuat`);
+  }
+  const { FEATURE_GROUPS } = await import('../src/plugins/menu.js');
+  const shown = FEATURE_GROUPS.flatMap((group) => group.commands.map((item) => item.cmd));
+  for (const name of ['dino', 'tetris', 'catur', 'play2']) assert.ok(!shown.includes(name), `${name} tidak tampil di menu`);
+  for (const [command, pattern] of [['ping', /STATUS BOT[\s\S]*Bot aktif/], ['pingstatus', /STATUS BOT/], ['speed', /STATUS BOT/], ['yumprofile', /Level: \*1\*/]]) {
+    // Pengirim berbeda agar tidak terkena jeda antarpemakaian.
+    const sender = `62811222${command.length}${command.charCodeAt(0)}@s.whatsapp.net`;
+    const chat = makeMigrasiCtx({ sender, userJid: sender });
+    assert.equal(await migrasiPlugin.onMessage(chat.ctx, { text: `${config.bot.prefix}${command}` }), true);
+    assert.match(chat.output(), pattern, command);
+    assert.doesNotMatch(chat.output(), /undefined|NaN/, command);
+  }
 });
 
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);

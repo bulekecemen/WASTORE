@@ -151,10 +151,16 @@ export async function loadMigrasiPlugins() {
       return { loaded, failed };
     }
     const nsfwEnabled = process.env.MIGRASI_NSFW === 'true';
+    // Kartu HTML di chat bukan fitur resmi dan tampil kosong di banyak HP.
+    const htmlEnabled = process.env.MIGRASI_HTML === 'true';
     const extras = [];
     for (const entry of manifest.plugins || []) {
       if (entry.disabled) {
         skipped.push({ file: entry.file, reason: entry.reason || 'dinonaktifkan' });
+        continue;
+      }
+      if (entry.html && !htmlEnabled) {
+        skipped.push({ file: entry.file, reason: 'kartu HTML nonaktif default' });
         continue;
       }
       if (entry.nsfw && !nsfwEnabled) {

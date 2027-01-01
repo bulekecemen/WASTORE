@@ -6,14 +6,15 @@ Prinsip kerja: aditif dan non-destruktif. Perintah bot lama selalu menang saat n
 
 ## 1. Ringkasan
 
-- Plugin migrasi yang disimpan: **473** file, semuanya aktif; **2** di antaranya NSFW dan mati secara default.
-- Alias aktif: **1030**. `game/1v1.js` juga mendaftarkan 10 sub-perintah (`gas`, `gamau`, `room`, `hasilmenang`, `hasilkalah`, `resolusi`, `lb1v1`, `statff`, `cek1v1`, `batal1v1`).
+- Plugin migrasi yang disimpan: **471** file. Mati secara default: **2** NSFW dan **19** yang hanya berupa kartu HTML.
+- Alias: **1032**. `game/1v1.js` juga mendaftarkan 10 sub-perintah (`gas`, `gamau`, `room`, `hasilmenang`, `hasilkalah`, `resolusi`, `lb1v1`, `statff`, `cek1v1`, `batal1v1`).
 - Data statis JSON: **34** file di `src/migrasi/static/`. Scraper: **37** file di `src/migrasi/scraper/`.
 - Plugin yang nonaktif, butuh API key pihak ketiga, butuh paket yang tidak terpasang, atau bergantung pada server yang sudah mati telah dihapus. Kodenya masih ada di riwayat git.
 - `!play`, `!tiktok`, dan `!ai` sekarang alias dari `play5`, `aio`, dan `gpt5` yang tidak memakai API key.
 - Dependency npm tambahan: `youtubei.js` (pencarian dan unduhan YouTube langsung, tanpa API key; situs konverter jadi cadangan) dan `sharp` (opsional).
 - Menu: tiap perintah masuk satu kategori menu sesuai fungsinya (`GROUP_BY_CATEGORY` dan `GROUP_BY_COMMAND` di `src/migrasi/loader.js`). Perintah khusus owner selalu masuk menu owner.
 - NSFW: tidak dimuat default, tidak tampil di menu publik, dan hanya untuk owner bila `MIGRASI_NSFW=true`.
+- Kartu HTML: bukan fitur resmi WhatsApp dan tampil kosong di banyak HP, jadi game dan widget HTML (catur, tetris, dino, dll.) tidak dimuat. Nyalakan dengan `MIGRASI_HTML=true`.
 
 ## 2. Arsitektur
 
@@ -54,9 +55,9 @@ Prinsip kerja: aditif dan non-destruktif. Perintah bot lama selalu menang saat n
 | games | 9 |
 | group | 18 |
 | image | 1 |
-| info | 12 |
+| info | 11 |
 | information | 1 |
-| main | 4 |
+| main | 3 |
 | maker | 3 |
 | media | 1 |
 | musik | 1 |
@@ -98,6 +99,7 @@ Prinsip kerja: aditif dan non-destruktif. Perintah bot lama selalu menang saat n
 
 - Config yang dipakai: `config.bot`, `config.owner`, `config.channel`, `config.features`.
 - `MIGRASI_NSFW=true` membuka plugin NSFW untuk owner. Default mati.
+- `MIGRASI_HTML=true` memuat perintah berupa kartu HTML. Default mati.
 - Tidak ada plugin migrasi yang butuh API key. Satu-satunya API key di bot ini adalah payment gateway toko (`PAYMENT_API_KEY`, dan `!jadibotkey` untuk instance).
 
 ## 7. Daftar perintah aktif + alias
@@ -248,7 +250,7 @@ Format: `nama` — alias. Semua perintah memakai prefix bot ini (default `!`).
 ### downloader
 
 - `pinterest` — `pindown`, `pinsearch`
-- `play2` — `ytplay2`, `music2`
+- `play2` — `ytplay2`, `music2` (kartu HTML, default mati)
 - `tiktokslide` — `tts`, `ttslide`, `slidetok`
 
 ### economy
@@ -294,11 +296,11 @@ Format: `nama` — alias. Semua perintah memakai prefix bot ini (default `!`).
 ### game
 
 - `1v1` — `tantang1v1`
-- `allgame` — `games`
+- `allgame` — `games` (kartu HTML, default mati)
 - `asahotak` — `asah`, `quiz`
-- `blockblast` — `blockgame`, `blockpuzzle`, `block`
+- `blockblast` — `blockgame`, `blockpuzzle`, `block` (kartu HTML, default mati)
 - `caklontong` — `cak`, `lontong`
-- `catur` — `chess`, `caturai`
+- `catur` — `chess`, `caturai` (kartu HTML, default mati)
 - `dungeon` — `dg`, `explore`, `labirin`
 - `family100` — `f100`, `survei`
 - `kataacak` — `ka`, `acakkata`
@@ -330,21 +332,21 @@ Format: `nama` — alias. Semua perintah memakai prefix bot ini (default `!`).
 - `tebaknegara` — `tn`, `guesscountry`
 - `tebakprofesi` — `tp`, `guessjob`
 - `tekateki` — `teka`
-- `tetris` — `tetrisgame`, `game`, `ttris`
-- `tictactoe` — `ntah`, `xo`
-- `yumakinator` — `hutao`
+- `tetris` — `tetrisgame`, `game`, `ttris` (kartu HTML, default mati)
+- `tictactoe` — `ntah`, `xo` (kartu HTML, default mati)
+- `yumakinator` — `hutao` (kartu HTML, default mati)
 
 ### games
 
-- `dino` — `playdino`, `dinorunner`
-- `flappybird` — `flappy`, `burung`
-- `geometrydash` — `gdmini`, `gd`, `geometrygame`
+- `dino` — `playdino`, `dinorunner` (kartu HTML, default mati)
+- `flappybird` — `flappy`, `burung` (kartu HTML, default mati)
+- `geometrydash` — `gdmini`, `gd`, `geometrygame` (kartu HTML, default mati)
 - `islami` — `islamigame`, `tebakislami`
-- `slot` — `playslot`, `fruitbonanza`
-- `slot2`
-- `tictactoe1`
-- `tictactoe2` — `ttt2`, `tictactoehtml`
-- `tictactoe3` — `ttt3`, `tictactoehtml3`
+- `slot` — `playslot`, `fruitbonanza` (kartu HTML, default mati)
+- `slot2` (kartu HTML, default mati)
+- `tictactoe1` (kartu HTML, default mati)
+- `tictactoe2` — `ttt2`, `tictactoehtml` (kartu HTML, default mati)
+- `tictactoe3` — `ttt3`, `tictactoehtml3` (kartu HTML, default mati)
 
 ### group
 
@@ -383,8 +385,7 @@ Format: `nama` — alias. Semua perintah memakai prefix bot ini (default `!`).
 - `harilibur` — `libur`, `harinasional`
 - `livescore` — `skorbola`, `livebola`, `skor`
 - `matilampu` — `pln`, `gangguan`, `listrik`
-- `pinglive` — `ping`, `serverlive`, `status`
-- `speed` — `os`, `ping2`
+- `pinglive` — `ping`, `serverlive`, `status`, `pingstatus`, `pings`, `stat`, `cekstatus`, `speed`, `os`, `ping2`
 
 ### information
 
@@ -394,7 +395,6 @@ Format: `nama` — alias. Semua perintah memakai prefix bot ini (default `!`).
 
 - `cekpingbot` — `info`
 - `donasi` — `donate`, `donation`, `support`, `saweria`, `trakteer`
-- `pingstatus` — `pings`, `stat`, `cekstatus`
 - `toprole` — `topperan`, `rankrole`
 
 ### maker
@@ -599,13 +599,13 @@ Format: `nama` — alias. Semua perintah memakai prefix bot ini (default `!`).
 
 - `a2uidemo` — `uidemo`, `a2ui-demo`
 - `afterread`
-- `alert2` — `reminder`
+- `alert2` — `reminder` (kartu HTML, default mati)
 - `alultimate` — `purestatus`
 - `amprem-login` — `amplogin`, `amlogin`
 - `amprem-verif` — `ampverif`, `amverif`
 - `antide` — `ad`, `recall`
 - `baileys` — `infobaileys`, `whatbaileys`, `aboutbaileys`
-- `botcalc` — `ccalc`, `calchtml`
+- `botcalc` — `ccalc`, `calchtml` (kartu HTML, default mati)
 - `cekidch` — `idch`, `channelid`, `infoch`, `channelinfo`
 - `cekidch2` — `idch2`, `channelinfo2`, `infoch2`
 - `cekidgc2` — `idgc2`, `groupinfo2`, `infogc2`
@@ -632,7 +632,7 @@ Format: `nama` — alias. Semua perintah memakai prefix bot ini (default `!`).
 - `npmsearch-get` — `npmget`, `getnpm`
 - `pairedmedia` — `pmedia`, `sendalbum`
 - `phisingataubukan` — `cekphising`, `checkphishing`, `webphishing`
-- `piano` — `htmlpiano`, `pianowidget`, `virtualpiano`
+- `piano` — `htmlpiano`, `pianowidget`, `virtualpiano` (kartu HTML, default mati)
 - `ptv` — `pvideo`, `circlevideo`
 - `remix` — `loadfrom`, `rebuild`
 - `removebg` — `rmbg`, `nobg`, `hapusbg`
@@ -651,7 +651,7 @@ Format: `nama` — alias. Semua perintah memakai prefix bot ini (default `!`).
 - `videotranscribe` — `video-transcribe`, `transkripvideo`
 - `weather2` — `cuaca2`, `forecast`
 - `web2apk` — `website2apk`, `webtoapk`
-- `yumnf` — `nf`, `netflix`, `nftoken`
+- `yumnf` — `nf`, `netflix`, `nftoken` (kartu HTML, default mati)
 
 ### tts
 

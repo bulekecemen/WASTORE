@@ -1,13 +1,13 @@
 {
   "generatedAt": "2026-12-31T06:35:40.219Z",
   "source": "arsip sumber v2.4.8 (lokal, tidak disertakan)",
-  "note": "Perintah bot lama selalu menang. Hanya plugin aktif yang disimpan. NSFW hanya dimuat bila MIGRASI_NSFW=true.",
+  "note": "Perintah bot lama selalu menang. Hanya plugin aktif yang disimpan. NSFW hanya dimuat bila MIGRASI_NSFW=true. Kartu HTML hanya dimuat bila MIGRASI_HTML=true.",
   "summary": {
-    "totalEntries": 473,
-    "active": 473,
+    "totalEntries": 471,
+    "active": 471,
     "disabled": 0,
     "nsfw": 2,
-    "copiedPlugins": 473,
+    "copiedPlugins": 471,
     "scraperCount": 37,
     "dataFiles": 34,
     "skipped": 0,
@@ -28,9 +28,9 @@
       "games": 9,
       "group": 18,
       "image": 1,
-      "info": 12,
+      "info": 11,
       "information": 1,
-      "main": 4,
+      "main": 3,
       "maker": 3,
       "media": 1,
       "musik": 1,
@@ -45,7 +45,8 @@
       "tools": 55,
       "tts": 5,
       "user": 12
-    }
+    },
+    "html": 19
   },
   "plugins": [
     {
@@ -1672,7 +1673,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/downloader/tiktokslide.js",
@@ -2187,7 +2189,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/game/asahotak.js",
@@ -2216,7 +2219,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/game/caklontong.js",
@@ -2244,7 +2248,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/game/dungeon.js",
@@ -2345,7 +2350,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/game/riddle.js",
@@ -2711,7 +2717,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/game/yumakinator.js",
@@ -2724,7 +2731,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/games/dino.js",
@@ -2738,7 +2746,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/games/flappybird.js",
@@ -2752,7 +2761,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/games/geometrydash.js",
@@ -2767,7 +2777,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/games/islami.js",
@@ -2795,7 +2806,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/games/slot2.js",
@@ -2806,7 +2818,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/games/tictactoe1.js",
@@ -2817,7 +2830,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/games/tictactoe2.js",
@@ -2831,7 +2845,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/games/tictactoe3.js",
@@ -2845,7 +2860,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/group/cekabsen.js",
@@ -3269,23 +3285,16 @@
       "alias": [
         "ping",
         "serverlive",
-        "status"
-      ],
-      "description": "Monitor server inspeksi secara real-time dengan kartu HTML interaktif",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": false,
-      "reason": ""
-    },
-    {
-      "file": "plugins/info/speed.js",
-      "category": "info",
-      "name": "speed",
-      "alias": [
+        "status",
+        "pingstatus",
+        "pings",
+        "stat",
+        "cekstatus",
+        "speed",
         "os",
         "ping2"
       ],
-      "description": "Cek kecepatan bot, resource server, dan info sistem dengan thumbnail video",
+      "description": "Cek kecepatan, uptime, CPU, RAM, dan penyimpanan bot",
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
@@ -3330,21 +3339,6 @@
         "trakteer"
       ],
       "description": "Informasi donasi untuk mendukung bot dengan QRIS",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": false,
-      "reason": ""
-    },
-    {
-      "file": "plugins/main/pingstatus.js",
-      "category": "main",
-      "name": "pingstatus",
-      "alias": [
-        "pings",
-        "stat",
-        "cekstatus"
-      ],
-      "description": "Cek ping, uptime, RAM, dan status bot dengan Interactive UI",
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
@@ -5756,7 +5750,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/tools/alultimate.js",
@@ -6041,7 +6036,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/tools/imagepoll.js",
@@ -6220,7 +6216,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/tools/ptv.js",
@@ -6493,7 +6490,8 @@
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,
-      "reason": ""
+      "reason": "",
+      "html": true
     },
     {
       "file": "plugins/tts/ttselon.js",
@@ -6734,7 +6732,7 @@
         "yumstats",
         "yumyp"
       ],
-      "description": "Melihat profil user dengan HTML Aesthetic",
+      "description": "Lihat profil, level, dan saldo user",
       "ownerOnly": false,
       "nsfw": false,
       "disabled": false,

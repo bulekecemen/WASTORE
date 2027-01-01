@@ -3,7 +3,7 @@ import { fillTemplate, footerText, formatUptime, truncate, userJidOf } from '../
 import db from '../db.js';
 import { clearSession } from '../state.js';
 import { groupCommandPrefixes } from '../services/groupStore.js';
-import { groupMenuSections, groupSectionText, sendGroupMenuCard } from '../services/groupMenuCard.js';
+import { groupMenuSections, groupSectionText } from '../services/groupMenu.js';
 
 const commandList = (names, { prefix, isGroup = false } = {}) => {
   const prefixes = groupCommandPrefixes(prefix);
@@ -634,19 +634,15 @@ const LIST_BODY_MAX = 1024;
 
 /**
  * Buka menu grup. `choice` kosong = daftar bagian, nama bagian = isi bagian itu,
- * `teks` = semua perintah, `html` = kartu HTML percobaan.
+ * `teks` = semua perintah.
  */
-export async function openGroupMenu({ choice = '', prefix = config.bot.prefix, backId = 'menu:home', sendText, sendList, sendCard = null }) {
+export async function openGroupMenu({ choice = '', prefix = config.bot.prefix, backId = 'menu:home', sendText, sendList }) {
   const { commands } = FEATURE_GROUPS.find((group) => group.key === 'group');
   const sections = groupMenuSections(commands);
   const name = String(choice || '').toLowerCase();
   const section = sections.find((entry) => entry.key === name);
   if (section) return sendText(groupSectionText(section, { prefix }));
-  const allText = categoryMenuText('group', { prefix });
-  if (name === 'html' && sendCard) {
-    return sendCard({ commands, prefix, botName: config.bot.name, fallbackText: allText });
-  }
-  if (name === 'teks' || typeof sendList !== 'function') return sendText(allText);
+  if (name === 'teks' || typeof sendList !== 'function') return sendText(categoryMenuText('group', { prefix }));
   const preview = (items) => truncate(items.map((item) => item.cmd).join(', '), 72);
   return sendList({
     title: truncate(`🧩 Menu Grup — ${config.bot.name}`, 60),
@@ -676,8 +672,7 @@ const sendGroupMenu = (ctx, choice = '') =>
   openGroupMenu({
     choice,
     sendText: (text) => ctx.sendText(text),
-    sendList: (payload) => ctx.sendList(payload),
-    sendCard: (data) => sendGroupMenuCard(ctx.sock, ctx.jid, { ...data, groupName: ctx.groupMetadata?.subject, quoted: ctx.message })
+    sendList: (payload) => ctx.sendList(payload)
   });
 
 /**
