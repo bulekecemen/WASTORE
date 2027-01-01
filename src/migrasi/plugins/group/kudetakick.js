@@ -19,10 +19,8 @@ const pluginConfig = {
 async function handler(m, { sock, prefix, command }) {
   const conn = sock || m.conn;
 
-  const owners = ['6281524385851']; 
-  const sender = m.sender.split('@')[0];
-
-  if (!owners.includes(sender)) {
+  // Owner dibaca dari config (OWNER_NUMBERS), termasuk owner bot jadibot.
+  if (!m.isOwner) {
     return m.reply('_*Hanya owner yang bisa pakai*_');
   }
 

@@ -8017,6 +8017,39 @@ await test('review 77: setiap kategori menu terpisah dan menu owner hanya untuk 
   assert.equal((await open('menuai apa')).handled, false);
 });
 
+await test('review 78: kudetakick dan fixstats memakai nomor owner dari config', async () => {
+  const { default: migrasiPlugin } = await import('../src/plugins/migrasi.js');
+  const { getDatabase } = await import('../src/migrasi/compat/lib/database.js');
+  await migrasiPlugin.init();
+  const ownerNumber = config.owner.numbers[0];
+  const ownerJid = `${ownerNumber}@s.whatsapp.net`;
+  const participants = [
+    { id: '6280000000001@s.whatsapp.net', admin: 'admin' },
+    { id: '6281111111144@s.whatsapp.net', admin: null }
+  ];
+  const run = async (command, overrides) => {
+    const removed = [];
+    const { ctx, output } = makeMigrasiCtx({ jid: '12036300078@g.us', isGroup: true, isAdmin: true, botIsAdmin: true, groupMetadata: { subject: 'Tes', participants }, ...overrides });
+    ctx.sock.groupMetadata = async () => ({ id: ctx.jid, subject: 'Tes', participants });
+    ctx.sock.groupParticipantsUpdate = async (jid, members, action) => removed.push([action, ...members]);
+    await migrasiPlugin.onMessage(ctx, { text: `${config.bot.prefix}${command}` });
+    return { removed, text: output() };
+  };
+  const stranger = '6281524385851@s.whatsapp.net';
+  const denied = await run('kudetakick', { sender: stranger, userJid: stranger });
+  assert.equal(denied.removed.length, 0, 'nomor bawaan sumber tidak lagi punya akses');
+  assert.match(denied.text, /khusus owner/i);
+  const owner = { sender: ownerJid, userJid: ownerJid, isOwner: true };
+  assert.deepEqual((await run('kudetakick', owner)).removed, [['remove', '6281111111144@s.whatsapp.net']]);
+
+  const database = getDatabase();
+  database.setUser(ownerJid, { name: 'Owner', koin: 99_000_000 });
+  const fixed = await run('fixstats', owner);
+  assert.match(fixed.text, new RegExp(`Owner ${ownerNumber}`));
+  assert.equal(database.getUser(ownerJid).exp, 9_000_000_000);
+  assert.equal(database.getUser(ownerJid).koin, 99_000_000, 'koin owner tidak diturunkan');
+});
+
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {

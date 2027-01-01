@@ -1,3 +1,4 @@
+import config from "../../../../config.js";
 import { getDatabase } from "../../compat/lib/database.js";
 
 const pluginConfig = {
@@ -19,29 +20,18 @@ const pluginConfig = {
 const EXP_PER_LEVEL = 10000;
 const MAX_LEVEL = 10000;
 
-const boteBackup = {
-  "name": "Bote",
-  "jid": "6281524385851",
-  "number": "6281524385851",
-  "energi": -1,
-  "isPremium": true,
-  "isBanned": false,
-  "exp": 9000000000,
-  "koin": 7264700,
-  "isRegistered": true,
-  "regName": "Developer.",
-  "regAge": 17,
-  "regGender": "Laki-laki",
-};
+const OWNER_EXP = 9000000000;
+const OWNER_KOIN = 7264700;
 
 async function handler(m) {
   const db = getDatabase();
   const users = db.db.data.users;
 
-  const boteKey = "6281524385851";
-  if (users[boteKey]) {
-    users[boteKey].exp   = boteBackup.exp;
-    users[boteKey].koin  = boteBackup.koin;
+  // Nomor owner dari config (OWNER_NUMBERS). Nilai yang sudah lebih besar tidak diturunkan.
+  const owners = (config.owner.numbers || []).filter((number) => users[number]);
+  for (const number of owners) {
+    users[number].exp = Math.max(Number(users[number].exp) || 0, OWNER_EXP);
+    users[number].koin = Math.max(Number(users[number].koin) || 0, OWNER_KOIN);
   }
 
   let count = 0;
@@ -64,7 +54,10 @@ async function handler(m) {
   }
 
   await db.save();
-  await m.reply(`✅ Done! Fixed ${count} users.\nBote exp: ${users[boteKey]?.exp?.toLocaleString("id-ID")}\nBote koin: ${users[boteKey]?.koin?.toLocaleString("id-ID")}`);
+  const info = owners.map(
+    (number) => `Owner ${number}: exp ${users[number].exp.toLocaleString("id-ID")}, koin ${users[number].koin.toLocaleString("id-ID")}`
+  );
+  await m.reply([`✅ Selesai! ${count} user diperbaiki.`, ...info].join("\n"));
 }
 
 export { pluginConfig as config, handler };
