@@ -8267,6 +8267,57 @@ await test('review 83: error server tampil ringkas dan server mati bisa dicek', 
   assert.equal((await checkHost('a.test', async () => { throw Object.assign(new Error('x'), { cause: { code: 'ENOTFOUND' } }); })).info, 'alamat tidak ada');
 });
 
+await test('review 84: menu grup berupa kartu HTML satu pesan dengan cadangan teks', async () => {
+  const { FEATURE_GROUPS, categoryMenuText } = await import('../src/plugins/menu.js');
+  const { groupMenuHtml, groupMenuSections } = await import('../src/services/groupMenuCard.js');
+  const { commands } = FEATURE_GROUPS.find((group) => group.key === 'group');
+  const shown = groupMenuSections(commands).flatMap((section) => section.items.map((item) => item.cmd));
+  assert.deepEqual([...shown].sort(), commands.map((item) => item.cmd).sort(), 'setiap perintah tampil tepat sekali');
+  assert.equal(groupMenuSections([{ cmd: 'barusekali', desc: 'x' }])[0].title, 'Lainnya');
+  const html = groupMenuHtml(commands, { prefix: '#', groupName: '<img src=x onerror=alert(1)>' });
+  assert.doesNotMatch(html, /<img|<script/i, 'nama grup tidak bisa menyisipkan HTML');
+  assert.match(html, /#kick <i>@user<\/i>/);
+  assert.match(html, /&lt;domain&gt;/);
+
+  const open = async (text, { fail = false, button = false } = {}) => {
+    const relayed = [];
+    const other = [];
+    const ctx = {
+      jid: GROUP_JID,
+      isGroup: true,
+      isOwner: false,
+      logger,
+      groupMetadata: { subject: 'Grup Tes' },
+      message: { key: { remoteJid: GROUP_JID, id: 'q84', participant: GROUP_MEMBER }, message: { conversation: text } },
+      sock: {
+        user: { id: GROUP_BOT },
+        relayMessage: async (jid, message) => {
+          if (fail) throw new Error('ditolak');
+          relayed.push(message);
+        }
+      },
+      sendText: async (value) => other.push(value),
+      sendList: async (value) => other.push(value.body),
+      sendMenu: async () => other.push('menu')
+    };
+    assert.equal(button ? await plugins.menu.onButton(ctx, { id: text }) : await plugins.menu.onMessage(ctx, { text }), true);
+    return { relayed, other };
+  };
+  for (const result of [await open('!menugroup'), await open('menu:grouphelp', { button: true })]) {
+    assert.equal(result.relayed.length, 1, 'hanya satu pesan');
+    assert.equal(result.other.length, 0);
+    const rich = result.relayed[0].botForwardedMessage.message.richResponseMessage;
+    assert.match(rich.submessages[0].messageText, /!kick/, 'cadangan teks ikut dikirim');
+    const unified = JSON.parse(Buffer.from(rich.unifiedResponse.data, 'base64').toString());
+    assert.match(unified.sections[0].view_model.primitive.payload, /Grup Tes, \d+ perintah/);
+  }
+  const text = await open('!menugroup teks');
+  assert.equal(text.relayed.length, 0);
+  assert.match(text.other.join('\n'), /!kick/);
+  assert.match((await open('!menugroup', { fail: true })).other.join('\n'), /!kick/, 'kartu gagal: list biasa dikirim');
+  for (const line of categoryMenuText('group').split('\n')) assert.ok(line.length <= 36, `baris muat di layar HP: ${line}`);
+});
+
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {

@@ -26,7 +26,7 @@ import {
 } from './payment.js';
 import { createKeyAttemptLimiter, gatewayStatusDetail, keyGuideText } from './gatewayCommands.js';
 import { runInstanceMessage } from './instancePipeline.js';
-import { buildMenuText, buildMenuItems, paginateMenuItems, buildFeatureListSections, categoryMessage, categoryIndexText, commandGuide, findMenuGroup } from '../../plugins/menu.js';
+import { buildMenuText, buildMenuItems, paginateMenuItems, buildFeatureListSections, categoryMessage, categoryIndexText, commandGuide, findMenuGroup, sendGroupCard } from '../../plugins/menu.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../../..');
@@ -282,7 +282,7 @@ async function sendInstanceMenu({ record, message, reply, sendList, now, owner, 
   return true;
 }
 
-async function sendInstanceFeatureList({ groupKey, page = 0, owner = false, reply, sendList, prefix }) {
+async function sendInstanceFeatureList({ groupKey, page = 0, owner = false, reply, sendList, prefix, sock = null, message = null, textOnly = false }) {
   const result = buildFeatureListSections(groupKey, {
     owner,
     page,
@@ -295,6 +295,9 @@ async function sendInstanceFeatureList({ groupKey, page = 0, owner = false, repl
     return true;
   }
   const rows = result.sections.flatMap((section) => section.rows);
+  if (groupKey === 'group' && page === 0 && !textOnly && message?.key?.remoteJid) {
+    if (await sendGroupCard({ sock, jid: message.key.remoteJid, prefix, quoted: message })) return true;
+  }
   const { text, body } = categoryMessage(result, { prefix });
   if (text) await reply(text);
   if (typeof sendList === 'function') {
@@ -425,12 +428,12 @@ export function handleInstanceCommand({ record, message, reply, sendList, now = 
       return Promise.resolve(sendInstanceMenu({ record, message, reply, sendList, now, owner: isOwner, page })).then(() => true);
     }
     if (id === 'menu:grouphelp') {
-      return sendInstanceFeatureList({ groupKey: 'group', owner: isOwner, reply, sendList, prefix });
+      return sendInstanceFeatureList({ groupKey: 'group', owner: isOwner, reply, sendList, prefix, sock, message });
     }
-    if (id === 'menu:ownerhelp') return sendInstanceFeatureList({ groupKey: 'owner', owner: isOwner, reply, sendList, prefix });
+    if (id === 'menu:ownerhelp') return sendInstanceFeatureList({ groupKey: 'owner', owner: isOwner, reply, sendList, prefix, sock, message });
     if (id.startsWith('menu:features:')) {
       const [, , key, page] = id.split(':');
-      return sendInstanceFeatureList({ groupKey: key, page: Number(page) || 0, owner: isOwner, reply, sendList, prefix });
+      return sendInstanceFeatureList({ groupKey: key, page: Number(page) || 0, owner: isOwner, reply, sendList, prefix, sock, message });
     }
     if (id.startsWith('menu:cmd:')) {
       const cmd = id.slice('menu:cmd:'.length);
@@ -467,7 +470,7 @@ export function handleInstanceCommand({ record, message, reply, sendList, now = 
     }
     if (choice.startsWith('fl:')) {
       const [, key, page] = choice.split(':');
-      return sendInstanceFeatureList({ groupKey: key, page: Number(page) || 0, owner: isOwner, reply, sendList, prefix });
+      return sendInstanceFeatureList({ groupKey: key, page: Number(page) || 0, owner: isOwner, reply, sendList, prefix, sock, message });
     }
     if (choice.startsWith('cmd:')) {
       const cmd = choice.slice(4);
@@ -507,9 +510,9 @@ export function handleInstanceCommand({ record, message, reply, sendList, now = 
   const rest = match ? String(match[2] || '').trim() : '';
 
   // Menu per kategori: !menuai atau !menu ai.
-  const category = match && cmd.startsWith('menu') ? findMenuGroup(cmd === 'menu' ? rest : cmd) : null;
+  const category = match && cmd.startsWith('menu') ? findMenuGroup(cmd === 'menu' ? rest.replace(/\s+teks$/i, '') : cmd) : null;
   if (category) {
-    return sendInstanceFeatureList({ groupKey: category.key, owner: isOwner, reply, sendList, prefix });
+    return sendInstanceFeatureList({ groupKey: category.key, owner: isOwner, reply, sendList, prefix, sock, message, textOnly: /(^|\s)teks$/i.test(rest) });
   }
 
   if (MENU_COMMANDS.has(cmd)) {
