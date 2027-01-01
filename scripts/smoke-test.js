@@ -8929,6 +8929,63 @@ await test('review 102: tanda perintah hanya . ! # $ / di semua jalur', async ()
   assert.equal(isKnownCommand('#ABC123'), false, 'ID pemain bukan perintah');
 });
 
+await test('review 103: selesai maintenance mengabari chat yang menunggu beserta perbaikan dan fitur baru', async () => {
+  const { accessBlock, getAccess, updateAccess } = await import('../src/services/aksesBot.js');
+  const { maintenanceNotice } = await import('../src/services/maintenanceFitur.js');
+  const { FEATURE_GROUPS } = await import('../src/plugins/menu.js');
+  updateAccess({ menunggu: {}, catatan: [], versi: null });
+  db.setSetting('jpm.delayMs', 1);
+  const out = [];
+  const fakeSock = { sendMessage: async (to, { text }) => { if (to === 'putus@g.us') throw new Error('putus'); out.push([to, text]); }, groupFetchAllParticipating: async () => ({ a: { id: '9@g.us' } }) };
+  const run = async (text, extra = {}) => {
+    out.length = 0;
+    const start = sent.length;
+    const ctx = { ...makeCtx('6281234567890@s.whatsapp.net'), sock: fakeSock, ...extra };
+    await plugins.botAccess.onMessage(ctx, { text });
+    await ctx.announcement;
+    return allTextSince(start);
+  };
+  await run('!maintenance on');
+  for (const jid of ['putus@g.us', '1@g.us', '1@g.us']) accessBlock({ jid, isGroup: true, isCommand: true, text: '!menu' });
+  accessBlock({ jid: '2@g.us', isGroup: true, text: 'obrolan biasa' });
+  accessBlock({ jid: '3@s.whatsapp.net', isCommand: true, text: '!menu' });
+  assert.match(await run('!maintenance catat sticker macet, menu grup'), /• sticker macet\n• menu grup/);
+  // Simulasi update: satu perintah belum ada di versi lama.
+  const { versi } = getAccess();
+  assert.ok(versi.perintah.includes('brat'));
+  updateAccess({ versi: { ...versi, perintah: versi.perintah.filter((cmd) => cmd !== 'brat') } });
+  const own = await run('!maintenance off');
+  assert.match(own, /Terima kasih atas kesabaran kalian 🥺/);
+  assert.match(own, /dikirim juga ke 3 chat/);
+  assert.deepEqual(out.map(([to]) => to), ['1@g.us', '3@s.whatsapp.net'], 'satu kali per chat, lanjut walau ada yang gagal');
+  const [, text] = out[0];
+  assert.match(text, /Yang diperbaiki\*\n• sticker macet\n• menu grup\n• Perintah bisa diawali/);
+  assert.match(text, /Fitur baru\*\n• \*!brat\*: Stiker teks brat\n\n/);
+  assert.doesNotMatch(text, /dikirim juga/);
+  const ownerCommands = FEATURE_GROUPS.filter((group) => group.ownerOnly).flatMap((group) => group.commands);
+  assert.ok(ownerCommands.every(({ cmd }) => !getAccess().versi.perintah.includes(cmd)), 'fitur owner tidak diumumkan');
+
+  assert.match(await run('!maintenance off'), /tidak sedang aktif/);
+  assert.equal(out.length, 0);
+  await run('!maintenance on');
+  const again = await run('!maintenance off semua');
+  assert.deepEqual(out.map(([to]) => to), ['9@g.us']);
+  assert.doesNotMatch(again, /Fitur baru|Yang diperbaiki/, 'tidak diumumkan dua kali');
+
+  await run('!maintenance sticker on');
+  maintenanceNotice({ jid: '5@g.us', isGroup: true, isCommand: true, text: '!sticker' });
+  assert.match(await run('!maintenance sticker off', { jid: '6@g.us', isGroup: true }), /Fitur sticker sudah selesai diperbaiki/);
+  assert.deepEqual(out.map(([to]) => to), ['5@g.us']);
+  assert.match(await run('!maintenance sticker off'), /sudah bisa dipakai lagi/);
+  assert.equal(out.length, 0, 'fitur yang tidak ditutup tidak diumumkan');
+
+  await run('!maintenance on');
+  await run('!maintenance menu game on');
+  assert.match(await run('!maintenance menu game off'), /akan diumumkan/);
+  assert.match(await run('!maintenance off'), /• 🎮 Menu Game/);
+  db.setSetting('jpm.delayMs', null);
+});
+
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {

@@ -31,7 +31,7 @@ function parseCommand(text) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function jpmConfig() {
+export function jpmConfig() {
   const source = config.broadcast?.jpm || {};
   const delayMs = Math.max(0, Math.min(Number(db.getSetting('jpm.delayMs') ?? source.delayMs) || 4000, 60_000));
   const maxGroups = Math.max(1, Math.min(Number(source.maxGroups) || 200, 1000));
@@ -51,7 +51,7 @@ export async function listBotGroups(sock) {
 const getBlacklist = () => db.getSetting('jpm.blacklist') || [];
 
 /** Grup tujuan JPM: semua grup bot kecuali yang dikecualikan. */
-async function jpmTargets(sock) {
+export async function jpmTargets(sock) {
   const skipped = new Set(getBlacklist());
   return (await listBotGroups(sock)).filter((group) => !skipped.has(group.id)).slice(0, jpmConfig().maxGroups);
 }

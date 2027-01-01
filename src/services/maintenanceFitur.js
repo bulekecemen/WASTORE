@@ -3,7 +3,7 @@ import { FEATURE_GROUPS, findMenuGroup } from '../plugins/menu.js';
 import { getMigrasiPlugin } from '../migrasi/loader.js';
 import { COMMAND_CATALOG } from './commandCatalog.js';
 import { PREFIX } from './prefix.js';
-import { bareCommand, getAccess, updateAccess } from './aksesBot.js';
+import { bareCommand, getAccess, noteWaiting, updateAccess } from './aksesBot.js';
 
 // Nama lain perintah bawaan, supaya fitur tidak bisa dibuka lewat nama lainnya.
 const ALIASES = {
@@ -81,8 +81,11 @@ export function maintenanceNotice(ctx, interaction = null) {
   if (!fitur.length && !menu.length) return '';
   const target = requested(ctx, interaction);
   const group = target.menu ? FEATURE_GROUPS.find((item) => item.key === target.menu) : target.cmd && groupOf(target.cmd);
-  const closed = (what) => `🛠️ *${what}* sedang maintenance.\nPerbaikan sedang berjalan dan waktu selesainya belum bisa ditentukan.`;
-  if (target.cmd && fitur.includes(target.cmd)) return closed(`Fitur ${target.cmd}`);
-  if (group && menu.includes(group.key)) return closed(group.title);
+  const closed = (what, key) => {
+    noteWaiting(key, ctx.jid);
+    return `🛠️ *${what}* sedang maintenance.\nPerbaikan sedang berjalan dan waktu selesainya belum bisa ditentukan.`;
+  };
+  if (target.cmd && fitur.includes(target.cmd)) return closed(`Fitur ${target.cmd}`, `fitur:${target.cmd}`);
+  if (group && menu.includes(group.key)) return closed(group.title, `menu:${group.key}`);
   return '';
 }

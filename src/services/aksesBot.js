@@ -13,12 +13,25 @@ export function getAccess() {
     maintenance: saved.maintenance || '',
     fitur: Array.isArray(saved.fitur) ? saved.fitur : [],
     menu: Array.isArray(saved.menu) ? saved.menu : [],
+    // Chat yang menerima pesan maintenance, per sasaran; dikabari saat perbaikan selesai.
+    menunggu: saved.menunggu && typeof saved.menunggu === 'object' ? saved.menunggu : {},
+    catatan: Array.isArray(saved.catatan) ? saved.catatan : [],
+    versi: saved.versi || null,
     only: ['grup', 'pribadi'].includes(saved.only) ? saved.only : ''
   };
 }
 
 export function updateAccess(patch) {
   db.setSetting(KEY, { ...getAccess(), ...patch });
+}
+
+const MAX_WAITING = 200;
+
+export function noteWaiting(key, jid) {
+  const { menunggu } = getAccess();
+  const chats = menunggu[key] || [];
+  if (!jid || chats.includes(jid) || chats.length >= MAX_WAITING) return;
+  updateAccess({ menunggu: { ...menunggu, [key]: [...chats, jid] } });
 }
 
 /** Satu orang bisa punya nomor dan LID, jadi semua ID-nya disimpan di satu entri. */
@@ -68,6 +81,7 @@ export function accessBlock(ctx, { interaction = false, now = Date.now() } = {})
   const called = ctx.isCommand || interaction || Boolean(bareCommand(ctx));
   const guardOnly = Boolean(isGroup) && !called;
   if (isBanned || guardOnly) return { notice: '', guardOnly };
+  if (maintenance && called) noteWaiting('bot', jid);
   // Saat maintenance, setiap perintah dijawab; sapaan dan obrolan cukup sesekali.
   if (maintenance && called && !greeting) return { notice, guardOnly };
   if (now - (noticeAt.get(jid) || 0) < NOTICE_INTERVAL_MS) return { notice: '', guardOnly };

@@ -1,0 +1,15 @@
+/**
+ * Perbaikan per rilis, diumumkan ke pengguna saat `!maintenance off`.
+ * Tambahkan entri baru di akhir dengan id lebih besar. Fitur baru tidak perlu ditulis
+ * di sini karena dideteksi dari daftar perintah.
+ */
+export const PEMBARUAN = [
+  {
+    id: 1,
+    perbaikan: [
+      'Perintah bisa diawali . ! # $ atau / di grup maupun chat pribadi',
+      'Stiker dari video besar tidak gagal lagi',
+      'Perintah saat mengisi data top up dan pesanan sudah dikenali'
+    ]
+  }
+];
