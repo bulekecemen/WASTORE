@@ -39,7 +39,7 @@ const {
   popularRank
 } = await import('../src/services/catalogGroups.js');
 const { SekaliPayBalanceGateway, handleWebhook } = await import('../src/services/paymentGateway.js');
-const { buildMenuSections, buildMenuText, groupMenuText, ownerMenuText, maskOwnerNumber, menuPageCount, buildMenuItems, buildFeatureListSections, commandGuide } = await import('../src/plugins/menu.js');
+const { buildMenuSections, buildMenuText, categoryMenuText, ownerMenuText, maskOwnerNumber, menuPageCount, buildMenuItems, buildFeatureListSections, commandGuide } = await import('../src/plugins/menu.js');
 const { buildOwnerCard } = await import('../src/plugins/owner.js');
 const { getQuotedMedia } = await import('../src/plugins/rvo.js');
 const { rememberViewOnce, getViewOnce, findViewOnce, clearViewOnceCache, isViewOnceContent } = await import('../src/services/viewOnceStore.js');
@@ -1996,7 +1996,11 @@ await test('group menu shows group section and accepts prefixes . * ? ! $ #', as
   assert.match(text, /Chat : 👥 Grup/);
   assert.match(text, /M E N U  F I T U R/);
   assert.match(text, /Grup Tes/);
-  const groupHelp = groupMenuText();
+  assert.ok(buildMenuSections({ isGroup: true, page: 0 }).flatMap((section) => section.rows).some((row) => row.id === 'menu:grouphelp'), 'Menu Grup ada di halaman pertama menu utama');
+  assert.doesNotMatch(text, /[!.]kick/, 'menu utama tidak memuat daftar perintah grup');
+  const sendMenuSource = fs.readFileSync('src/index.js', 'utf8').split('async sendMenu(')[1].split('\n    }\n')[0];
+  assert.doesNotMatch(sendMenuSource, /sendMessage/, 'menu utama hanya satu pesan, termasuk di grup');
+  const groupHelp = categoryMenuText('group', { prefix: '.' });
   assert.match(groupHelp, /\.kick/);
   assert.match(groupHelp, /\.tagall/);
   assert.match(groupHelp, /\.open/);
@@ -7479,10 +7483,10 @@ await test('review 56: perintah hasil migrasi penuh jalan dengan prefix dan data
 
 await test('review 57: menu dengan semua perintah migrasi tetap di batas WhatsApp', async () => {
   const { default: migrasiPlugin } = await import('../src/plugins/migrasi.js');
-  const { buildMenuText, groupMenuText, ownerMenuText, buildMenuSections } = await import('../src/plugins/menu.js');
+  const { buildMenuText, categoryMenuText, ownerMenuText, buildMenuSections } = await import('../src/plugins/menu.js');
   await migrasiPlugin.init();
   const menuBody = buildMenuText({ owner: true, isGroup: false, pushName: 'Tes', senderNumber: '628111' });
-  const groupBody = groupMenuText();
+  const groupBody = categoryMenuText('group', { prefix: '.' });
   assert.ok(menuBody.length <= 1024, `kartu menu tidak terpotong batas list (${menuBody.length})`);
   // Batas pesan teks WhatsApp 65.536 karakter.
   for (const [label, body] of [['menu utama', menuBody], ['menu grup', groupBody], ['menu owner', ownerMenuText()]]) {

@@ -42,7 +42,7 @@ import {
   resolveMember,
   sameUser
 } from './services/groupStore.js';
-import { buildMenuText, buildMenuSections, groupMenuText, menuPageCount } from './plugins/menu.js';
+import { buildMenuText, buildMenuSections, menuPageCount } from './plugins/menu.js';
 import { handleWebhook, readBodyLimited } from './services/paymentGateway.js';
 import http from 'node:http';
 import { SekaliPayClient } from './sekalipay.js';
@@ -754,7 +754,7 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
       const image = loadMenuImage();
       const sections = buildMenuSections({ owner, isGroup, page: safePage });
       // Menu interaktif (list single select) dengan info lengkap dan semua fitur.
-      const sent = await sendList(
+      return sendList(
         activeSock,
         jid,
         {
@@ -767,11 +767,6 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
         },
         message
       );
-      // Di grup, kirim juga menu khusus grup.
-      if (isGroup) {
-        await activeSock.sendMessage(jid, { text: groupMenuText() }, { quoted: message });
-      }
-      return sent;
     }
   };
 }
