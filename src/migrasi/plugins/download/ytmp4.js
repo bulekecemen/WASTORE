@@ -1,3 +1,4 @@
+import { youtubeBuffer } from "../../scraper/youtubei.js";
 import { ytdownloaderVideo } from "../../scraper/ytdownloader.js";
 
 const pluginConfig = {
@@ -30,15 +31,18 @@ async function handler(m, { sock }) {
   const t = Date.now();
 
   try {
-    const r = await ytdownloaderVideo(url, resolution, { maxBytes: MAX_VIDEO_BYTES });
+    const r = await youtubeBuffer(url, resolution, { maxBytes: MAX_VIDEO_BYTES }).catch((e) => {
+      console.error("[YTMP4] youtube langsung gagal, pakai cadangan:", e.message);
+      return ytdownloaderVideo(url, resolution, { maxBytes: MAX_VIDEO_BYTES });
+    });
     await sock.sendMedia(
       m.chat,
       r.buffer,
-      `🎬 *${r.title}*\n📺 ${r.height}p`,
+      `🎬 *${r.title}*\n📺 ${r.height || r.quality}p`,
       m,
       { type: "video", mimetype: "video/mp4", fileName: `${r.title}.mp4` },
     );
-    console.log("[YTMP4] ytdownloader sukses", Date.now() - t, "ms", r.height + "p");
+    console.log("[YTMP4] sukses", Date.now() - t, "ms");
     m.react("✅");
   } catch (err) {
     console.error("[YTMP4] gagal:", err.message);

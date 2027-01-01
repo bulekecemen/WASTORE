@@ -1,4 +1,5 @@
 import axios from "../compat/vendor/axios.js";
+import { youtubeSearch } from "./youtubei.js";
 
 /**
  * ytsearch-safe.js
@@ -154,12 +155,8 @@ function mapVideoRenderer(vr) {
   };
 }
 
-/**
- * Cari video di YouTube.
- * @param {string} query
- * @returns {Promise<{videos: object[]}>}
- */
-async function ytSearch(query) {
+/** Cari lewat halaman hasil YouTube. */
+async function searchPage(query) {
   const { data: html } = await axios.get("https://www.youtube.com/results", {
     params: { search_query: query, hl: "en", gl: "US" },
     headers: HEADERS,
@@ -175,6 +172,22 @@ async function ytSearch(query) {
   const videos = renderers.map(mapVideoRenderer).filter(Boolean);
 
   return { videos };
+}
+
+/**
+ * Cari video di YouTube.
+ * @param {string} query
+ * @returns {Promise<{videos: object[]}>}
+ */
+async function ytSearch(query) {
+  try {
+    const result = await searchPage(query);
+    if (result.videos.length) return result;
+  } catch (e) {
+    // Halaman hasil sering dibatasi YouTube (HTTP 429), terutama untuk IP server/VPS.
+    console.error(`[ytsearch-safe] halaman YouTube gagal (${e.message}), pakai youtubei.js`);
+  }
+  return youtubeSearch(query);
 }
 
 /**

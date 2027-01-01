@@ -8,10 +8,10 @@ Prinsip kerja: aditif dan non-destruktif. Perintah bot lama selalu menang saat n
 
 - Plugin migrasi yang disimpan: **474** file, semuanya aktif; **2** di antaranya NSFW dan mati secara default.
 - Alias aktif: **1029**. `game/1v1.js` juga mendaftarkan 10 sub-perintah (`gas`, `gamau`, `room`, `hasilmenang`, `hasilkalah`, `resolusi`, `lb1v1`, `statff`, `cek1v1`, `batal1v1`).
-- Data statis JSON: **34** file di `src/migrasi/static/`. Scraper: **36** file di `src/migrasi/scraper/`.
+- Data statis JSON: **34** file di `src/migrasi/static/`. Scraper: **37** file di `src/migrasi/scraper/`.
 - Plugin yang nonaktif, butuh API key pihak ketiga, butuh paket yang tidak terpasang, atau bergantung pada server yang sudah mati telah dihapus. Kodenya masih ada di riwayat git.
 - `!play`, `!tiktok`, dan `!ai` sekarang alias dari `play5`, `aio`, dan `gpt5` yang tidak memakai API key.
-- Tidak ada dependency npm baru.
+- Dependency npm tambahan: `youtubei.js` (pencarian dan unduhan YouTube langsung, tanpa API key; situs konverter jadi cadangan) dan `sharp` (opsional).
 - Menu: tiap perintah masuk satu kategori menu sesuai fungsinya (`GROUP_BY_CATEGORY` dan `GROUP_BY_COMMAND` di `src/migrasi/loader.js`). Perintah khusus owner selalu masuk menu owner.
 - NSFW: tidak dimuat default, tidak tampil di menu publik, dan hanya untuk owner bila `MIGRASI_NSFW=true`.
 
@@ -94,7 +94,7 @@ Prinsip kerja: aditif dan non-destruktif. Perintah bot lama selalu menang saat n
 
 ## 6. Dependency dan konfigurasi
 
-Tidak ada paket npm baru di `package.json`. Shim vendor memakai `fetch`, `Intl`, dan modul bawaan Node. Konversi media (stiker video, watermark, volume, dll.) butuh `ffmpeg` di server.
+`youtubei.js` dipakai di `src/migrasi/scraper/youtubei.js`, dimuat saat perintah YouTube pertama dipakai. Shim vendor memakai `fetch`, `Intl`, dan modul bawaan Node. Konversi media (stiker video, watermark, volume, dll.) butuh `ffmpeg` di server.
 
 - Config yang dipakai: `config.bot`, `config.owner`, `config.channel`, `config.features`.
 - `MIGRASI_NSFW=true` membuka plugin NSFW untuk owner. Default mati.

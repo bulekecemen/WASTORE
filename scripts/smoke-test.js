@@ -8072,6 +8072,64 @@ await test('review 79: gambar dan pratinjau video jalan dengan sharp (VPS) maupu
   assert.equal((await Toolkit.getMp4Preview(Buffer.alloc(0))).length, 0);
 });
 
+await test('review 80: youtubei mengunduh langsung, berpindah klien, dan membatasi ukuran', async () => {
+  const { youtubeBuffer, youtubeSearch } = await import('../src/migrasi/scraper/youtubei.js');
+  const { isFfmpegAvailable, runFfmpeg, withTempDir } = await import('../src/services/ffmpeg.js');
+  await import('youtubei.js');
+  const live = { video_id: 'aaaaaaaaaaa', title: 'Siaran', is_live: true };
+  const song = { video_id: 'bbbbbbbbbbb', title: 'Lagu', duration: { text: '0:02', seconds: 2 }, author: { name: 'Artis' }, view_count: '1.234 x ditonton' };
+  const search = async () => ({ videos: [live, song] });
+  const found = await youtubeSearch('lagu', { client: { search } });
+  assert.equal(found.videos[1].views, 1234);
+  assert.equal(found.videos[0].timestamp, 'LIVE');
+  if (!(await isFfmpegAvailable())) return;
+
+  const media = await withTempDir(async (dir) => {
+    const make = async (name, args) => {
+      const file = path.join(dir, name);
+      await runFfmpeg(['-y', ...args, file]);
+      return fs.readFileSync(file);
+    };
+    return {
+      audio: await make('a.m4a', ['-f', 'lavfi', '-i', 'sine=duration=2', '-c:a', 'aac']),
+      video: await make('v.mp4', ['-f', 'lavfi', '-i', 'testsrc=duration=2:size=64x48:rate=5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'])
+    };
+  });
+  const asked = [];
+  const client = {
+    search,
+    getBasicInfo: async (id, { client: name }) => {
+      asked.push(`${id}:${name}`);
+      const format = (kind, extra) => ({ url: `https://media.test/${name}/${kind}`, content_length: media[kind].length, has_audio: kind === 'audio', has_video: kind === 'video', ...extra });
+      return {
+        basic_info: { title: 'Lagu', author: 'Artis', duration: 2 },
+        streaming_data: {
+          formats: [],
+          adaptive_formats: [
+            format('audio', { mime_type: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 1 }),
+            format('video', { mime_type: 'video/mp4; codecs="avc1"', height: 360 }),
+            format('video', { mime_type: 'video/mp4; codecs="avc1"', height: 1080 })
+          ]
+        }
+      };
+    }
+  };
+  const fetchImpl = async (url) => {
+    const [, name, kind] = url.pathname.split('/');
+    if (name === 'ANDROID_VR') return new Response('ditolak', { status: 403 });
+    const [start, end] = url.searchParams.get('range').split('-').map(Number);
+    return new Response(media[kind].subarray(start, end + 1), { headers: { 'content-type': `${kind}/mp4` } });
+  };
+  const mp3 = await youtubeBuffer('judul lagu', 'mp3', { client, fetchImpl });
+  assert.deepEqual(asked, ['bbbbbbbbbbb:ANDROID_VR', 'bbbbbbbbbbb:VISIONOS'], 'klien kedua dipakai setelah yang pertama ditolak');
+  assert.ok(mp3.buffer.subarray(0, 3).toString() === 'ID3' || mp3.buffer[0] === 0xff, 'hasil berupa MP3');
+  const mp4 = await youtubeBuffer('https://youtu.be/bbbbbbbbbbb', '480', { client, fetchImpl });
+  assert.equal(mp4.quality, '360', 'resolusi tidak melebihi permintaan');
+  assert.equal(mp4.buffer.subarray(4, 8).toString(), 'ftyp');
+  await assert.rejects(youtubeBuffer('bbbbbbbbbbb', 'mp3', { client, fetchImpl, maxBytes: 10 }), /terlalu besar/);
+  await assert.rejects(youtubeBuffer('https://contoh.com/a', 'mp3', { client, fetchImpl }), /bukan link YouTube/);
+});
+
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {

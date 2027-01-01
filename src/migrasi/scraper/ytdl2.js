@@ -1,6 +1,7 @@
 import axios from "../compat/vendor/axios.js";
 import { ytSearchFirstYt } from "./ytplay.js";
 import { ytV2 } from "./ytv2.js";
+import { youtubeBuffer } from "./youtubei.js";
 import crypto from "crypto";
 
 /**
@@ -555,6 +556,16 @@ async function ytdl2Buffer(input, format = "mp3", opts = {}) {
   const sources = normalizeFormat(format) === "mp3" ? BUFFER_SOURCES_AUDIO : BUFFER_SOURCES_VIDEO;
   let target = input;
   const errors = [];
+  // Langsung dari YouTube dulu; situs konverter di bawah hanya cadangan.
+  try {
+    const direct = await youtubeBuffer(input, normalizeFormat(format), { signal, maxBytes });
+    if (direct.buffer.length < (minBytes || 0)) throw new Error("file terlalu kecil");
+    return direct;
+  } catch (e) {
+    if (signal?.aborted) throw new Error("Dibatalkan");
+    errors.push(`youtube: ${e.message}`);
+    console.error(`[ytdl2] youtube langsung gagal (${e.message}), pakai cadangan`);
+  }
   for (const source of sources) {
     if (signal?.aborted) throw new Error("Dibatalkan");
     const r = await ytdl2(target, format, { signal, quality, source });
