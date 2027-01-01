@@ -501,7 +501,8 @@ export const FEATURE_GROUPS = [
       { cmd: 'jadibotplan', desc: 'Daftar paket jadibot: !jadibotplan' },
       { cmd: 'stopjadibot', desc: 'Hentikan bot sendiri: !stopjadibot' },
       { cmd: 'startjadibot', desc: 'Nyalakan lagi bot sendiri: !startjadibot' },
-      { cmd: 'bataljadibot', desc: 'Batalkan penautan: !bataljadibot' }
+      { cmd: 'bataljadibot', desc: 'Batalkan penautan: !bataljadibot' },
+      { cmd: 'setnamajadibot', desc: 'Ganti nama bot sendiri: !setnamajadibot <nama>' }
     ]
   },
   {

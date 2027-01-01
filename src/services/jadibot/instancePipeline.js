@@ -30,6 +30,7 @@ import {
   resolveMember
 } from '../groupStore.js';
 import { runInScope } from '../scope.js';
+import { brandFor } from './merekBot.js';
 import { logError } from '../errorLog.js';
 import { welcomeText } from '../../plugins/menu.js';
 import { PREFIX } from '../prefix.js';
@@ -115,7 +116,7 @@ export function instanceScopeFor(record, socket) {
   return {
     key: number.replace(/\D/g, '') || 'instance',
     prefix: record?.prefix || config.jadibot?.prefix || '!',
-    botName: record?.botName || config.bot.name,
+    ...brandFor(record),
     ownerNumbers,
     getSock: () => socket || null
   };

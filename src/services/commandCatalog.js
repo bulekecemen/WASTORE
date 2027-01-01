@@ -103,6 +103,7 @@ export const COMMAND_CATALOG = [
   { cmd: 'stopjadibot', desc: 'Hentikan bot sendiri' },
   { cmd: 'startjadibot', desc: 'Nyalakan lagi bot sendiri' },
   { cmd: 'bataljadibot', desc: 'Batalkan penautan' },
+  { cmd: 'setnamajadibot', desc: 'Ganti nama jadibot sendiri' },
   { cmd: 'ban', desc: 'Larang user memakai bot' },
   { cmd: 'unban', desc: 'Izinkan user lagi' },
   { cmd: 'listban', desc: 'Daftar user banned' },

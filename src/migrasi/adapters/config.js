@@ -46,7 +46,8 @@ const proxyObject = (base, label) =>
     }
   });
 
-const botName = config.bot?.name || 'Bot';
+// Dibaca saat dipakai: bot jadibot punya nama sendiri.
+const botName = () => config.bot?.name || 'Bot';
 const ownerName = config.owner?.name || 'Owner';
 const ownerNumbers = Array.isArray(config.owner?.numbers) ? config.owner.numbers : [];
 const prefix = config.bot?.prefix || '!';
@@ -68,7 +69,9 @@ const base = {
   fake_call: proxyObject({ active: false, usePairing: false, dir: './data/migrasi-voip' }, 'fake_call'),
   bot: proxyObject(
     {
-      name: botName,
+      get name() {
+        return botName();
+      },
       version: config.bot?.version || '',
       developer: ownerName,
       prefix,
@@ -83,15 +86,15 @@ const base = {
   sticker: proxyObject(
     {
       get packname() {
-        return config.sticker?.packname || config.bot?.name || 'Bot';
+        return config.sticker?.packname || config.bot?.watermark || botName();
       },
       get author() {
-        return config.sticker?.author || config.owner?.name || 'Owner';
+        return config.sticker?.author || config.bot?.watermarkAuthor || config.owner?.name || 'Owner';
       }
     },
     'sticker'
   ),
-  saluran: proxyObject({ id: '', name: botName, link: config.channel?.link || '' }, 'saluran'),
+  saluran: proxyObject({ id: '', get name() { return botName(); }, link: config.channel?.link || '' }, 'saluran'),
   idgc: '',
   errorTemplate: '⚠️ Perintah {prefix}{command} gagal dijalankan. Coba lagi nanti, {pushName}.',
   messages: proxyObject(
@@ -120,7 +123,9 @@ const base = {
   jadibotMaxTotal: 0,
   timezone: 'Asia/Makassar',
   apiUrl: '',
-  botName,
+  get botName() {
+    return botName();
+  },
   prefix,
   isOwner(jid = '') {
     const digits = String(jid).replace(/[^0-9]/g, '');

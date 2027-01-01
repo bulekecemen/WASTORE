@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import config from '../../config.js';
+import config, { baseConfig } from '../../config.js';
 import db, { flushDatabase } from '../db.js';
 import { formatRupiah, footerText, getText, sendButtons, truncate, userJidOf, loadMenuImage } from '../helpers.js';
 import { menuFrame } from '../services/menuFrame.js';
 import { clearSession, getSession, setSession, updateSession } from '../state.js';
-import { createJadibotManager, keyFromJid } from '../services/jadibot/manager.js';
+import { createJadibotManager, keyFromJid, SELF_STOP } from '../services/jadibot/manager.js';
 import { renderQrPng } from '../services/qrImage.js';
 import {
   checkJadibotExpiry,
@@ -27,6 +27,9 @@ import {
   gatewayInfo
 } from '../services/jadibot/payment.js';
 import { getJadibotRuntime, setJadibotRuntime } from '../services/jadibot/runtime.js';
+import { PROOF_MAX_BYTES, saveProof, sendProofToOwners } from '../services/jadibot/bukti.js';
+import { setBotName } from '../services/jadibot/merekBot.js';
+import { createWebHandler, startWebServer } from '../services/jadibot/webPublik.js';
 import { startJadibotAdminServer } from '../services/jadibot/adminPanel.js';
 import { createKeyAttemptLimiter, gatewayStatusDetail, keyGuideText } from '../services/jadibot/gatewayCommands.js';
 import { PREFIX } from '../services/prefix.js';
@@ -41,8 +44,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../..');
 const USER_COMMANDS = new Set(['jadibot']);
 // Perintah pemilik jadibot untuk botnya sendiri.
-const SELF_COMMANDS = new Set(['stopjadibot', 'startjadibot', 'bataljadibot', 'jadibotplan']);
-const SELF_STOP = 'Dihentikan pemilik jadibot';
+const SELF_COMMANDS = new Set(['stopjadibot', 'startjadibot', 'bataljadibot', 'jadibotplan', 'setnamajadibot']);
 const OWNER_COMMANDS = new Set([
   'stopjadibotall',
   'stopjadibotuser',
@@ -54,7 +56,6 @@ const OWNER_COMMANDS = new Set([
   'jadibotreject'
 ]);
 const INTERVAL_MS = 5 * 60 * 1000;
-const PROOF_MAX_BYTES = 5 * 1024 * 1024;
 const IMAGE_MIMES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
 const DOC_MIMES = [...IMAGE_MIMES, 'application/pdf'];
 const inputKey = (jid) => `jb-input:${jid}`;
@@ -201,7 +202,7 @@ async function showJadibotMenu(ctx) {
         title: 'Cara',
         lines: ['1. Pilih Trial atau paket.', '2. Kirim nomor bot.', '3. Masukkan kode pairing atau scan QR.']
       },
-      { lines: [`Ketik: ${prefix}jadibot`] }
+      { lines: [`Ketik: ${prefix}jadibot`, ...(config.jadibot.web.enabled && config.jadibot.web.url ? [`Lewat web: ${config.jadibot.web.url}`] : [])] }
     ]),
     footer: footerText(),
     buttonText: 'Pilih Menu',
@@ -218,6 +219,7 @@ function helpText() {
     '• *Pairing Code* — masukkan nomor bot format 628xxxxxxxx tanpa +, lalu masukkan kode 8 digit di WhatsApp → Perangkat Tertaut → Tautkan dengan nomor telepon.',
     '• *QR Code* — masukkan nomor bot format 628xxxxxxxx, lalu scan QR dari WhatsApp → Perangkat Tertaut. QR berlaku 60 detik dan dibatalkan setelah 3 menit tanpa scan.',
     `• ${trialPolicyText()}`,
+    `• *${p}setnamajadibot <nama>* — ganti nama botmu. Saat trial, watermark tetap *${config.bot.watermark || config.bot.name}*; dengan paket, watermark ikut nama botmu.`,
     `• Bila paket belum dipilih, setelah nomor bot dikirim bot mengirim daftar pilihan Trial, 1 Minggu, 2 Minggu, 3 Minggu, dan 1 Bulan. Setelah kamu memilih, bot langsung memulai pairing/QR.`,
     `• Paket berbayar menumpuk ke sisa masa aktif.`,
     `• Add-on Store wajib dibeli terpisah: ${formatRupiah(jbStoreAddon().harga)} / ${jbStoreAddon().hari} hari.`,
@@ -530,15 +532,6 @@ async function handleBuy(ctx, planId, method, botNumber) {
   );
 }
 
-function proofExtension(mimetype = '', type = 'image') {
-  const mime = String(mimetype || '').toLowerCase();
-  if (mime.includes('png')) return 'png';
-  if (mime.includes('webp')) return 'webp';
-  if (mime.includes('pdf')) return 'pdf';
-  if (mime.includes('jpeg') || mime.includes('jpg')) return 'jpg';
-  return type === 'document' ? 'bin' : 'jpg';
-}
-
 async function downloadProofMedia(ctx, message) {
   if (typeof ctx.downloadMediaMessage === 'function') return ctx.downloadMediaMessage(message);
   if (typeof ctx.downloadMedia === 'function') return ctx.downloadMedia(message);
@@ -547,54 +540,6 @@ async function downloadProofMedia(ctx, message) {
     logger: ctx.logger,
     reuploadRequest: ctx.sock?.updateMediaMessage
   });
-}
-
-async function sendOwnersProof(ctx, order, { buffer, type, mimetype, ext, caption }) {
-  const payload =
-    type === 'image'
-      ? { image: buffer, caption }
-      : { document: buffer, mimetype: mimetype || 'application/pdf', fileName: `bukti-${order.id}.${ext}`, caption };
-  const buttonBody =
-    `🧾 Order manual *${order.id}* menunggu konfirmasi.\n` +
-    `Nomor bot: ${order.number}\nPaket: ${order.paket} (${formatRupiah(order.harga)})`;
-  // Dari bot instance, bukti dan tombol konfirmasi dikirim ke owner bot utama.
-  const ownerNumbers = ctx.isInstance ? ctx.mainOwnerNumbers || [] : config.owner.numbers || [];
-  const ownerSock = ctx.isInstance ? getJadibotRuntime()?.getSock?.() || ctx.sock : ctx.sock;
-  for (const number of ownerNumbers) {
-    const jid = `${number}@s.whatsapp.net`;
-    try {
-      if (ownerSock?.sendMessage) await ownerSock.sendMessage(jid, payload, { antiban: false });
-      else await ctx.sendText(caption);
-    } catch {
-      try {
-        await ctx.sendText(caption);
-      } catch {
-        // Abaikan.
-      }
-    }
-    // Tombol cepat untuk owner; perintah teks !jadibotconfirm tetap berlaku.
-    try {
-      if (ownerSock?.sendMessage) {
-        await sendButtons(
-          ownerSock,
-          jid,
-          {
-            title: '💳 Konfirmasi Pembayaran',
-            body: buttonBody,
-            footer: footerText(),
-            buttons: [
-              { id: `jb:confirm:${order.id}`, text: '✅ Konfirmasi' },
-              { id: `jb:reject:${order.id}`, text: '❌ Tolak' }
-            ]
-          },
-          undefined,
-          { antiban: false }
-        );
-      }
-    } catch {
-      // Caption bukti sudah memuat perintah teks konfirmasi.
-    }
-  }
 }
 
 async function handleManualProof(ctx, order, prefix) {
@@ -633,37 +578,17 @@ async function handleManualProof(ctx, order, prefix) {
     return true;
   }
 
-  const ext = proofExtension(mimetype, type);
-  const dir = path.resolve(ROOT, config.jadibot.proofDir || 'data/jadibot-proof');
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  try {
-    fs.chmodSync(dir, 0o700);
-  } catch {
-    // Abaikan filesystem tanpa chmod.
-  }
-  const safeId = String(order.id).replace(/[^a-zA-Z0-9_-]/g, '');
-  const proofPath = path.join(dir, `${safeId}.${ext}`);
-  fs.writeFileSync(proofPath, buffer, { mode: 0o600 });
-  try {
-    fs.chmodSync(proofPath, 0o600);
-  } catch {
-    // Abaikan.
-  }
-  db.updateJbOrder(order.id, {
-    proofPath,
-    proofType: type,
-    proofMime: mimetype,
-    proofAt: Date.now(),
-    bukti: type
-  });
-  flushDatabase();
+  saveProof(order, { buffer, type, mimetype });
   await ctx.sendText(`✅ Bukti untuk order *${order.id}* diterima. Menunggu konfirmasi owner.`);
-  const caption =
-    `💳 *Bukti pembayaran jadibot*\nOrder: *${order.id}*\nNomor bot: ${order.number}\n` +
-    `Paket: ${order.paket} (${formatRupiah(order.harga)})\nTipe: ${type}` +
-    (buffer ? ` • ${Math.round(buffer.length / 1024)} KB` : '') +
-    `\n\nKetik *${prefix}jadibotconfirm ${order.id}* atau *${prefix}jadibotreject ${order.id}*.`;
-  await sendOwnersProof(ctx, order, { buffer, type, mimetype, ext, caption });
+  // Dari bot instance, bukti dan tombol konfirmasi dikirim ke owner bot utama.
+  await sendProofToOwners(order, {
+    buffer,
+    type,
+    mimetype,
+    prefix,
+    sock: (ctx.isInstance && getJadibotRuntime()?.getSock?.()) || ctx.sock,
+    numbers: (ctx.isInstance ? ctx.mainOwnerNumbers : config.owner.numbers) || []
+  });
   return true;
 }
 
@@ -694,6 +619,28 @@ async function handleSelfCommand(ctx, cmd, rest, prefix) {
     const pending = recordsOfOwner(userJidOf(ctx)).filter(isPending);
     for (const record of pending) await manager.stopInstance(record.key, { byOwner: false, reason: 'Penautan dibatalkan', silent: true });
     await ctx.sendText(pending.length ? '✅ Penautan jadibot dibatalkan.' : '✅ Tidak ada penautan yang sedang berjalan.');
+    return true;
+  }
+  if (cmd === 'setnamajadibot') {
+    // Nomor hanya perlu ditulis bila botnya lebih dari satu; nama boleh diawali angka.
+    const all = recordsOfOwner(userJidOf(ctx));
+    const [first = '', ...others] = rest.split(/\s+/);
+    const number = normalizeJbNumber(first);
+    const named = all.find((item) => number && (item.key === number || item.number === number));
+    const target = named || (all.length === 1 ? all[0] : null);
+    const wanted = named ? others.join(' ') : rest;
+    if (!target || !wanted) {
+      const list = all.map((item) => `• ${item.number || item.key}`).join('\n');
+      await ctx.sendText(all.length ? `Gunakan: *${prefix}setnamajadibot ${all.length > 1 ? '<nomor> ' : ''}<nama>*\n\n${list}` : `ℹ️ Kamu belum punya jadibot. Mulai dengan *${prefix}jadibot*.`);
+      return true;
+    }
+    const result = setBotName(target, wanted);
+    await ctx.sendText(
+      !result.ok
+        ? `❌ ${result.error}`
+        : `✅ Nama bot *${target.number || target.key}* sekarang *${result.name}*.` +
+            (result.trial ? `\n\nSelama trial, watermark tetap *${baseConfig.bot.name}*. Watermark ikut nama bot setelah memakai paket.` : '')
+    );
     return true;
   }
   const { record, own } = pickOwnRecord(ctx, rest, cmd === 'stopjadibot' ? (item) => isActiveRecord(item) : isPaused);
@@ -1118,8 +1065,9 @@ export default {
       logger: ctx.logger || null,
       getUserSock: ctx.getSock || (() => null)
     });
-    setJadibotRuntime({ manager, api: ctx.api || null, logger: ctx.logger || null, getSock: ctx.getSock || (() => null) });
+    setJadibotRuntime({ manager, api: ctx.api || null, logger: ctx.logger || null, getSock: ctx.getSock || (() => null), webHandler: config.jadibot.web.enabled ? createWebHandler({ manager, getSock: ctx.getSock, logger: ctx.logger }) : null });
 
+    startWebServer({ handler: getJadibotRuntime().webHandler, logger: ctx.logger });
     adminServer = startJadibotAdminServer({ manager, logger: ctx.logger || null });
     await manager.restoreActive().catch(() => {});
     if (!expiryInterval) {

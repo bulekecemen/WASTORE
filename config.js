@@ -466,6 +466,16 @@ const config = {
     adminToken: process.env.JADIBOT_ADMIN_TOKEN || '',
     // Aktifkan hanya di belakang reverse proxy agar IP klien diambil dari X-Forwarded-For.
     adminTrustProxy: process.env.JADIBOT_ADMIN_TRUST_PROXY === 'true',
+    // Halaman web untuk umum: pengunjung menautkan dan mengatur botnya sendiri.
+    web: {
+      enabled: ['1', 'true'].includes(String(process.env.JADIBOT_WEB || '').toLowerCase()),
+      port: toNumber(process.env.JADIBOT_WEB_PORT, 8080),
+      host: process.env.JADIBOT_WEB_HOST || '0.0.0.0',
+      // Alamat yang dibagikan ke pengguna, mis. https://bot.domain.com
+      url: /^https?:\/\//.test(process.env.JADIBOT_WEB_URL || '') ? process.env.JADIBOT_WEB_URL.replace(/\/+$/, '') : '',
+      // Hanya true bila web selalu lewat reverse proxy di komputer lain.
+      trustProxy: process.env.JADIBOT_WEB_TRUST_PROXY === 'true'
+    },
     // Folder bukti pembayaran manual dan gambar produk instance.
     proofDir: process.env.JADIBOT_PROOF_DIR || 'data/jadibot-proof',
     mediaDir: process.env.JADIBOT_MEDIA_DIR || 'data/jadibot-media',
@@ -516,6 +526,8 @@ const scopedConfig = new Proxy(config, {
           get(bot, key) {
             if (key === 'prefix' && scope.prefix) return scope.prefix;
             if (key === 'name' && scope.botName) return scope.botName;
+            // Footer dan watermark stiker instance (lihat jadibot/merekBot.js).
+            if (['footer', 'watermark', 'watermarkAuthor'].includes(key) && scope[key]) return scope[key];
             return bot[key];
           }
         });

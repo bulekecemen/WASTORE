@@ -66,7 +66,7 @@ Semua fitur penjaga dan welcome/goodbye nonaktif sampai admin grup mengaktifkann
 - **jpm** (`features.jpm`): `!jpm <teks>` atau reply media dengan `!jpm <caption>` untuk kirim ke semua grup, `!jpmtag <teks>` untuk menandai semua member, `!jpmlist` untuk melihat grup dan jeda, `!jpmstop` untuk berhenti. Jeda default 4000 ms (`JPM_DELAY_MS`, min 1500 ms), batas grup `JPM_MAX_GROUPS` (200), batas tag `JPM_MAX_TAG_MEMBERS` (1000), media maks 16 MB. Hanya owner.
 - JPM tambahan: `!jpmht <teks>` (tag tanpa daftar nama), `!autojpm on <menit> | <teks>` (minimal 60 menit), `!blacklistjpm add/del` di dalam grup, `!setdelayjpm <2-60 detik>`.
 - **botAccess** (`features.botAccess`): `!ban`, `!unban`, `!listban`, `!maintenance on [pesan]/off` (seluruh bot), `!maintenance sticker on/off` (satu fitur), `!maintenance menu sticker on/off` (satu menu). Saat selesai, bot mengumumkan perbaikan dan fitur baru ke chat yang tadi menerima pesan maintenance; `!maintenance off semua` ke semua grup, `!maintenance catat <teks>` menambah daftar perbaikan (daftar per rilis ada di `src/pembaruan.js`), `!onlygc on/off`, `!onlypc on/off`, `!anticulik on/off` (bot keluar dari grup yang tidak berisi owner), `!listgrup`, `!autoreadsw on/off`.
-- Jadibot tambahan: pemilik bot memakai `!jadibotplan`, `!stopjadibot`, `!startjadibot`, `!bataljadibot`; owner memakai `!listjadibotaktif` dan `!stopdandeletejadibot <nomor>`.
+- Jadibot tambahan: pemilik bot memakai `!jadibotplan`, `!stopjadibot`, `!startjadibot`, `!bataljadibot`, `!setnamajadibot <nama>`; owner memakai `!listjadibotaktif` dan `!stopdandeletejadibot <nomor>`.
 - **channel** (`features.channel`): `!chinfo <link saluran>` (semua user), `!setch <link|off>` untuk menyimpan saluran tujuan, `!chfollow`, `!chunfollow`, `!chmute`, `!chunmute`, `!chcreate <nama>`, `!chname [link] <nama baru>`, `!chdesc [link] <deskripsi>` (khusus owner). Memakai API newsletter Baileys 7.3.1.
 
 **Hiburan dan media tanpa API key**
@@ -147,6 +147,24 @@ pm2 startup
 ```
 
 Jalankan `npm start` sekali dulu sampai pairing selesai sebelum memakai pm2. Jangan menjalankan nomor bot yang sama di Termux dan VPS bersamaan.
+
+### Web jadibot
+
+Halaman web tempat orang menjadikan nomornya bot tanpa mengetik perintah. Isi di `.env` lalu nyalakan ulang bot:
+
+```env
+JADIBOT_WEB=1
+JADIBOT_WEB_PORT=8080
+JADIBOT_WEB_URL=https://bot.domain.com
+```
+
+Pengunjung masuk dengan kode OTP yang dikirim bot utama ke WhatsApp-nya, memberi nama bot, memilih trial atau paket, lalu menautkan nomor dengan kode 8 digit atau QR. Di halaman yang sama ia bisa mengganti nama, menghentikan, menyalakan, dan membeli paket (transfer manual; bukti diteruskan ke owner seperti dari chat). Datanya sama dengan `!jadibot`.
+
+- **Nama dan watermark**: menu jadibot selalu memakai nama pilihan pemiliknya (`!setnamajadibot <nama>` atau lewat web). Saat trial, footer menu dan watermark stiker tetap milik bot utama (`BOT_NAME`, `BOT_FOOTER`); dengan paket berbayar keduanya ikut nama bot itu.
+- **Pterodactyl**: port server dipakai otomatis, juga bila webhook pembayaran aktif di port yang sama. Buka `http://ip-panel:port`.
+- **VPS**: pasang reverse proxy HTTPS (Caddy atau Nginx) ke port web. Tanpa HTTPS, kode masuk bisa disadap di jaringan yang sama.
+- **Termux**: dari HP yang sama buka `http://localhost:8080`. Untuk umum perlu tunnel HTTPS, misalnya `pkg install cloudflared` lalu `cloudflared tunnel --url http://localhost:8080`.
+- **Batas**: OTP berlaku 5 menit, 5 kali coba, dan dibatasi per nomor, per alamat, serta keseluruhan; satu akun paling banyak 5 nomor bot, dan `JADIBOT_MAX_INSTANCES` tetap berlaku.
 
 ### Menjalankan di panel Pterodactyl
 

@@ -16,6 +16,8 @@ import {
   loadMenuImage,
   truncate
 } from '../../helpers.js';
+import { runInScope } from '../scope.js';
+import { brandFor } from './merekBot.js';
 import * as store from './store.js';
 import { getJadibotRuntime } from './runtime.js';
 import {
@@ -378,7 +380,12 @@ function handleSetGambar({ record, message, reply, prefix, rest, number, args, n
   })();
 }
 
-export function handleInstanceCommand({ record, message, reply, sendList, now = Date.now(), isOwnerDevice = false, sock = null, logger = null, ...args } = {}) {
+/** Menu dan balasan memakai nama serta watermark milik bot ini. */
+export function handleInstanceCommand(args = {}) {
+  return runInScope({ prefix: args.record?.prefix, ...brandFor(args.record) }, () => routeInstanceCommand(args));
+}
+
+function routeInstanceCommand({ record, message, reply, sendList, now = Date.now(), isOwnerDevice = false, sock = null, logger = null, ...args } = {}) {
   const text = String(getText(message) || '').trim();
   const prefix = record.prefix || config.jadibot?.prefix || '!';
   // Otorisasi: perintah pemilik hanya untuk ownerJid atau pesan fromMe akun bot.

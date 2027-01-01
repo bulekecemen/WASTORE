@@ -439,6 +439,12 @@ export function footerText() {
   return fillTemplate(config.bot.footer, { name: config.bot.name });
 }
 
+/** Nama pack dan pembuat untuk stiker. Bot jadibot trial tetap memakai milik bot utama. */
+export const stickerBrand = () => ({
+  packname: config.bot.watermark || config.bot.name,
+  author: config.bot.watermarkAuthor || config.owner.name
+});
+
 export const cleanDigits = (value = '') => String(value).replace(/[^\d]/g, '');
 
 let cachedPublicIp = null;

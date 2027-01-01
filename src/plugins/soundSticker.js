@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import config from '../../config.js';
-import { truncate } from '../helpers.js';
+import { stickerBrand, truncate } from '../helpers.js';
 import { runFfmpeg, withTempDir } from '../services/ffmpeg.js';
 import { parseGroupCommand, userPart } from '../services/groupStore.js';
 import { downloadMedia, findMedia } from '../services/mediaSource.js';
@@ -34,7 +34,7 @@ async function toSound(buffer) {
 async function toSticker(buffer, source) {
   const { mimetype } = source.media;
   const webp = { imageMessage: () => imageToSticker(buffer, mimetype), videoMessage: () => videoToSticker(buffer, mimetype), stickerMessage: () => buffer }[source.type];
-  return addStickerExif(await webp(), { packname: config.bot.name, author: config.owner.name });
+  return addStickerExif(await webp(), stickerBrand());
 }
 
 const send = (ctx, sticker, sound) => ctx.sock.sendMessage(ctx.jid, { sticker, sound }, { quoted: ctx.message });

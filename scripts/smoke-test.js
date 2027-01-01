@@ -173,6 +173,7 @@ const catalogPayload = {
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
+const networkFetch = globalThis.fetch;
 globalThis.fetch = async (input, options = {}) => {
   const url = new URL(String(input));
   const method = (options.method || 'GET').toUpperCase();
@@ -9090,7 +9091,7 @@ await test('review 106: penjalan panel memperbarui dengan aman dan egg sah', asy
   const { execFileSync } = await import('node:child_process');
   const os = await import('node:os');
   const { botEnv, createUpdater } = await import('./panel.js');
-  assert.deepEqual(botEnv({ A: '', B: '1', SERVER_PORT: '2500' }), { B: '1', SERVER_PORT: '2500', PAYMENT_WEBHOOK_PORT: '2500' });
+  assert.deepEqual(botEnv({ A: '', B: '1', SERVER_PORT: '2500' }), { B: '1', SERVER_PORT: '2500', PAYMENT_WEBHOOK_PORT: '2500', JADIBOT_WEB_PORT: '2500' });
 
   const egg = JSON.parse(fs.readFileSync('pterodactyl/egg-akszyn-md.json', 'utf8'));
   assert.equal(egg.meta.version, 'PTDL_v2');
@@ -9146,6 +9147,216 @@ await test('review 106: penjalan panel memperbarui dengan aman dan egg sah', asy
     console.log = realLog;
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const { createWebHandler, sharesWebhookPort } = await import('../src/services/jadibot/webPublik.js');
+const { brandFor, cleanBotName, setBotName } = await import('../src/services/jadibot/merekBot.js');
+
+async function openJbWeb(options = {}) {
+  const http = await import('node:http');
+  const { manager, fake } = newJbManager(options);
+  const server = http.createServer(createWebHandler({ manager, getSock: () => jbMainSock, now: options.now }));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const client = (ip = '10.0.0.1') => {
+    let cookie = '';
+    const call = async (route, body, headers = {}) => {
+      const res = await networkFetch(`${base}${route}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { 'x-forwarded-for': ip, cookie, ...(body === undefined ? {} : { 'x-jadibot-web': '1' }), ...headers },
+        body: body === undefined || Buffer.isBuffer(body) ? body : JSON.stringify(body)
+      });
+      const set = res.headers.get('set-cookie');
+      if (set) cookie = set.split(';')[0];
+      const raw = Buffer.from(await res.arrayBuffer());
+      let json = null;
+      try {
+        json = JSON.parse(raw.toString());
+      } catch {
+        // Bukan JSON.
+      }
+      return { status: res.status, headers: res.headers, raw, json };
+    };
+    call.login = async (number) => {
+      jbMainSent.length = 0;
+      assert.equal((await call('/api/otp', { nomor: number })).status, 200);
+      const sent = jbMainSent.find((item) => item.jid === `${number}@s.whatsapp.net`);
+      const kode = sent.content.text.match(/\*(\d{6})\*/)[1];
+      const res = await call('/api/masuk', { nomor: number, kode });
+      assert.equal(res.status, 200);
+      return res;
+    };
+    return call;
+  };
+  return { manager, fake, client, close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }) };
+}
+function freeJbSlots() {
+  for (const record of db.listJbInstances()) if (['ACTIVE', 'TRIAL'].includes(record.status)) db.setJbInstance(record.key, { status: 'STOPPED_OWNER', expiresAt: 0 });
+}
+
+await test('web jadibot 1: OTP wajib, dibatasi, dan akun lain tidak bisa diakses', async () => {
+  freeJbSlots();
+  let clock = Date.now();
+  const web = await openJbWeb({ now: () => clock });
+  try {
+    const call = web.client();
+    const page = await call('/');
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+    assert.equal((await call('/api/bot')).status, 401);
+    assert.equal((await call('/api/mulai', { nomor: '6287700001001', paket: 'trial' })).status, 401);
+    assert.equal((await call('/api/otp', { nomor: '123' })).status, 400);
+
+    jbMainSent.length = 0;
+    assert.equal((await call('/api/otp', { nomor: '087700001001' })).status, 200);
+    const real = jbMainSent[0].content.text.match(/\*(\d{6})\*/)[1];
+    const wrong = real === '000000' ? '000001' : '000000';
+    assert.equal((await call('/api/otp', { nomor: '6287700001001' })).status, 429, 'jeda satu menit');
+    for (let i = 0; i < 5; i += 1) assert.equal((await call('/api/masuk', { nomor: '6287700001001', kode: wrong })).status, 401);
+    assert.equal((await call('/api/masuk', { nomor: '6287700001001', kode: real })).status, 401, 'kode hangus setelah 5 kali salah');
+    clock += 61_000;
+    const login = await call.login('6287700001001');
+    assert.match(login.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/);
+    assert.equal((await call('/api/bot', {}, { 'x-jadibot-web': '' })).status, 403, 'situs lain ditolak');
+
+    db.setJbInstance('6287700001099', { number: '6287700001099', ownerJid: '6287700001098@s.whatsapp.net', status: 'PENDING' });
+    assert.equal((await call('/api/nama', { nomor: '6287700001099', nama: 'Dicuri' })).status, 404);
+    assert.equal((await call('/api/mulai', { nomor: '6287700001099', paket: 'trial' })).status, 403);
+    assert.equal((await call('/api/qr?nomor=6287700001099')).status, 404);
+    assert.equal(db.getJbInstance('6287700001099').botName, undefined);
+
+    const other = web.client('10.0.0.2');
+    let limited = 0;
+    for (let i = 0; i < 10; i += 1) if ((await other('/api/otp', { nomor: `62877000020${10 + i}` }, { 'x-forwarded-for': `1.2.3.${i}, 10.0.0.2` })).status === 429) limited += 1;
+    assert.equal(limited, 2, 'batas per alamat tidak bisa dilewati dengan header palsu');
+    await call('/api/keluar', {});
+    assert.equal((await call('/api/bot')).status, 401);
+  } finally {
+    await web.close();
+  }
+});
+
+await test('web jadibot 2: trial dari web, watermark asli, lalu paket memakai nama sendiri', async () => {
+  freeJbSlots();
+  const web = await openJbWeb();
+  const number = '6287700001011';
+  try {
+    const call = web.client('10.0.0.11');
+    await call.login(number);
+    jbMainSent.length = 0;
+    let res = await call('/api/mulai', { nomor: number, paket: 'trial', cara: 'kode', nama: 'Toko <b>Budi*' });
+    assert.equal(res.status, 200);
+    const sock = web.fake.created.at(-1);
+    sock.emit('qr', 'x');
+    await sleep(10);
+    res = await call('/api/bot');
+    assert.equal(res.json.bot[0].tautan.kode, 'ABCD-1234');
+    assert.equal(res.json.bot[0].nama, 'Toko <b>Budi');
+    assert.equal(jbMainSent.length, 0, 'kode tidak dikirim dobel ke chat');
+    sock.emit('open');
+    await sleep(20);
+    res = await call('/api/bot');
+    assert.equal(res.json.bot[0].status, 'aktif');
+    assert.equal(res.json.bot[0].trial, true);
+
+    const menuOf = async () => {
+      sock.sent.length = 0;
+      sock.emit('message', { key: { remoteJid: '628999@s.whatsapp.net', id: `M${Math.random()}` }, message: { conversation: '!menu' } });
+      await sleep(150);
+      return JSON.stringify(sock.sent);
+    };
+    const original = config.bot.footer.replace('{name}', config.bot.name);
+    let menu = await menuOf();
+    assert.ok(menu.includes('Nama : Toko <b>Budi'), 'menu memakai nama bot sendiri');
+    assert.ok(menu.includes(original), 'trial memakai watermark bot utama');
+    assert.ok(!menu.includes('© Toko'));
+
+    // Berhenti lalu menyala lagi tidak menghapus watermark trial.
+    assert.equal((await call('/api/hentikan', { nomor: number })).json.bot[0].status, 'berhenti');
+    await call('/api/nyalakan', { nomor: number });
+    assert.equal(db.getJbInstance(number).status, 'ACTIVE');
+    assert.equal(brandFor(db.getJbInstance(number)).footer, original);
+
+    // Beli paket: tagihan, bukti, konfirmasi owner.
+    res = await call('/api/pesan', { nomor: number, paket: 'mingguan' });
+    const orderId = res.json.bot[0].order.id;
+    res = await call('/api/pesan', { nomor: number, paket: 'mingguan' });
+    assert.equal(res.json.bot[0].order.id, orderId, 'tidak membuat tagihan dobel');
+    assert.equal((await call(`/api/bukti?nomor=${number}`, Buffer.from('<script>bukan gambar</script>'))).status, 400);
+    const png = (await import('../src/services/qrImage.js')).renderQrPng('bukti', { width: 64 });
+    res = await call(`/api/bukti?nomor=${number}`, png);
+    assert.equal(res.json.bot[0].order.bukti, true);
+    assert.equal(db.getJbOrder(orderId).proofMime, 'image/png');
+    assert.equal((await call('/api/pesan', { nomor: number, paket: 'bulanan' })).status, 400);
+    assert.equal((await jbPayment.confirmManualOrder(orderId, { manager: web.manager })).ok, true);
+    const brand = brandFor(db.getJbInstance(number));
+    assert.deepEqual([brand.footer, brand.watermark, brand.watermarkAuthor], ['© Toko <b>Budi', 'Toko <b>Budi', 'Toko <b>Budi']);
+    await call('/api/nama', { nomor: number, nama: 'Nama Baru' });
+    assert.equal(brandFor(db.getJbInstance(number)).footer, '© Nama Baru');
+    assert.equal((await call('/api/nama', { nomor: number, nama: '\u202e' })).status, 400);
+  } finally {
+    await web.manager.closeAll();
+    await web.close();
+  }
+});
+
+await test('web jadibot 3: QR, sambung ulang setelah scan, dan batal', async () => {
+  freeJbSlots();
+  const web = await openJbWeb();
+  const number = '6287700001021';
+  try {
+    const call = web.client('10.0.0.21');
+    await call.login(number);
+    await call('/api/mulai', { nomor: number, paket: 'trial', cara: 'qr' });
+    web.fake.created.at(-1).emit('qr', 'isi-qr');
+    await sleep(10);
+    const qr = await call(`/api/qr?nomor=${number}`);
+    assert.equal(qr.headers.get('content-type'), 'image/png');
+    assert.equal((await call('/api/batal', { nomor: number })).json.bot[0].status, 'belum');
+    assert.equal(web.manager.sockets.size, 0);
+
+    await call('/api/mulai', { nomor: number, paket: 'trial', cara: 'qr' });
+    const first = web.fake.created.at(-1);
+    first.emit('qr', 'isi-qr-2');
+    first.emit('close', { statusCode: 515 });
+    await sleep(400);
+    assert.notEqual(web.fake.created.at(-1), first, 'WhatsApp minta sambung ulang setelah QR di-scan');
+    web.fake.created.at(-1).emit('open');
+    await sleep(20);
+    assert.equal((await call('/api/bot')).json.bot[0].status, 'aktif');
+    // Batal tidak boleh menghapus sesi bot aktif yang sedang menyambung ulang.
+    web.manager.sockets.get(number).ready = false;
+    await call('/api/batal', { nomor: number });
+    assert.equal(web.manager.sockets.size >= 1, true);
+  } finally {
+    await web.manager.closeAll();
+    await web.close();
+  }
+});
+
+await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
+  assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
+  for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');
+  const record = db.setJbInstance('6287700001031', { number: '6287700001031', ownerJid: '6287700001031@s.whatsapp.net', status: 'ACTIVE', plan: 'mingguan', expiresAt: Date.now() + 1e7 });
+  assert.equal(brandFor(record).watermark, config.bot.name, 'tanpa nama sendiri tetap seperti semula');
+  const previous = jbRuntime.getJadibotRuntime();
+  const { manager } = newJbManager();
+  jbRuntime.setJadibotRuntime({ manager });
+  try {
+    const replies = [];
+    const jid = '6287700001031@s.whatsapp.net';
+    await jbPlugin.onMessage({ jid, userJid: jid, message: { message: {} }, sendText: async (text) => replies.push(text) }, { text: '!setnamajadibot 7 Naga Bot' });
+    assert.match(replies[0], /7 Naga Bot/);
+    assert.equal(db.getJbInstance('6287700001031').botName, '7 Naga Bot');
+    assert.equal(setBotName(db.getJbInstance('6287700001031'), '').name, config.bot.name);
+  } finally {
+    jbRuntime.setJadibotRuntime(previous);
+  }
+  const { botEnv } = await import('./panel.js');
+  assert.equal(botEnv({ SERVER_PORT: '25570' }).JADIBOT_WEB_PORT, '25570');
+  const cfg = (web, webhook) => ({ jadibot: { web: { enabled: true, port: web } }, payment: { webhook: { enabled: true, port: webhook } } });
+  assert.equal(sharesWebhookPort(cfg(1, 1)), true);
+  assert.equal(sharesWebhookPort(cfg(1, 2)), false);
 });
 
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);

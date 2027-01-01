@@ -12,5 +12,6 @@ export const PEMBARUAN = [
       'Perintah saat mengisi data top up dan pesanan sudah dikenali'
     ]
   },
-  { id: 2, perbaikan: ['Nama pack dan pembuat sekarang tampil di stiker bot'] }
+  { id: 2, perbaikan: ['Nama pack dan pembuat sekarang tampil di stiker bot'] },
+  { id: 3, perbaikan: ['Jadibot lewat scan QR sekarang tersambung sampai selesai', 'Menu jadibot memakai nama bot pemiliknya'] }
 ];

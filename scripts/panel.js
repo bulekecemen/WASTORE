@@ -18,6 +18,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export function botEnv(env) {
   const result = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ''));
   if (result.SERVER_PORT && !result.PAYMENT_WEBHOOK_PORT) result.PAYMENT_WEBHOOK_PORT = result.SERVER_PORT;
+  if (result.SERVER_PORT && !result.JADIBOT_WEB_PORT) result.JADIBOT_WEB_PORT = result.SERVER_PORT;
   return result;
 }
 

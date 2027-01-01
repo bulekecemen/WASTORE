@@ -100,6 +100,26 @@
             "field_type": "text"
         },
         {
+            "name": "Web jadibot",
+            "description": "1 = aktif, 0 = mati. Halaman web untuk umum di alamat server ini, tempat orang menjadikan nomornya bot.",
+            "env_variable": "JADIBOT_WEB",
+            "default_value": "1",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|boolean",
+            "field_type": "text"
+        },
+        {
+            "name": "Alamat web jadibot",
+            "description": "Opsional. Alamat yang dibagikan di menu !jadibot, misalnya https://bot.domain.com",
+            "env_variable": "JADIBOT_WEB_URL",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|url|max:200",
+            "field_type": "text"
+        },
+        {
             "name": "Update otomatis",
             "description": "1 = aktif, 0 = mati. Update diambil dari GitHub saat server dinyalakan dan secara berkala.",
             "env_variable": "AUTO_UPDATE",

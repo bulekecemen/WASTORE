@@ -1,7 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import config from '../../config.js';
-import { truncate, userJidOf } from '../helpers.js';
+import { stickerBrand, truncate, userJidOf } from '../helpers.js';
 import { runFfmpeg, withTempDir } from '../services/ffmpeg.js';
 import { parseGroupCommand, resolveMember, userPart } from '../services/groupStore.js';
 import { downloadMedia, findMedia } from '../services/mediaSource.js';
@@ -17,7 +17,7 @@ const CANVAS_MISSING = '❌ Paket gambar belum terpasang. Jalankan *npm install*
 const SAVED_MS = 24 * 60 * 60_000;
 const savedKey = (ctx) => `tempelstiker:${userPart(ctx.sender || userJidOf(ctx))}`;
 const textOf = (message = {}) => message.conversation || message.extendedTextMessage?.text || message.imageMessage?.caption || '';
-const brand = (sticker) => addStickerExif(sticker, { packname: config.bot.name, author: config.owner.name });
+const brand = (sticker) => addStickerExif(sticker, stickerBrand());
 
 async function template(ctx, { cmd, rest }, p) {
   const animated = !TEMPLATES[cmd];
@@ -85,7 +85,7 @@ async function lock(ctx, parsed, p) {
   if (!source) return ctx.sendText(`Balas stiker dengan *${p}kuncistiker*.`);
   const sticker = await downloadMedia(ctx, source, 2 * 1024 * 1024);
   if (!isWebp(sticker)) return ctx.sendText('❌ Jenis stiker ini tidak bisa dikunci.');
-  const locked = addStickerExif(sticker, { packname: config.bot.name, author: config.owner.name, avatar: true });
+  const locked = addStickerExif(sticker, { ...stickerBrand(), avatar: true });
   return ctx.sock.sendMessage(ctx.jid, { sticker: locked }, { quoted: ctx.message });
 }
 

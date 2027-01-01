@@ -1,5 +1,5 @@
 import config from '../../config.js';
-import { truncate } from '../helpers.js';
+import { stickerBrand, truncate } from '../helpers.js';
 import { parseGroupCommand } from '../services/groupStore.js';
 import { addStickerExif, framesToSticker, imageToSticker } from '../services/sticker.js';
 import { renderBrat, renderBratFrames, renderOutlined, renderRainbowFrames } from '../services/teksStiker.js';
@@ -53,7 +53,7 @@ export default {
         await ctx.sendText('❌ Paket gambar belum terpasang. Jalankan *npm install* di folder bot.');
         return true;
       }
-      await ctx.sock.sendMessage(ctx.jid, { sticker: addStickerExif(sticker, { packname: config.bot.name, author: config.owner.name }) }, { quoted: ctx.message });
+      await ctx.sock.sendMessage(ctx.jid, { sticker: addStickerExif(sticker, stickerBrand()) }, { quoted: ctx.message });
     } catch (error) {
       await ctx.sendText(`❌ ${truncate(error.message, 160)}`);
     }

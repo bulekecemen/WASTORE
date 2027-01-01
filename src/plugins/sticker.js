@@ -1,5 +1,6 @@
 import { downloadMediaMessage } from 'baileys';
 import config from '../../config.js';
+import { stickerBrand } from '../helpers.js';
 import { parseGroupCommand } from '../services/groupStore.js';
 import {
   addStickerExif,
@@ -138,7 +139,7 @@ async function handleSticker(ctx, { cmd, args, rest }) {
 
 function parseWatermark(rest = '') {
   const value = String(rest || '').trim();
-  const defaults = { packname: config.bot.name || 'akszyn-Md', author: config.owner.name || 'Akszayn' };
+  const defaults = stickerBrand();
   if (!value) return defaults;
   const parts = value.split('|').map((item) => item.trim());
   return {

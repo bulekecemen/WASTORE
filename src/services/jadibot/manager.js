@@ -26,6 +26,8 @@ const RATE_WINDOW_MS = 10_000;
 // Batas waktu nomor yang sudah tertaut menunggu pilihan Trial/paket.
 const PENDING_CHOICE_TIMEOUT_MS = 15 * 60 * 1000;
 const RATE_MAX = 15;
+/** Alasan berhenti yang boleh dinyalakan lagi oleh pemilik bot sendiri. */
+export const SELF_STOP = 'Dihentikan pemilik jadibot';
 
 export function keyFromJid(jid = '') {
   return String(jid || '').replace(/@.*/, '').replace(/\D/g, '');
@@ -252,7 +254,8 @@ export function createJadibotManager({
       inst.pairing.expiresAt = now() + ttl;
       const formatted = code.match(/.{1,4}/g)?.join('-') || code;
       db.setJbInstance(inst.key, { number: inst.number, pairingStartedAt: inst.pairingStartedAt || now() });
-      await notifyUser(
+      // Dari web, kode sudah tampil di halaman.
+      if (!inst.viaWeb) await notifyUser(
         inst.ownerJid,
         `${reason ? `${reason}\n\n` : ''}🔐 *Kode Pairing: ${formatted}*\n\n` +
           `Nomor bot: *${inst.number}*\n` +
@@ -277,6 +280,7 @@ export function createJadibotManager({
   }
 
   async function sendQr(inst, qr, { refresh = false } = {}) {
+    if (inst.viaWeb) return;
     try {
       const png = renderQr(qr, { width: 512 });
       const mainSock = getUserSock?.();
@@ -648,6 +652,14 @@ export function createJadibotManager({
         inst.socketClosed = true;
         void failPairing(inst, 'Kode salah atau ditolak WhatsApp. Kode baru dikirim.');
       } else if (inst.mode === 'qr') {
+        if (info.statusCode === 515) {
+          // QR sudah di-scan: WhatsApp selalu minta sambung ulang sebelum bot bisa dipakai.
+          clearTimers(inst);
+          inst.mode = 'restore';
+          inst.socketClosed = true;
+          scheduleReconnect(inst, Math.max(300, reconnectDelayMs));
+          return;
+        }
         if (sockets.get(inst.key) === inst) sockets.delete(inst.key);
       } else if (inst.mode === 'restore' && !info.loggedOut) {
         inst.socketClosed = true;
@@ -729,7 +741,7 @@ export function createJadibotManager({
     }
   }
 
-  async function createInstance({ key, ownerJid, number, mode, pairingPhone = '', restoreSession = true }) {
+  async function createInstance({ key, ownerJid, number, mode, pairingPhone = '', restoreSession = true, viaWeb = false }) {
     const sessionKey = number || key;
     if (restoreSession) {
       store.restore(sessionKey);
@@ -744,6 +756,7 @@ export function createJadibotManager({
       sessionKey,
       mode,
       pairingPhone,
+      viaWeb,
       ready: false,
       closing: false,
       socketClosed: false,
@@ -768,7 +781,7 @@ export function createJadibotManager({
     return inst;
   }
 
-  async function startPairing({ userJid, number: rawNumber, plan = '', now: at = now() } = {}) {
+  async function startPairing({ userJid, number: rawNumber, plan = '', viaWeb = false, now: at = now() } = {}) {
     const ownerKey = keyFromJid(userJid);
     const number = isValidJbNumber(rawNumber);
     if (!ownerKey) return { ok: false, error: 'Nomor pengirim tidak valid.' };
@@ -801,7 +814,7 @@ export function createJadibotManager({
     }
     let inst;
     try {
-      inst = await createInstance({ key, ownerJid, number, mode: 'pairing', pairingPhone: number });
+      inst = await createInstance({ key, ownerJid, number, mode: 'pairing', pairingPhone: number, viaWeb });
     } catch (error) {
       writeLog(number, 'error', 'gagal membuat socket pairing', { error: error?.message });
       return { ok: false, error: 'Gagal memulai pairing. Coba lagi.' };
@@ -810,7 +823,7 @@ export function createJadibotManager({
     return { ok: true, status: 'PENDING' };
   }
 
-  async function startQr({ userJid, number: rawNumber, plan = '', now: at = now() } = {}) {
+  async function startQr({ userJid, number: rawNumber, plan = '', viaWeb = false, now: at = now() } = {}) {
     const ownerKey = keyFromJid(userJid);
     if (!ownerKey) return { ok: false, error: 'Nomor pengirim tidak valid.' };
     const number = isValidJbNumber(rawNumber);
@@ -838,7 +851,7 @@ export function createJadibotManager({
       });
     }
     try {
-      await createInstance({ key, ownerJid, number, mode: 'qr' });
+      await createInstance({ key, ownerJid, number, mode: 'qr', viaWeb });
     } catch (error) {
       writeLog(number, 'error', 'gagal membuat socket QR', { error: error?.message });
       return { ok: false, error: 'Gagal memulai QR. Coba lagi.' };
@@ -973,6 +986,15 @@ export function createJadibotManager({
       );
     }
     return { ok: true, record: db.getJbInstance(record.key), hadSocket: Boolean(inst) };
+  }
+
+  /** Hentikan penautan tanpa mengubah status paket yang sudah aktif. */
+  async function cancelLinking(key) {
+    const inst = sockets.get(key);
+    if (!inst || inst.ready || inst.mode === 'restore') return;
+    detachSocket(inst);
+    sockets.delete(key);
+    deleteSessionQuietly(inst.sessionKey);
   }
 
   // Daftar target stop: record aktif ATAU socket yang tersambung walau status DB belum final.
@@ -1155,6 +1177,7 @@ export function createJadibotManager({
     resendChoicePrompt,
     activate,
     stopInstance,
+    cancelLinking,
     stopAll,
     listStopTargets,
     expireInstance,

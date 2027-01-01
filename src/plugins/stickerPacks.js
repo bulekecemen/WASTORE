@@ -1,5 +1,5 @@
 import config from '../../config.js';
-import { footerText, truncate, userJidOf } from '../helpers.js';
+import { footerText, stickerBrand, truncate, userJidOf } from '../helpers.js';
 import { parseGroupCommand, userPart } from '../services/groupStore.js';
 import { MAX_PACK, SOURCES, downloadAll } from '../services/cariPack.js';
 import { downloadMedia, findMedia } from '../services/mediaSource.js';
@@ -44,7 +44,7 @@ async function sendPack(ctx, name, files) {
   }
   if (!stickers.length) return ctx.sendText('❌ Tidak ada gambar yang bisa dijadikan stiker.');
   const cover = await webpToImage(stickers[0].data);
-  return ctx.sock.sendMessage(ctx.jid, { stickerPack: { name: truncate(name, 60), publisher: config.bot.name, cover, stickers } }, { quoted: ctx.message });
+  return ctx.sock.sendMessage(ctx.jid, { stickerPack: { name: truncate(name, 60), publisher: stickerBrand().packname, cover, stickers } }, { quoted: ctx.message });
 }
 
 async function makePack(ctx, { rest }, p) {
@@ -58,7 +58,7 @@ async function makePack(ctx, { rest }, p) {
     const buffer = await downloadMedia(ctx, source, 10 * 1024 * 1024).catch(() => null);
     if (buffer) files.push({ buffer, mimetype: source.media.mimetype || '' });
   }
-  await sendPack(ctx, rest || `Stiker ${config.bot.name}`, files);
+  await sendPack(ctx, rest || `Stiker ${stickerBrand().packname}`, files);
   return collected.delete(key);
 }
 

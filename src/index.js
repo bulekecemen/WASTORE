@@ -75,6 +75,8 @@ import { logError } from './services/errorLog.js';
 import { createAntibanQueue } from './services/antiban.js';
 import { isRentalActive, isSewaModeEnabled } from './services/rental.js';
 import { createBackup } from './services/backup.js';
+import { getJadibotRuntime } from './services/jadibot/runtime.js';
+import { sharesWebhookPort } from './services/jadibot/webPublik.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -872,6 +874,12 @@ function startWebhookServer() {
       }
     })();
     if (req.method !== 'POST' || pathname !== webhook.path) {
+      // Panel hanya memberi satu port, jadi web jadibot bisa menumpang di sini.
+      const web = sharesWebhookPort() && getJadibotRuntime()?.webHandler;
+      if (web) {
+        await web(req, res);
+        return;
+      }
       respond(404, { ok: false, error: 'NOT_FOUND' });
       return;
     }
