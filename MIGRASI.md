@@ -6,8 +6,8 @@ Prinsip kerja: aditif dan non-destruktif. Perintah bot lama selalu menang saat n
 
 ## 1. Ringkasan
 
-- Plugin migrasi yang disimpan: **474** file, semuanya aktif; **2** di antaranya NSFW dan mati secara default.
-- Alias aktif: **1029**. `game/1v1.js` juga mendaftarkan 10 sub-perintah (`gas`, `gamau`, `room`, `hasilmenang`, `hasilkalah`, `resolusi`, `lb1v1`, `statff`, `cek1v1`, `batal1v1`).
+- Plugin migrasi yang disimpan: **473** file, semuanya aktif; **2** di antaranya NSFW dan mati secara default.
+- Alias aktif: **1030**. `game/1v1.js` juga mendaftarkan 10 sub-perintah (`gas`, `gamau`, `room`, `hasilmenang`, `hasilkalah`, `resolusi`, `lb1v1`, `statff`, `cek1v1`, `batal1v1`).
 - Data statis JSON: **34** file di `src/migrasi/static/`. Scraper: **37** file di `src/migrasi/scraper/`.
 - Plugin yang nonaktif, butuh API key pihak ketiga, butuh paket yang tidak terpasang, atau bergantung pada server yang sudah mati telah dihapus. Kodenya masih ada di riwayat git.
 - `!play`, `!tiktok`, dan `!ai` sekarang alias dari `play5`, `aio`, dan `gpt5` yang tidak memakai API key.
@@ -38,7 +38,7 @@ Prinsip kerja: aditif dan non-destruktif. Perintah bot lama selalu menang saat n
 
 | Kategori | Plugin |
 |---|---:|
-| ai | 31 |
+| ai | 30 |
 | anime | 3 |
 | berita | 2 |
 | canvas | 9 |
@@ -126,7 +126,6 @@ Format: `nama` — alias. Semua perintah memakai prefix bot ini (default `!`).
 - `qwen3` — `qwen`, `qw3`
 - `simi` — `simisimi`
 - `sologo` — `ailogo`, `bikinlogo`
-- `text2img2` — `t2i2`, `genimg`
 - `toalbino` — `albino`, `albinostyle`
 - `toemotebatu` — `emotebatu`, `moai`, `tomoai`
 - `tofigure` — `figure`, `figurestyle`
@@ -135,7 +134,7 @@ Format: `nama` — alias. Semua perintah memakai prefix bot ini (default `!`).
 - `tohijab` — `hijab`, `hijabstyle`, `addhijab`
 - `tojapanese` — `japanese`, `japanesestyle`
 - `tomekah` — `mekah`, `mecca`, `tomecca`
-- `txt2img2` — `imggen2`
+- `txt2img2` — `imggen2`, `text2img2`, `t2i2`, `genimg`
 - `waguri-ai` — `waguriai`, `waguri`
 
 ### anime

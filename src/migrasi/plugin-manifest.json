@@ -3,16 +3,16 @@
   "source": "arsip sumber v2.4.8 (lokal, tidak disertakan)",
   "note": "Perintah bot lama selalu menang. Hanya plugin aktif yang disimpan. NSFW hanya dimuat bila MIGRASI_NSFW=true.",
   "summary": {
-    "totalEntries": 474,
-    "active": 474,
+    "totalEntries": 473,
+    "active": 473,
     "disabled": 0,
     "nsfw": 2,
-    "copiedPlugins": 474,
+    "copiedPlugins": 473,
     "scraperCount": 37,
     "dataFiles": 34,
     "skipped": 0,
     "categories": {
-      "ai": 31,
+      "ai": 30,
       "anime": 3,
       "berita": 2,
       "canvas": 9,
@@ -330,20 +330,6 @@
       "reason": ""
     },
     {
-      "file": "plugins/ai/text2img2.js",
-      "category": "ai",
-      "name": "text2img2",
-      "alias": [
-        "t2i2",
-        "genimg"
-      ],
-      "description": "Generate image from text using AI",
-      "ownerOnly": false,
-      "nsfw": false,
-      "disabled": false,
-      "reason": ""
-    },
-    {
       "file": "plugins/ai/toalbino.js",
       "category": "ai",
       "name": "toalbino",
@@ -462,7 +448,10 @@
       "category": "ai",
       "name": "txt2img2",
       "alias": [
-        "imggen2"
+        "imggen2",
+        "text2img2",
+        "t2i2",
+        "genimg"
       ],
       "description": "Buat gambar dari teks pakai Flux Klein 4B",
       "ownerOnly": false,

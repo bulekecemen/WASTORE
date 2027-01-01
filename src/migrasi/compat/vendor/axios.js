@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream';
+import { inspect } from 'node:util';
 import FormDataWrapper from './form-data.js';
 
 class AxiosError extends Error {
@@ -9,6 +10,30 @@ class AxiosError extends Error {
     this.code = code;
     this.response = response;
     this.isAxiosError = true;
+  }
+
+  // Log cukup satu baris: cookie, header, dan isi respons tidak ikut tercetak.
+  [inspect.custom]() {
+    let host = '';
+    try {
+      host = new URL(this.config?.url).hostname;
+    } catch {
+      // URL tidak lengkap: lewati nama server.
+    }
+    const detail = this.response ? `HTTP ${this.response.status}` : this.message;
+    const reason = serverMessage(this.response?.data);
+    return `Server ${host || 'tujuan'} gagal: ${detail}${reason ? ` - ${reason}` : ''}`;
+  }
+}
+
+/** Ambil pesan error dari balasan JSON server, bila ada. */
+function serverMessage(data) {
+  try {
+    const value = Buffer.isBuffer(data) ? (data.length < 5000 ? JSON.parse(data.toString('utf8')) : null) : data;
+    const message = value?.message || value?.error?.message || value?.error || value?.msg;
+    return typeof message === 'string' ? message.replace(/\s+/g, ' ').slice(0, 150) : '';
+  } catch {
+    return '';
   }
 }
 
@@ -100,8 +125,8 @@ async function request(configOrUrl, maybeConfig = {}) {
   const responseType = config.responseType || 'json';
   let data;
   try {
-    if (responseType === 'arraybuffer') data = await response.arrayBuffer();
-    else if (responseType === 'buffer') data = Buffer.from(await response.arrayBuffer());
+    // Seperti axios asli di Node: arraybuffer menghasilkan Buffer.
+    if (responseType === 'arraybuffer' || responseType === 'buffer') data = Buffer.from(await response.arrayBuffer());
     else if (responseType === 'stream') data = response.body ? Readable.fromWeb(response.body) : Readable.from([]);
     else if (responseType === 'text' || responseType === 'document') data = await response.text();
     else {

@@ -8234,6 +8234,35 @@ await test('review 82: struk bergambar sekali per order, aman dibagikan, dan han
   assert.equal(Boolean(many), hasCanvas);
 });
 
+await test('review 83: error server tampil ringkas dan server mati bisa dicek', async () => {
+  const { inspect } = await import('node:util');
+  const { default: axios } = await import('../src/migrasi/compat/vendor/axios.js');
+  const { getMigrasiPlugin } = await import('../src/migrasi/loader.js');
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () =>
+      new Response('{"status":false,"message":"Image service returned 404"}', { status: 500, headers: { 'set-cookie': 'rahasia=1', 'content-type': 'application/json' } });
+    for (const responseType of ['arraybuffer', 'json']) {
+      const error = await axios.get('https://gambar.test/ai?text=lamp', { responseType }).catch((e) => e);
+      assert.equal(inspect(error), 'Server gambar.test gagal: HTTP 500 - Image service returned 404');
+    }
+    globalThis.fetch = async () => new Response('isi');
+    const { data } = await axios.get('https://gambar.test/a.png', { responseType: 'arraybuffer' });
+    assert.ok(Buffer.isBuffer(data), 'arraybuffer menjadi Buffer seperti axios asli');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  for (const name of ['text2img2', 't2i2', 'genimg']) assert.equal(getMigrasiPlugin(name).config.name, 'txt2img2', `${name} dialihkan`);
+
+  const { checkHost, collectHosts } = await import('./cek-server.js');
+  const hosts = collectHosts();
+  assert.ok(hosts.get('black-forest-labs-flux-2-klein-4b.hf.space').has('txt2img2'), 'server di scraper ikut dicek');
+  assert.equal(hosts.has('api-abztech.zone.id'), false);
+  assert.equal((await checkHost('a.test', async () => new Response('', { status: 404 }))).state, 'hidup');
+  assert.equal((await checkHost('a.test', async () => new Response('', { status: 522 }))).state, 'rusak');
+  assert.equal((await checkHost('a.test', async () => { throw Object.assign(new Error('x'), { cause: { code: 'ENOTFOUND' } }); })).info, 'alamat tidak ada');
+});
+
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {

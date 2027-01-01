@@ -11,7 +11,8 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "check": "node scripts/check.js",
-    "smoke": "node scripts/smoke-test.js"
+    "smoke": "node scripts/smoke-test.js",
+    "cek-server": "node scripts/cek-server.js"
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
