@@ -1,7 +1,5 @@
-import te from "../../compat/lib/error.js";
+import { downloadAny } from "../../scraper/aio.js";
 import { saluranCtx } from "../../compat/lib/context.js";
-
-const API_BASE = "https://api.azbry.com/api/download/allinonev2";
 
 const pluginConfig = {
   name: "aio",
@@ -20,34 +18,10 @@ const pluginConfig = {
   isEnabled: true,
 };
 
-const UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
-
-function pickByLabel(downloads, patterns) {
-  for (const pattern of patterns) {
-    const found = downloads.find((d) => pattern.test(d.label || ""));
-    if (found?.url) return found;
-  }
-  return null;
-}
-
-async function fetchAio(url) {
-  const endpoint = `${API_BASE}?url=${encodeURIComponent(url)}`;
-
-  const res = await fetch(endpoint, {
-    headers: {
-      "User-Agent": UA,
-      Accept: "application/json",
-    },
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = await res.json();
-  if (!json?.status) throw new Error("API mengembalikan status gagal");
-  return json;
-}
-
 async function handler(m, { sock }) {
-  const url = m.text?.trim();
+  const text = m.text?.trim() || m.quoted?.text || "";
+  // Teks bagikan sering berisi kalimat lain di sekitar link.
+  const url = text.match(/https?:\/\/[^\s<>"]+/i)?.[0] || text;
 
   if (!url) {
     return m.reply(
@@ -74,59 +48,16 @@ async function handler(m, { sock }) {
   await m.react("🕕");
 
   try {
-    const json = await fetchAio(url);
-    const result = json?.result;
-    const downloads = Array.isArray(result?.downloads) ? result.downloads : [];
-
-    if (!result || !downloads.length) {
-      await m.react("❌");
-      return m.reply(`❌ Gagal mengambil media. Pastikan URL valid.`);
+    const { title, files } = await downloadAny(url);
+    const contextInfo = saluranCtx();
+    for (const [index, { type, buffer }] of files.entries()) {
+      await sock.sendMedia(m.chat, buffer, index === 0 ? title.slice(0, 900) : "", m, { type, contextInfo });
     }
-
-    const ctxInfo = saluranCtx();
-    const caption = result.title || null;
-
-    const imageItems = downloads.filter((d) => /image|foto|photo/i.test(d.label || ""));
-    const audioItem = pickByLabel(downloads, [/mp3/i, /audio/i]);
-    const videoItem = pickByLabel(downloads, [
-      /hd.*no.?watermark/i,
-      /no.?watermark/i,
-      /hd/i,
-      /^(?!.*(mp3|audio|image|foto|photo)).*$/i,
-    ]);
-
-    if (imageItems.length) {
-      for (const img of imageItems) {
-        await sock.sendMedia(m.chat, img.url, caption, m, {
-          type: "image",
-          contextInfo: ctxInfo,
-        });
-      }
-    } else if (videoItem) {
-      await sock.sendMedia(m.chat, videoItem.url, caption, m, {
-        type: "video",
-        contextInfo: ctxInfo,
-      });
-    } else if (audioItem) {
-      await sock.sendMessage(
-        m.chat,
-        {
-          audio: { url: audioItem.url },
-          mimetype: "audio/mpeg",
-          contextInfo: ctxInfo,
-        },
-        { quoted: m },
-      );
-    } else {
-      await m.react("❌");
-      return m.reply(`❌ Tidak ada media yang bisa diunduh dari URL ini.`);
-    }
-
     await m.react("✅");
   } catch (error) {
-    console.error("[aio] error:", error);
-    await m.react("☢");
-    m.reply(te(m.prefix, m.command, m.pushName));
+    console.error("[aio] gagal:", error.message);
+    await m.react("❌");
+    await m.reply("❌ Media tidak bisa diunduh. Pastikan link-nya benar dan tidak privat, lalu coba lagi nanti.");
   }
 }
 

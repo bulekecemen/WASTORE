@@ -8383,6 +8383,37 @@ await test('review 87: semua menu memakai gambar dan bingkai menu utama', async 
   }
 });
 
+await test('review 88: aio memeriksa file dan pindah sumber bila link kosong', async () => {
+  const { downloadAny, fetchMedia } = await import('../src/migrasi/scraper/aio.js');
+  const { withoutLinkPreview } = await import('../src/helpers.js');
+  const video = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(64)]);
+  const replies = {
+    'https://a.test/kosong': () => new Response(null, { status: 204 }),
+    'https://a.test/html': () => new Response('<html>', { headers: { 'content-type': 'text/html' } }),
+    'https://a.test/palsu': () => new Response(Buffer.from('bukan video sama sekali')),
+    'https://b.test/video': () => new Response(video, { headers: { 'content-type': 'video/mp4' } })
+  };
+  const fetchImpl = async (url) => replies[url]();
+  const bad = ['https://a.test/kosong', 'https://a.test/html', 'https://a.test/palsu'];
+  for (const url of bad) await assert.rejects(fetchMedia(url, 'video', { fetchImpl }), /kosong|bukan/);
+  await assert.rejects(fetchMedia('http://127.0.0.1/a', 'video', { fetchImpl }), /tidak valid/);
+  const one = ['satu', async () => ({ title: '', items: [{ type: 'video', urls: bad }] })];
+  const two = ['dua', async () => ({ title: 'Judul', items: [{ type: 'video', urls: ['https://a.test/kosong', 'https://b.test/video'] }] })];
+  const result = await downloadAny('https://vt.tiktok.com/x', { fetchImpl, sources: [one, two] });
+  assert.equal(result.source, 'dua');
+  assert.ok(result.files[0].buffer.equals(video));
+  await assert.rejects(downloadAny('https://vt.tiktok.com/x', { fetchImpl, sources: [one] }), /satu:/);
+  const yt = await downloadAny('https://youtu.be/bbbbbbbbbbb', { fetchImpl, sources: [], youtube: async () => ({ title: 'YT', buffer: video }) });
+  assert.equal(yt.source, 'youtube');
+
+  assert.equal(withoutLinkPreview({ text: 'https://a.test' }).linkPreview, null);
+  const image = { image: Buffer.alloc(1) };
+  assert.equal(withoutLinkPreview(image), image);
+  for (const file of ['src/index.js', 'src/services/jadibot/baileysFactory.js']) {
+    assert.match(fs.readFileSync(file, 'utf8'), /baileysSend\(jid, withoutLinkPreview\(content\), options\)/, file);
+  }
+});
+
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {

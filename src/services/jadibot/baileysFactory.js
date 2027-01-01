@@ -3,6 +3,7 @@
  * Kontrak adapter: { sendMessage, requestPairingCode, close, on(event, handler) }
  * Event: 'qr' (string), 'open', 'close' ({ statusCode, error }), 'message' (satu pesan).
  */
+import { withoutLinkPreview } from '../../helpers.js';
 import {
   Browsers,
   DisconnectReason,
@@ -28,6 +29,9 @@ export async function createBaileysSocket({ number, sessionDir, logger }) {
     browser: Browsers.macOS('Chrome'),
     markOnlineOnConnect: true
   });
+
+  const baileysSend = socket.sendMessage.bind(socket);
+  socket.sendMessage = (jid, content, options) => baileysSend(jid, withoutLinkPreview(content), options);
 
   const handlers = {};
   const emit = (event, payload) => {

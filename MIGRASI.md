@@ -8,7 +8,7 @@ Prinsip kerja: aditif dan non-destruktif. Perintah bot lama selalu menang saat n
 
 - Plugin migrasi yang disimpan: **471** file. Mati secara default: **2** NSFW dan **19** yang hanya berupa kartu HTML.
 - Alias: **1032**. `game/1v1.js` juga mendaftarkan 10 sub-perintah (`gas`, `gamau`, `room`, `hasilmenang`, `hasilkalah`, `resolusi`, `lb1v1`, `statff`, `cek1v1`, `batal1v1`).
-- Data statis JSON: **34** file di `src/migrasi/static/`. Scraper: **37** file di `src/migrasi/scraper/`.
+- Data statis JSON: **34** file di `src/migrasi/static/`. Scraper: **38** file di `src/migrasi/scraper/`.
 - Plugin yang nonaktif, butuh API key pihak ketiga, butuh paket yang tidak terpasang, atau bergantung pada server yang sudah mati telah dihapus. Kodenya masih ada di riwayat git.
 - `!play`, `!tiktok`, dan `!ai` sekarang alias dari `play5`, `aio`, dan `gpt5` yang tidak memakai API key.
 - Dependency npm tambahan: `youtubei.js` (pencarian dan unduhan YouTube langsung, tanpa API key; situs konverter jadi cadangan) dan `sharp` (opsional).

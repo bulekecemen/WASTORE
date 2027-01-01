@@ -29,6 +29,7 @@ import {
   isOwner,
   getPublicIp,
   loadMenuImage,
+  withoutLinkPreview,
   sendButtons,
   sendList
 } from './helpers.js';
@@ -237,15 +238,15 @@ async function startBot() {
       // Default resmi Baileys: Chrome di macOS. Identitas ini dikenal server
       // untuk alur pairing code (browser kustom bisa ditolak setelah kode dimasukkan).
       browser: Browsers.macOS('Chrome'),
-      markOnlineOnConnect: false,
-      generateHighQualityLinkPreview: true
+      markOnlineOnConnect: false
     });
 
     // Antiban: kirim lewat antrean (jeda acak + batas per menit). Pesan tidak
     // dibuang saat batas penuh. Chat yang sedang order/pembayaran, dan pesan
     // dengan opsi `antiban: false`, dikirim langsung agar alur tidak tertunda.
     const antibanQueue = createAntibanQueue();
-    const rawSendMessage = socket.sendMessage.bind(socket);
+    const baileysSend = socket.sendMessage.bind(socket);
+    const rawSendMessage = (jid, content, options) => baileysSend(jid, withoutLinkPreview(content), options);
     socket.sendMessage = (jid, content, options) => {
       if (options?.antiban === false) {
         const { antiban, ...rest } = options;

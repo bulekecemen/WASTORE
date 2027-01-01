@@ -19,6 +19,14 @@ function readMenuImage(file) {
   }
 }
 
+/**
+ * Matikan pratinjau link otomatis Baileys: butuh paket tambahan, memperlambat
+ * pengiriman, dan memenuhi log dengan "url generation failed".
+ */
+export function withoutLinkPreview(content) {
+  return content && typeof content.text === 'string' && content.linkPreview === undefined ? { ...content, linkPreview: null } : content;
+}
+
 /** Gambar header menu. `menu` = kategori menu; kosong berarti menu utama. */
 export function loadMenuImage(menu = '') {
   if (!config.menu?.image) return null;
