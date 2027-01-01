@@ -1,5 +1,6 @@
 import config from '../../config.js';
-import { isOwner, sendTextWithButtons, truncate, formatRupiah, userJidOf } from '../helpers.js';
+import { isOwner, sendTextWithButtons, truncate, formatRupiah, userJidOf, loadMenuImage } from '../helpers.js';
+import { menuFrame } from '../services/menuFrame.js';
 import { formatTransaction, formatTopup } from '../order.js';
 import { isOrderSuccess, sendReceipt } from '../services/receipt.js';
 import { toUserMessage } from '../errors.js';
@@ -111,7 +112,10 @@ export default {
 
     await ctx.sendList({
       title: '🧾 Riwayat Order',
-      body: 'Pilih pesanan untuk melihat status terbaru.',
+      image: loadMenuImage('history'),
+      body: menuFrame('🧾 Riwayat Order', [
+        { title: 'Info', lines: [`◦ Ditampilkan : ${orders.length} pesanan terakhir`, 'Pilih pesanan untuk melihat status terbaru.'] }
+      ]),
       footer: config.bot.footer.replace('{name}', config.bot.name),
       buttonText: 'Lihat Detail',
       sections: [{ title: 'Pesanan terakhir', rows }]

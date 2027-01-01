@@ -1,5 +1,6 @@
 import config from '../../config.js';
-import { formatRupiah, footerText, sendLongText, sendTextWithButtons, truncate, userJidOf } from '../helpers.js';
+import { formatRupiah, footerText, sendLongText, sendTextWithButtons, truncate, userJidOf, loadMenuImage } from '../helpers.js';
+import { menuFrame } from '../services/menuFrame.js';
 import { getSession, setSession, updateSession, clearSession } from '../state.js';
 import { toUserMessage } from '../errors.js';
 import {
@@ -405,7 +406,18 @@ async function showCategories(ctx, page = 0) {
 
     await ctx.sendList({
       title: '📂 Pilih Kategori',
-      body: `Pilih kategori produk. Total ${groups.length} kategori, ${items.length} produk.`,
+      image: loadMenuImage('catalog'),
+      body: menuFrame('🛒 Katalog', [
+        {
+          title: 'Info',
+          lines: [
+            `◦ Kategori : ${groups.length}`,
+            `◦ Produk : ${items.length}`,
+            ...(totalPages > 1 ? [`◦ Halaman : ${safePage + 1}/${totalPages}`] : [])
+          ]
+        },
+        { title: 'Kategori', lines: groups.map((group) => `◦ ${group.label} (${group.count})`) }
+      ]),
       footer: footerText(),
       buttonText: 'Pilih Kategori',
       sections: [{ title: 'Kategori', rows: rows.slice(0, MAX_LIST_ROWS) }]

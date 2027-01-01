@@ -21,13 +21,12 @@ export function groupMenuSections(commands) {
   return sections.filter((section) => section.items.length);
 }
 
-/** Teks satu bagian: perintah, cara pakai, dan keterangannya. */
-export function groupSectionText(section, { prefix = '!' } = {}) {
-  const rows = section.items.map((item) => {
+/** Baris satu bagian: perintah, cara pakai, dan keterangannya. */
+export function groupSectionLines(section, { prefix = '!' } = {}) {
+  return section.items.flatMap((item) => {
     const { info, args } = splitDescription(item, prefix);
-    return `*${prefix}${item.cmd}*${args ? ` ${args}` : ''}\n${info}`;
+    return [`◦ *${prefix}${item.cmd}*${args ? ` ${args}` : ''}`, `   ${info}`];
   });
-  return [`🧩 *Menu Grup: ${section.title}*`, ...rows].join('\n\n');
 }
 
 // Deskripsi inti berbentuk "Keluarkan member: !kick @user".

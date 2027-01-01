@@ -3,7 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import config from '../../config.js';
 import db, { flushDatabase } from '../db.js';
-import { formatRupiah, footerText, getText, sendButtons, truncate, userJidOf } from '../helpers.js';
+import { formatRupiah, footerText, getText, sendButtons, truncate, userJidOf, loadMenuImage } from '../helpers.js';
+import { menuFrame } from '../services/menuFrame.js';
 import { clearSession, getSession, setSession, updateSession } from '../state.js';
 import { createJadibotManager, keyFromJid } from '../services/jadibot/manager.js';
 import { renderQrPng } from '../services/qrImage.js';
@@ -184,11 +185,18 @@ async function showJadibotMenu(ctx) {
   ];
   await ctx.sendList({
     title: '🤖 Menu Jadi Bot',
-    body:
-      `Jadikan nomor lain sebagai bot *${config.bot.name}* dengan sesi terpisah dari bot utama.\n` +
-      `${trialPolicyText()}\n` +
-      `Pilih Trial atau paket dulu. Setelah memilih, bot meminta nomor bot lalu mengirim kode pairing/QR.\n\n` +
-      `Ketik *${prefix}jadibot* untuk membuka menu ini lagi.`,
+    image: loadMenuImage('jadibot'),
+    body: menuFrame('📱 Jadi Bot', [
+      {
+        title: 'Info',
+        lines: [`Jadikan nomor lain sebagai bot *${config.bot.name}* dengan sesi terpisah.`, trialPolicyText()]
+      },
+      {
+        title: 'Cara',
+        lines: ['1. Pilih Trial atau paket.', '2. Kirim nomor bot.', '3. Masukkan kode pairing atau scan QR.']
+      },
+      { lines: [`Ketik: ${prefix}jadibot`] }
+    ]),
     footer: footerText(),
     buttonText: 'Pilih Menu',
     sections: [{ title: 'Jadi Bot', rows: rows.slice(0, 10) }]
@@ -242,7 +250,11 @@ async function showPlans(ctx) {
   });
   await ctx.sendList({
     title: '💳 Paket Jadibot',
-    body: 'Pilih Trial gratis, paket bot, atau add-on Store. Masa aktif paket bot menumpuk jika masih aktif.',
+    image: loadMenuImage('jadibot'),
+    body: menuFrame('💳 Paket Jadibot', [
+      { title: 'Pilihan', lines: ['◦ Trial gratis', '◦ Paket bot', '◦ Add-on Store'] },
+      { lines: ['Masa aktif paket bot menumpuk jika masih aktif.'] }
+    ]),
     footer: footerText(),
     buttonText: 'Pilih Paket',
     sections: [{ title: 'Paket', rows: rows.slice(0, 10) }]

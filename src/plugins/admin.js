@@ -1,5 +1,6 @@
 import config from '../../config.js';
-import { isOwner, truncate, formatDateTimeLoose, formatRupiah, footerText, getPublicIp } from '../helpers.js';
+import { isOwner, truncate, formatDateTimeLoose, formatRupiah, footerText, getPublicIp, loadMenuImage } from '../helpers.js';
+import { menuFrame } from '../services/menuFrame.js';
 import { toUserMessage } from '../errors.js';
 import db from '../db.js';
 
@@ -135,7 +136,11 @@ export default {
   async showPanel(ctx) {
     await ctx.sendList({
       title: '🛠️ Panel Admin',
-      body: 'Menu khusus owner/admin. Pilih yang ingin dicek:',
+      image: loadMenuImage('admin'),
+      body: menuFrame('🛠️ Panel Admin', [
+        { title: 'Info', lines: ['Menu khusus owner/admin.'] },
+        { title: 'Isi', lines: ['◦ Saldo dan mutasi', '◦ Statistik dan leaderboard', '◦ Lock stok', '◦ Pengaturan'] }
+      ]),
       footer: footerText(),
       buttonText: 'Buka Menu Admin',
       sections: [

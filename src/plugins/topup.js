@@ -1,5 +1,6 @@
 import config from '../../config.js';
-import { formatRupiah, sendLongText, truncate, makeRefId, cleanDigits, userJidOf } from '../helpers.js';
+import { formatRupiah, sendLongText, truncate, makeRefId, cleanDigits, userJidOf, loadMenuImage } from '../helpers.js';
+import { menuFrame } from '../services/menuFrame.js';
 import { getSession, setSession, updateSession, clearSession } from '../state.js';
 import { formatTopup, isTopupTerminal } from '../order.js';
 import { unwrapData, isNotFoundError } from '../sekalipay.js';
@@ -174,7 +175,10 @@ export default {
 
       await ctx.sendList({
         title: '💳 Top Up Saldo',
-        body: 'Pilih metode pembayaran. Channel nonaktif ditandai ⛔ dan tidak bisa dipilih.',
+        image: loadMenuImage('topup'),
+        body: menuFrame('💳 Top Up Saldo', [
+          { title: 'Pembayaran', lines: ['Pilih metode pembayaran.', 'Channel nonaktif ditandai ⛔ dan tidak bisa dipilih.'] }
+        ]),
         footer: config.bot.footer.replace('{name}', config.bot.name),
         buttonText: 'Pilih Channel',
         sections: [{ title: 'Metode pembayaran', rows: rows.slice(0, 10) }]

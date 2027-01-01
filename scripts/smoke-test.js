@@ -39,7 +39,7 @@ const {
   popularRank
 } = await import('../src/services/catalogGroups.js');
 const { SekaliPayBalanceGateway, handleWebhook } = await import('../src/services/paymentGateway.js');
-const { buildMenuSections, buildMenuText, categoryMenuText, ownerMenuText, maskOwnerNumber, menuPageCount, buildMenuItems, buildFeatureListSections, commandGuide } = await import('../src/plugins/menu.js');
+const { buildMenuSections, buildMenuText, categoryMenuText, maskOwnerNumber, menuPageCount, buildMenuItems, buildFeatureListSections, commandGuide } = await import('../src/plugins/menu.js');
 const { buildOwnerCard } = await import('../src/plugins/owner.js');
 const { getQuotedMedia } = await import('../src/plugins/rvo.js');
 const { rememberViewOnce, getViewOnce, findViewOnce, clearViewOnceCache, isViewOnceContent } = await import('../src/services/viewOnceStore.js');
@@ -467,7 +467,7 @@ const payloadText = (entry) => String(entry.payload?.text || entry.payload?.inte
 const allTextSince = (index) => sent.slice(index).map(payloadText).join('\n');
 const lastBody = () => {
   const payload = last()?.payload || {};
-  return String(payload.text || payload.interactive?.body || '');
+  return String(payload.text || payload.caption || payload.interactive?.body || '');
 };
 const lastButtonIds = () =>
   (last()?.payload?.interactive?.nativeFlow?.buttons || []).map((button) => button.id);
@@ -1419,7 +1419,7 @@ await test('owner panel: only owner can open, balance/mutations/stats work', asy
   sent.length = 0;
   await sendText(owner, '!admin');
   assert.match(lastBody(), /Menu khusus owner\/admin/);
-  assert.equal(last().payload.interactive.header.title, '🛠️ Panel Admin');
+  assert.match(lastBody(), /PANEL ADMIN/);
   const ids = lastRows().map((row) => row.id);
   assert.ok(ids.includes('admin:balance'));
   assert.ok(ids.includes('admin:mutations'));
@@ -1449,7 +1449,7 @@ await test('help command shows help text (not menu)', async () => {
   const u = makeCtx('1515151@s.whatsapp.net');
   sent.length = 0;
   assert.equal(await sendText(u, '!help'), 'menu');
-  assert.match(lastBody(), /Bantuan/);
+  assert.match(lastBody(), /BANTUAN/);
   assert.match(lastBody(), /topup/);
   // Alur otomatis: tagihan QRIS/e-wallet dulu, order setelah lunas.
   assert.match(lastBody(), /tagihan QRIS\/e-wallet/i);
@@ -1964,11 +1964,6 @@ await test('menu sections use premium layout and owner admin row', () => {
   for (const id of ['menu:ownerhelp', 'menu:features:channel:0', 'menu:features:jpm:0', 'admin:open']) {
     assert.ok(!normalRows.some((row) => row.id === id), `${id} tidak tampil untuk non-owner`);
   }
-  const ownerHelp = ownerMenuText();
-  assert.match(ownerHelp, /chfollow/);
-  assert.match(ownerHelp, /jpmtag/);
-  assert.match(ownerHelp, /mode public\|self/);
-  assert.match(ownerHelp, /Prefix yang didukung: \. \* \? ! \$ # \//);
   assert.match(maskOwnerNumber('6281234567890'), /^6281••••890$/);
   // Label nomor owner (Bot Info) dan status owner (User Info) harus berbeda.
   const normalText = buildMenuText({ owner: false, senderNumber: '628111' });
@@ -3575,8 +3570,8 @@ await test('command stats and owner topcmd/errorlog', async () => {
   assert.equal(listErrors().length, 0);
   resetCommandStats();
 
-  assert.match(ownerMenuText(), /topcmd/);
-  assert.match(ownerMenuText(), /errorlog/);
+  assert.match(categoryMenuText('owner'), /!topcmd/);
+  assert.match(categoryMenuText('owner'), /!errorlog/);
 });
 
 console.log('\n▶ Keamanan grup');
@@ -4908,7 +4903,7 @@ await test('jadibot 9: isolasi instance (error satu instance tidak keluar, pesan
   await sleep(15);
   const instanceText = (entry) =>
     entry.content.text || entry.content.caption || entry.content.interactive?.body || '';
-  assert.ok(sockA.sent.some((entry) => entry.jid === '6287700000888@s.whatsapp.net' && /Perintah/.test(instanceText(entry))), 'instance A membalas sendiri');
+  assert.ok(sockA.sent.some((entry) => entry.jid === '6287700000888@s.whatsapp.net' && /P E R I N T A H/.test(instanceText(entry))), 'instance A membalas sendiri');
   assert.equal(sent.length, mainSentBefore, 'handler bot utama tidak menerima pesan instance');
   assert.equal(jbMainSent.filter((entry) => /Perintah/.test(entry.content.text || '')).length, 0);
 
@@ -4977,7 +4972,7 @@ await test('jadibot 10: edge koneksi (reconnect tanpa dobel, permintaan ganda, p
   earlySock.emit('message', { key: { remoteJid: '6287700000666@s.whatsapp.net', fromMe: false }, message: { conversation: '!menu' } });
   earlySock.emit('open');
   await sleep(15);
-  assert.ok(earlySock.sent.some((entry) => entry.jid === '6287700000666@s.whatsapp.net' && /Perintah/.test(entry.content.text || entry.content.caption || entry.content.interactive?.body || '')), 'pesan sebelum siap diproses setelah open');
+  assert.ok(earlySock.sent.some((entry) => entry.jid === '6287700000666@s.whatsapp.net' && /P E R I N T A H/.test(entry.content.text || entry.content.caption || entry.content.interactive?.body || '')), 'pesan sebelum siap diproses setelah open');
   await manager.closeAll();
 
   // Restart proses: hanya instance aktif yang disambungkan ulang dari database.
@@ -7400,7 +7395,7 @@ await test('review 55: !jadibot bisa dipakai di bot instance, perintah owner bot
   sent.length = 0;
   await send('#jadibot');
   const menuText = bodyText();
-  assert.match(menuText, /Menu Jadi Bot/, 'menu jadi bot terkirim di instance');
+  assert.match(menuText, /JADI BOT/, 'menu jadi bot terkirim di instance');
   assert.ok(menuText.includes('jb:pairing') && menuText.includes('jb:qr'), 'pilihan pairing dan QR ada');
 
   // Interaksi jb: dari chat instance diteruskan ke plugin jadibot.
@@ -7483,13 +7478,13 @@ await test('review 56: perintah hasil migrasi penuh jalan dengan prefix dan data
 
 await test('review 57: menu dengan semua perintah migrasi tetap di batas WhatsApp', async () => {
   const { default: migrasiPlugin } = await import('../src/plugins/migrasi.js');
-  const { buildMenuText, categoryMenuText, ownerMenuText, buildMenuSections } = await import('../src/plugins/menu.js');
+  const { buildMenuText, categoryMenuText, buildMenuSections } = await import('../src/plugins/menu.js');
   await migrasiPlugin.init();
   const menuBody = buildMenuText({ owner: true, isGroup: false, pushName: 'Tes', senderNumber: '628111' });
   const groupBody = categoryMenuText('group', { prefix: '.' });
   assert.ok(menuBody.length <= 1024, `kartu menu tidak terpotong batas list (${menuBody.length})`);
   // Batas pesan teks WhatsApp 65.536 karakter.
-  for (const [label, body] of [['menu utama', menuBody], ['menu grup', groupBody], ['menu owner', ownerMenuText()]]) {
+  for (const [label, body] of [['menu utama', menuBody], ['menu grup', groupBody], ['menu owner', categoryMenuText('owner')]]) {
     assert.ok(Buffer.byteLength(body, 'utf8') <= 65536, `${label} maksimal 65.536 byte`);
   }
   sent.length = 0;
@@ -8012,7 +8007,7 @@ await test('review 77: setiap kategori menu terpisah dan menu owner hanya untuk 
     await handleInstanceCommand({
       record: { number: '628111111111', key: '628111111111', ownerJid: '628999999999@s.whatsapp.net', status: 'TRIAL', expiresAt: Date.now() + 86_400_000, prefix: '!' },
       message: { key: { remoteJid: '628222222222@s.whatsapp.net', fromMe: false }, message: { conversation: text } },
-      reply: async (value) => out.push(String(value)),
+      reply: async (value) => out.push(typeof value === 'string' ? value : value.caption),
       sendList: async (value) => out.push(value.body)
     });
     return out.join('\n');
@@ -8307,11 +8302,11 @@ await test('review 84: menu grup berupa list per bagian', async () => {
     assert.ok(result.other[0].length <= 1024);
   }
   for (const result of [await open('!menugroup member'), await open('!menu grup member'), await open('menu:gc:member', { button: true })]) {
-    assert.match(result.other.join(), /\*!kick\* @user\nKeluarkan member/);
+    assert.match(result.other.join(), /\*!kick\* @user\n┃ +Keluarkan member/);
     assert.doesNotMatch(result.other.join(), /!antilink/);
   }
   assert.match((await open('!menugroup teks')).other.join(), /!antilink/);
-  for (const line of categoryMenuText('group').split('\n')) assert.ok(line.length <= 36, `baris muat di layar HP: ${line}`);
+  for (const line of categoryMenuText('group').split('\n')) assert.ok(line.length <= 34, `baris muat di layar HP: ${line}`);
 });
 
 await test('review 85: tidak ada perintah aktif yang hanya mengirim kartu HTML', async () => {
@@ -8358,6 +8353,34 @@ await test('review 86: ping memakai kartu canvas dengan cadangan teks', async ()
   // Data yang tidak terbaca di Android tidak boleh membuat kartu gagal.
   const card = await renderStatusCard({ botName: '🔥', speed: 1, botUptime: '-', serverUptime: '-', usage: [{ label: 'CPU', percent: null, detail: '' }], system: '' });
   assert.equal(Boolean(card), hasCanvas);
+});
+
+await test('review 87: semua menu memakai gambar dan bingkai menu utama', async () => {
+  const { FEATURE_GROUPS, buildFeatureListSections, categoryList } = await import('../src/plugins/menu.js');
+  const first = fs.readFileSync(config.menu.image);
+  const second = fs.readFileSync(config.menu.image2);
+  for (const group of FEATURE_GROUPS) {
+    for (const page of [0, 1]) {
+      const list = categoryList(buildFeatureListSections(group.key, { owner: true, page }));
+      assert.ok(first.equals(list.image) || second.equals(list.image), `${group.key} bergambar`);
+      assert.match(list.body, /^\*╭─〔 .+ 〕\*\n┃\n/, `${group.key} berbingkai`);
+      assert.ok(list.body.length <= 1024, `${group.key} tidak terpotong (${list.body.length})`);
+    }
+  }
+  assert.ok(second.equals(categoryList(buildFeatureListSections('game', {})).image), 'game memakai gambar kedua');
+  assert.ok(first.equals(categoryList(buildFeatureListSections('ai', {})).image), 'AI memakai gambar pertama');
+
+  const user = makeCtx('6281234567890@s.whatsapp.net');
+  for (const id of ['menu:grouphelp', 'menu:gc:member', 'menu:help', 'menu:cmd:kick', 'menu:features:ai:0', 'menu:features:jadibot:0', 'menu:catalog', 'menu:topup', 'admin:open']) {
+    sent.length = 0;
+    await press(user, id);
+    assert.equal(sent.length, 1, `${id} satu pesan`);
+    const { payload } = sent[0];
+    assert.ok(payload.image || payload.interactive?.header?.image, `${id} bergambar`);
+    const body = payload.caption || payload.interactive.body;
+    assert.match(body, /^\*╭─〔 /, `${id} berbingkai`);
+    if (payload.interactive) assert.ok(!body.includes('©'), `${id} footer tidak dobel`);
+  }
 });
 
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);

@@ -26,7 +26,7 @@ import {
 } from './payment.js';
 import { createKeyAttemptLimiter, gatewayStatusDetail, keyGuideText } from './gatewayCommands.js';
 import { runInstanceMessage } from './instancePipeline.js';
-import { buildMenuText, buildMenuItems, paginateMenuItems, buildFeatureListSections, categoryMessage, categoryIndexText, commandGuide, findMenuGroup, openGroupMenu } from '../../plugins/menu.js';
+import { buildMenuText, buildMenuItems, paginateMenuItems, buildFeatureListSections, categoryList, commandGuide, findMenuGroup, openGroupMenu } from '../../plugins/menu.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../../..');
@@ -248,7 +248,6 @@ export function instanceMenuSections({ owner = false, page = 0 } = {}) {
 async function sendInstanceMenu({ record, message, reply, sendList, now, owner, page = 0 }) {
   const isGroup = String(message?.key?.remoteJid || '').endsWith('@g.us');
   const senderNumber = digitsOf(message?.key?.participant || message?.key?.remoteJid || '');
-  const prefix = record.prefix || config.jadibot?.prefix || '!';
   const menu = instanceMenuSections({ owner, page });
   const body = instanceMenuText(record, now, {
     owner,
@@ -268,8 +267,6 @@ async function sendInstanceMenu({ record, message, reply, sendList, now, owner, 
       buttonText: config.menu?.buttonText || 'Buka Menu',
       sections: menu.sections
     });
-    // Daftar kategori juga dikirim sebagai teks agar bisa dibuka dengan mengetik.
-    await reply(categoryIndexText({ prefix, owner }));
     return sent;
   }
   // Fallback teks: tetap memuat kata "Perintah" agar tes lama tetap valid.
@@ -284,7 +281,7 @@ async function sendInstanceMenu({ record, message, reply, sendList, now, owner, 
 
 async function sendInstanceFeatureList({ groupKey, page = 0, owner = false, reply, sendList, prefix, choice = '' }) {
   if (groupKey === 'group' && page === 0) {
-    await openGroupMenu({ choice, prefix, backId: 'inst:menu', sendText: reply, sendList });
+    await openGroupMenu({ choice, prefix, backId: 'inst:menu', sendCard: (text, image) => reply(image ? { image, caption: text } : text), sendList });
     return true;
   }
   const result = buildFeatureListSections(groupKey, {
@@ -298,21 +295,13 @@ async function sendInstanceFeatureList({ groupKey, page = 0, owner = false, repl
     await reply('⛔ Menu ini tidak tersedia atau khusus pemilik bot.');
     return true;
   }
-  const rows = result.sections.flatMap((section) => section.rows);
-  const { text, body } = categoryMessage(result, { prefix });
-  if (text) await reply(text);
+  const list = categoryList(result, { prefix });
   if (typeof sendList === 'function') {
-    await sendList({
-      title: truncate(`${result.group.title} — ${config.bot.name}`, 60),
-      body,
-      footer: footerText(),
-      buttonText: 'Pilih Perintah',
-      sections: [{ title: truncate(result.group.title, 24), rows }]
-    });
+    await sendList(list);
     return true;
   }
   reply(
-    `${body}\n\n${rows
+    `${list.body}\n\n${list.sections[0].rows
       .filter((row) => row.id.startsWith('inst:cmd:'))
       .map((row) => `• ${row.title} — ${row.description}`)
       .join('\n')}`

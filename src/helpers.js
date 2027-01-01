@@ -8,15 +8,21 @@ const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 
 // Baca gambar header menu dari folder project. Null jika tidak ada.
 // Dipakai bot utama dan bot jadibot agar header menu sama.
-export function loadMenuImage() {
-  if (!config.menu?.image) return null;
+const SECOND_IMAGE_MENUS = new Set(['game', 'rpg', 'fun', 'cek', 'anime', 'group', 'owner', 'channel', 'jpm', 'admin']);
+
+function readMenuImage(file) {
+  if (!file) return null;
   try {
-    const filePath = path.resolve(PROJECT_ROOT, config.menu.image);
-    if (!fs.existsSync(filePath)) return null;
-    return fs.readFileSync(filePath);
+    return fs.readFileSync(path.resolve(PROJECT_ROOT, file));
   } catch {
     return null;
   }
+}
+
+/** Gambar header menu. `menu` = kategori menu; kosong berarti menu utama. */
+export function loadMenuImage(menu = '') {
+  if (!config.menu?.image) return null;
+  return (SECOND_IMAGE_MENUS.has(menu) && readMenuImage(config.menu.image2)) || readMenuImage(config.menu.image);
 }
 
 export const formatRupiah = (value) => {
@@ -184,6 +190,12 @@ export function getText(message) {
   ).trim();
 }
 
+// Footer tampil di tempatnya sendiri, jadi jangan diulang di akhir isi pesan.
+function withoutFooter(body, footer) {
+  const text = String(body || '');
+  return footer && text.endsWith(footer) ? text.slice(0, -footer.length).trimEnd() : text;
+}
+
 /**
  * Kirim pesan tombol (native flow, maks. 3 tombol total).
  * Bisa menggabungkan tombol quick reply (`buttons`) dan tombol URL (`urlButtons`)
@@ -229,7 +241,7 @@ export async function sendButtons(
   const payload = {
     interactive: {
       header: image ? { image } : title ? { title: truncate(title, 60) } : undefined,
-      body: truncate(body || '', 1024),
+      body: truncate(withoutFooter(body, footer), 1024),
       footer: footer ? truncate(footer, 60) : undefined,
       nativeFlow: { buttons: nativeButtons }
     }
@@ -290,6 +302,7 @@ export async function sendList(
         title,
         body,
         footer,
+        image,
         buttons: flatRows.map((row) => ({ id: row.id, text: row.title }))
       },
       quoted,
@@ -302,7 +315,7 @@ export async function sendList(
     {
       interactive: {
         header: image ? { image } : title ? { title: truncate(title, 60) } : undefined,
-        body: truncate(body || '', 1024),
+        body: truncate(withoutFooter(body, footer), 1024),
         footer: footer ? truncate(footer, 60) : undefined,
         nativeFlow: {
           buttons: [

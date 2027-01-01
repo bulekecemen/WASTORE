@@ -1,9 +1,10 @@
 import config from '../../config.js';
-import { fillTemplate, footerText, formatUptime, truncate, userJidOf } from '../helpers.js';
+import { fillTemplate, footerText, formatUptime, truncate, userJidOf, loadMenuImage } from '../helpers.js';
 import db from '../db.js';
 import { clearSession } from '../state.js';
 import { groupCommandPrefixes } from '../services/groupStore.js';
-import { groupMenuSections, groupSectionText } from '../services/groupMenu.js';
+import { groupMenuSections, groupSectionLines } from '../services/groupMenu.js';
+import { menuFrame, sendMenuCard } from '../services/menuFrame.js';
 
 const commandList = (names, { prefix, isGroup = false } = {}) => {
   const prefixes = groupCommandPrefixes(prefix);
@@ -53,13 +54,13 @@ export default {
       await sendGroupMenu(ctx, category[3]);
       return true;
     }
-    if (group && !category[3]) {
-      await sendFeatureList(ctx, group.key, 0);
+    if (group && (!category[3] || category[3] === 'teks')) {
+      await sendFeatureList(ctx, group.key, 0, { textOnly: category[3] === 'teks' });
       return true;
     }
 
     if (HELP_COMMANDS(prefix, ctx.isGroup).includes(command)) {
-      await ctx.sendText(helpText({ owner: Boolean(ctx.isOwner) }));
+      await sendMenuCard(ctx, helpText({ owner: Boolean(ctx.isOwner) }), loadMenuImage());
       return true;
     }
 
@@ -86,7 +87,7 @@ export default {
     }
 
     if (id === 'menu:help') {
-      await ctx.sendText(helpText({ owner: Boolean(ctx.isOwner) }));
+      await sendMenuCard(ctx, helpText({ owner: Boolean(ctx.isOwner) }), loadMenuImage());
       return true;
     }
 
@@ -115,6 +116,7 @@ export default {
       const cmd = id.slice('menu:cmd:'.length);
       await ctx.sendButtons({
         title: `⌘ ${cmd}`.slice(0, 60),
+        image: loadMenuImage(FEATURE_GROUPS.find((group) => group.commands.some((entry) => entry.cmd === cmd))?.key),
         body: commandGuide(cmd).slice(0, 1024),
         footer: footerText(),
         buttons: [{ id: 'menu:home', text: '🏠 Menu' }]
@@ -485,30 +487,27 @@ export function findMenuGroup(name = '') {
 const visibleGroups = ({ owner = false } = {}) =>
   FEATURE_GROUPS.filter((group) => group.commands.length && (!group.ownerOnly || owner));
 
-const groupBlock = (group, { prefix, compact = true }) => {
-  const lines = compact
-    ? wrapMenuCommands(group.commands.map((entry) => `${prefix}${entry.cmd}`))
-    : group.commands.map((entry) => `${prefix}${entry.cmd} — ${entry.desc.replace(/!/g, prefix)}`);
-  return [`*${group.title}*`, ...lines.map((line) => `• ${line}`)].join('\n');
-};
-
-/** Teks satu kategori saja. */
+/** Teks satu kategori lengkap dalam bingkai menu. */
 export function categoryMenuText(groupKey, { prefix = config.bot.prefix } = {}) {
   const group = FEATURE_GROUPS.find((entry) => entry.key === groupKey);
-  return group ? `${groupBlock(group, { prefix })}\n\nTotal: ${group.commands.length} perintah` : '';
+  if (!group) return '';
+  return menuFrame(group.title, [
+    { title: 'Perintah', lines: commandLines(group.commands, prefix) },
+    { lines: [`◦ Total : ${group.commands.length} perintah`] }
+  ]);
 }
 
-/** Daftar kategori beserta perintah pembukanya. Kategori owner hanya untuk owner. */
-export function categoryIndexText({ prefix = config.bot.prefix, owner = false } = {}) {
-  const line = (group) => `• ${group.title} — ketik *${prefix}${group.menu[0]}*`;
+const commandLines = (commands, prefix) => wrapMenuCommands(commands.map((entry) => `${prefix}${entry.cmd}`));
+
+const menuCommandLines = (groups, prefix) => groups.flatMap((group) => [`◦ ${group.title}`, `   ${prefix}${group.menu[0]}`]);
+
+const indexBlocks = ({ prefix, owner }) => {
   const groups = visibleGroups({ owner });
-  const ownerGroups = groups.filter((group) => group.ownerOnly);
   return [
-    '*Daftar Menu*',
-    ...groups.filter((group) => !group.ownerOnly).map(line),
-    ...(ownerGroups.length ? ['', '*Khusus Owner*', ...ownerGroups.map(line)] : [])
-  ].join('\n');
-}
+    { title: 'Daftar Menu', lines: menuCommandLines(groups.filter((group) => !group.ownerOnly), prefix) },
+    { title: 'Khusus Owner', lines: menuCommandLines(groups.filter((group) => group.ownerOnly), prefix) }
+  ];
+};
 
 const FEATURE_ROW_IDS = {
   group: 'menu:grouphelp',
@@ -618,16 +617,14 @@ export function buildFeatureListSections(groupKey, { owner = false, page = 0, pa
   return { ...result, group };
 }
 
-/** Teks panduan singkat satu perintah fitur. */
+/** Panduan singkat satu perintah fitur. */
 export function commandGuide(cmd, { prefix = config.bot.prefix } = {}) {
   const name = String(cmd || '').toLowerCase();
-  for (const group of FEATURE_GROUPS) {
-    const found = group.commands.find((entry) => entry.cmd === name);
-    if (found) {
-      return [`⌘ *${prefix}${name}*`, '', truncate(found.desc, 200), '', `Ketik: *${prefix}${name}*`].join('\n');
-    }
-  }
-  return [`⌘ *${prefix}${name}*`, '', `Ketik *${prefix}${name}* untuk memakai perintah ini.`].join('\n');
+  const found = FEATURE_GROUPS.flatMap((group) => group.commands).find((entry) => entry.cmd === name);
+  return menuFrame(`⌘ ${name}`, [
+    { title: 'Keterangan', lines: [found ? truncate(found.desc.replace(/!(?=[a-z])/g, prefix), 200) : 'Perintah bot'] },
+    { title: 'Cara Pakai', lines: [`Ketik: *${prefix}${name}*`] }
+  ]);
 }
 
 const LIST_BODY_MAX = 1024;
@@ -636,23 +633,27 @@ const LIST_BODY_MAX = 1024;
  * Buka menu grup. `choice` kosong = daftar bagian, nama bagian = isi bagian itu,
  * `teks` = semua perintah.
  */
-export async function openGroupMenu({ choice = '', prefix = config.bot.prefix, backId = 'menu:home', sendText, sendList }) {
+export async function openGroupMenu({ choice = '', prefix = config.bot.prefix, backId = 'menu:home', sendCard, sendList }) {
   const { commands } = FEATURE_GROUPS.find((group) => group.key === 'group');
   const sections = groupMenuSections(commands);
   const name = String(choice || '').toLowerCase();
   const section = sections.find((entry) => entry.key === name);
-  if (section) return sendText(groupSectionText(section, { prefix }));
-  if (name === 'teks' || typeof sendList !== 'function') return sendText(categoryMenuText('group', { prefix }));
+  const image = loadMenuImage('group');
+  if (section) {
+    return sendCard(menuFrame('🧩 Menu Grup', [{ title: section.title, lines: groupSectionLines(section, { prefix }) }]), image);
+  }
+  if (name === 'teks' || typeof sendList !== 'function') return sendCard(categoryMenuText('group', { prefix }), image);
   const preview = (items) => truncate(items.map((item) => item.cmd).join(', '), 72);
   return sendList({
     title: truncate(`🧩 Menu Grup — ${config.bot.name}`, 60),
-    body: [
-      `${commands.length} perintah grup, dibagi ${sections.length} bagian:`,
-      '',
-      ...sections.map((entry) => `*${entry.title}* (${entry.items.length})\n${prefix}menugroup ${entry.key}`),
-      '',
-      'Tekan tombol di bawah untuk memilih bagian.'
-    ].join('\n'),
+    image,
+    body: menuFrame('🧩 Menu Grup', [
+      { title: 'Info', lines: [`◦ Perintah : ${commands.length}`, `◦ Bagian : ${sections.length}`] },
+      {
+        title: 'Pilih Bagian',
+        lines: [...sections.map((entry) => `◦ ${entry.title} (${entry.items.length})`), '', `Ketik: ${prefix}menugroup ${sections[0].key}`]
+      }
+    ]),
     footer: footerText(),
     buttonText: 'Pilih Bagian',
     sections: [
@@ -671,25 +672,40 @@ export async function openGroupMenu({ choice = '', prefix = config.bot.prefix, b
 const sendGroupMenu = (ctx, choice = '') =>
   openGroupMenu({
     choice,
-    sendText: (text) => ctx.sendText(text),
+    sendCard: (text, image) => sendMenuCard(ctx, text, image),
     sendList: (payload) => ctx.sendList(payload)
   });
 
 /**
- * Isi pesan satu kategori: `text` dikirim lebih dulu bila daftar perintahnya
- * melebihi batas isi list WhatsApp, `body` untuk isi list.
+ * Payload list satu kategori, bergaya menu utama. Halaman pertama memuat semua
+ * perintah; bila melebihi batas isi list WhatsApp, sisanya disebut jumlahnya
+ * dan tetap bisa dibuka lewat tombol atau `!menu<kategori> teks`.
  */
-export function categoryMessage(result, { prefix = config.bot.prefix } = {}) {
-  const hint = `Halaman ${result.page + 1}/${result.totalPages}. Pilih perintah untuk lihat cara pakai.`;
-  const short = `*${result.group.title}*\n${result.group.description}\n\n${hint}`;
-  if (result.page > 0) return { text: '', body: short };
-  const full = categoryMenuText(result.group.key, { prefix });
-  const body = `${full}\n\n${hint}`;
-  return body.length <= LIST_BODY_MAX ? { text: '', body } : { text: full, body: short };
+export function categoryList(result, { prefix = config.bot.prefix } = {}) {
+  const { group, page, totalPages } = result;
+  const rows = result.sections.flatMap((section) => section.rows);
+  const info = { title: 'Info', lines: [`◦ Perintah : ${group.commands.length}`, ...(totalPages > 1 ? [`◦ Halaman : ${page + 1}/${totalPages}`] : [])] };
+  const frame = (lines) => menuFrame(group.title, [info, { title: 'Perintah', lines }]);
+  const commands = page > 0 ? group.commands.slice(page * 7, page * 7 + 7) : group.commands;
+  const lines = commandLines(commands, prefix);
+  let body = frame(lines);
+  for (let shown = lines.length - 1; body.length > LIST_BODY_MAX && shown > 0; shown -= 1) {
+    const visible = lines.slice(0, shown);
+    const rest = commands.length - visible.join(' ').split(' ').length;
+    body = frame([...visible, '', `+${rest} perintah lagi, ketik:`, `${prefix}${group.menu[0]} teks`]);
+  }
+  return {
+    image: loadMenuImage(group.key),
+    title: truncate(`${group.title} — ${config.bot.name}`, 60),
+    body,
+    footer: footerText(),
+    buttonText: 'Pilih Perintah',
+    sections: [{ title: truncate(group.title, 24), rows }]
+  };
 }
 
 // Tampilkan satu kategori saja: semua perintahnya plus list untuk cara pakai.
-async function sendFeatureList(ctx, groupKey, page = 0) {
+async function sendFeatureList(ctx, groupKey, page = 0, { textOnly = false } = {}) {
   const owner = Boolean(ctx.isOwner);
   const target = FEATURE_GROUPS.find((entry) => entry.key === groupKey);
   if (target?.ownerOnly && !owner) {
@@ -701,16 +717,11 @@ async function sendFeatureList(ctx, groupKey, page = 0) {
     await ctx.sendMenu();
     return;
   }
-  const { text, body } = categoryMessage(result);
-  if (text) await ctx.sendText(text);
-  const rows = result.sections.flatMap((section) => section.rows);
-  await ctx.sendList({
-    title: truncate(`${result.group.title} — ${config.bot.name}`, 60),
-    body,
-    footer: footerText(),
-    buttonText: 'Pilih Perintah',
-    sections: [{ title: truncate(result.group.title, 24), rows }]
-  });
+  if (textOnly) {
+    await sendMenuCard(ctx, categoryMenuText(groupKey), loadMenuImage(groupKey));
+    return;
+  }
+  await ctx.sendList(categoryList(result));
 }
 
 // Samarkan nomor owner di menu (mis. 6281••••890) kecuali config.menu.showOwnerNumber=true.
@@ -724,43 +735,36 @@ export function maskOwnerNumber(number = '') {
 
 export function helpText({ owner = false } = {}) {
   const p = config.bot.prefix;
-  return [
-    `*${config.bot.name} — Bantuan*`,
-    '',
-    '*Toko:*',
-    `• ${p}menu — tampilkan menu`,
-    `• ${p}katalog — lihat produk per kategori`,
-    `• ${p}cari <kata> — cari produk`,
-    `• ${p}favorit — produk favorit`,
-    `• ${p}topup — isi saldo reseller`,
-    `• ${p}riwayat — riwayat pesanan`,
-    `• ${p}trx <ref_id> — cek status transaksi`,
-    `• ${p}struk [ref_id] — kirim ulang struk order`,
-    `• ${p}stop — berhenti menerima broadcast`,
-    `• ${p}owner — kontak owner`,
-    '',
-    categoryIndexText({ prefix: p, owner }),
-    '',
-    '_Semua perintah bisa memakai prefix . * ? ! $ # /_',
-    '',
-    'Cara order: pilih produk, isi data sesuai form, lalu pilih pembayaran *Otomatis* atau *Manual*.',
-    'Otomatis: bot membuat tagihan QRIS/e-wallet dulu. Setelah pembayaran terverifikasi, order diproses otomatis.',
-    'Manual: transfer ke admin, kirim bukti, lalu owner menekan Approve atau Reject.',
-    'Tekan tombol *Check ID* sebelum order untuk produk game/e-wallet yang mendukung cek ID.'
-  ].join('\n');
-}
-
-// Teks menu owner: hanya kategori khusus owner.
-export function ownerMenuText({ prefix = config.bot.prefix } = {}) {
-  return [
-    `*${config.bot.name} — Menu Owner*`,
-    '',
-    '_Prefix yang didukung: . * ? ! $ # /_',
-    '',
-    FEATURE_GROUPS.filter((group) => group.ownerOnly)
-      .map((group) => groupBlock(group, { prefix, compact: false }))
-      .join('\n\n')
-  ].join('\n');
+  const item = (usage, info) => [`◦ ${p}${usage}`, `   ${info}`];
+  return menuFrame('❓ Bantuan', [
+    {
+      title: 'Toko',
+      lines: [
+        ...item('menu', 'Menu utama'),
+        ...item('katalog', 'Produk per kategori'),
+        ...item('cari <kata>', 'Cari produk'),
+        ...item('favorit', 'Produk favorit'),
+        ...item('topup', 'Isi saldo reseller'),
+        ...item('riwayat', 'Riwayat pesanan'),
+        ...item('trx <ref_id>', 'Cek status transaksi'),
+        ...item('struk [ref_id]', 'Kirim ulang struk'),
+        ...item('stop', 'Berhenti menerima broadcast'),
+        ...item('owner', 'Kontak owner')
+      ]
+    },
+    ...indexBlocks({ prefix: p, owner }),
+    {
+      title: 'Cara Order',
+      lines: [
+        '1. Pilih produk, lalu isi data sesuai form.',
+        '2. Tekan *Check ID* bila tersedia.',
+        '3. Pilih pembayaran:',
+        '◦ *Otomatis*: bot membuat tagihan QRIS/e-wallet. Setelah pembayaran terverifikasi, order diproses otomatis.',
+        '◦ *Manual*: transfer, kirim bukti, lalu tunggu owner.'
+      ]
+    },
+    { lines: ['Semua perintah bisa memakai prefix . * ? ! $ # /'] }
+  ]);
 }
 
 export function welcomeText() {
@@ -770,7 +774,7 @@ export function welcomeText() {
 // Teks menu utama bergaya kartu info seperti bot premium.
 // Pecah daftar perintah jadi baris pendek. Lebih dari ini, WhatsApp di HP
 // memotong baris tepat setelah tanda prefix.
-function wrapMenuCommands(names, width = 34) {
+function wrapMenuCommands(names, width = 30) {
   const lines = [];
   let line = '';
   for (const name of names) {
@@ -809,7 +813,7 @@ export function buildMenuText({
   const menuNames = (ownerOnly) =>
     wrapMenuCommands(
       visibleGroups({ owner }).filter((group) => Boolean(group.ownerOnly) === ownerOnly).map((group) => `${prefix}${group.menu[0]}`)
-    ).map((line) => `┃   ${line}`);
+    ).map((line) => `┃ ${line}`);
 
   const lines = [
     `*╭─〔 🛍️ ${config.bot.name.toUpperCase()} 〕*`,
@@ -838,22 +842,22 @@ export function buildMenuText({
           `┃ └ ◦ Masa aktif : ${instance.expiresAt} WIB`,
           '┃',
           '┃ *╭─ 乂 P E R I N T A H*',
-          '┃ ◦ Perintah Toko',
-          ...wrapMenuCommands(['store', 'checkout', 'stok'].map((name) => `${prefix}${name}`)).map((line) => `┃   ${line}`),
-          '┃ ◦ Perintah Pemilik',
-          ...wrapMenuCommands(['tambahproduk', 'editproduk', 'hapusproduk', 'setkategori', 'setgambar', 'daftarproduk', 'orderlist', 'orderdone', 'orderbatal'].map((name) => `${prefix}${name}`)).map((line) => `┃   ${line}`),
-          '┃ ◦ Perintah Info',
-          ...wrapMenuCommands(['bantuan', 'jadibotkey'].map((name) => `${prefix}${name}`)).map((line) => `┃   ${line}`),
+          ...wrapMenuCommands(['store', 'checkout', 'stok', 'bantuan', 'jadibotkey'].map((name) => `${prefix}${name}`)).map((line) => `┃ ${line}`),
           '┃'
         ]
       : []),
-    '┃ *╭─ 乂 K A T E G O R I*',
-    `┃ └ ◦ 🗂️ Kategori : ${categoryInfo || '-'}`,
-    `┃ └ ◦ 🛒 Katalog — ketik ${prefix}katalog`,
-    `┃ └ ◦ ⭐ Favorit — ketik ${prefix}favorit`,
-    `┃ └ ◦ 💳 Top Up — ketik ${prefix}topup`,
-    `┃ └ ◦ 📜 Riwayat — ketik ${prefix}riwayat`,
-    '┃',
+    // Bot jadibot punya toko sendiri; kategori toko bot utama tidak ditampilkan.
+    ...(instance
+      ? []
+      : [
+        '┃ *╭─ 乂 K A T E G O R I*',
+        `┃ └ ◦ 🗂️ Kategori : ${categoryInfo || '-'}`,
+        `┃ └ ◦ 🛒 Katalog — ketik ${prefix}katalog`,
+        `┃ └ ◦ ⭐ Favorit — ketik ${prefix}favorit`,
+        `┃ └ ◦ 💳 Top Up — ketik ${prefix}topup`,
+        `┃ └ ◦ 📜 Riwayat — ketik ${prefix}riwayat`,
+        '┃'
+        ]),
     '┃ *╭─ 乂 M E N U  F I T U R*',
     ...menuNames(false),
     ...(owner ? ['┃ *╭─ 乂 K H U S U S  O W N E R*', ...menuNames(true)] : []),
