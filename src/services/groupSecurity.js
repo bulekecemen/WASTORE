@@ -4,7 +4,7 @@
  * Semua setelan per grup disimpan lewat groupStore (database JSON).
  */
 import db from '../db.js';
-import { currentScope } from './scope.js';
+import { currentScope, scopedDataKey } from './scope.js';
 import {
   collectBotIds,
   digitsOf,
@@ -284,6 +284,8 @@ export function findDisallowedLink(text = '', domains = []) {
 // ---------- Jadwal buka/tutup berulang (WIB) ----------
 const DAY_MS = 86_400_000;
 const scheduleTimers = new Map();
+// Bot utama dan jadibot bisa berada di grup yang sama.
+const timerKey = (jid) => scopedDataKey('timer', jid);
 let sockProvider = () => null;
 
 export function setSecuritySockProvider(provider) {
@@ -314,9 +316,9 @@ export function nextScheduleTime(schedule, now = Date.now()) {
 }
 
 function clearScheduleTimer(jid) {
-  const timer = scheduleTimers.get(jid);
+  const timer = scheduleTimers.get(timerKey(jid));
   if (timer) clearTimeout(timer);
-  scheduleTimers.delete(jid);
+  scheduleTimers.delete(timerKey(jid));
 }
 
 async function applyScheduleAction(jid, action) {
@@ -344,12 +346,12 @@ export function rescheduleGroupSchedule(jid) {
   if (!next) return null;
   const delay = Math.max(0, Math.min(next.at - Date.now(), DAY_MS));
   const timer = setTimeout(async () => {
-    scheduleTimers.delete(jid);
+    scheduleTimers.delete(timerKey(jid));
     await applyScheduleAction(jid, next.action);
     rescheduleGroupSchedule(jid);
   }, delay);
   timer.unref?.();
-  scheduleTimers.set(jid, timer);
+  scheduleTimers.set(timerKey(jid), timer);
   return next;
 }
 

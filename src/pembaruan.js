@@ -14,5 +14,6 @@ export const PEMBARUAN = [
   },
   { id: 2, perbaikan: ['Nama pack dan pembuat sekarang tampil di stiker bot'] },
   { id: 3, perbaikan: ['Jadibot lewat scan QR sekarang tersambung sampai selesai', 'Menu jadibot memakai nama bot pemiliknya'] },
-  { id: 4, perbaikan: ['QRIS paket jadibot sekarang bisa dibayar langsung dari aplikasi bank atau e-wallet'] }
+  { id: 4, perbaikan: ['QRIS paket jadibot sekarang bisa dibayar langsung dari aplikasi bank atau e-wallet'] },
+  { id: 5, perbaikan: ['Fitur grup di jadibot (kick, antilink, buka tutup grup) sekarang bekerja', 'Jadwal buka tutup grup di jadibot tetap jalan setelah bot dinyalakan ulang'] }
 ];

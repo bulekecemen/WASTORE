@@ -1,6 +1,7 @@
 /**
  * Socket instance jadibot (Baileys). Dipisah agar manager bisa diuji dengan socket tiruan.
- * Kontrak adapter: { sendMessage, requestPairingCode, close, on(event, handler) }
+ * Kontrak adapter: { sendMessage, requestPairingCode, close, on(event, handler) },
+ * ditambah semua fungsi socket Baileys lain yang dipakai plugin.
  * Event: 'qr' (string), 'open', 'close' ({ statusCode, error }), 'message' (satu pesan).
  */
 import { withoutLinkPreview } from '../../helpers.js';
@@ -11,6 +12,17 @@ import {
   makeWASocket,
   useMultiFileAuthState
 } from 'baileys';
+
+/** Adapter di atas, sisanya (data grup, kick, identitas bot) diteruskan ke socket Baileys. */
+export function exposeSocket(socket, adapter) {
+  return new Proxy(adapter, {
+    get(target, key) {
+      if (key in target) return target[key];
+      const value = socket[key];
+      return typeof value === 'function' ? value.bind(socket) : value;
+    }
+  });
+}
 
 export async function createBaileysSocket({ number, sessionDir, logger }) {
   const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
@@ -65,7 +77,7 @@ export async function createBaileysSocket({ number, sessionDir, logger }) {
   });
   socket.ev.on('group-participants.update', (event) => emit('group-participants', event));
 
-  return {
+  return exposeSocket(socket, {
     sendMessage: (jid, content, options) => socket.sendMessage(jid, content, options),
     requestPairingCode: (phone, code) => socket.requestPairingCode(phone, code),
     isRegistered: () => Boolean(state.creds?.registered),
@@ -93,5 +105,5 @@ export async function createBaileysSocket({ number, sessionDir, logger }) {
       if (!handlers[event]) handlers[event] = [];
       handlers[event].push(handler);
     }
-  };
+  });
 }

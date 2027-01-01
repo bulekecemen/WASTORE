@@ -8797,6 +8797,105 @@ await test('web jadibot 6: alamat web dicatat hanya saat owner masuk lewat HTTPS
   }
 });
 
+await test('web jadibot 7: pengaturan grup, voucher, dan halaman owner', async () => {
+  freeJbSlots();
+  const { exposeSocket } = await import('../src/services/jadibot/baileysFactory.js');
+  const { runInScope } = await import('../src/services/scope.js');
+  const { getGroupSettings } = await import('../src/services/groupStore.js');
+  const { getExtra } = await import('../src/services/penjagaGrup.js');
+  const web = await openJbWeb();
+  const number = '6287700001071';
+  const grup = '120363000000000071@g.us';
+  const saved = { voucher: db.getSetting('jadibot.voucher'), news: db.getSetting('jadibot.pengumuman'), prices: db.getSetting('jadibot.prices') };
+  try {
+    const call = web.client('10.0.0.71');
+    await call.login(number);
+    await call('/api/mulai', { nomor: number, paket: 'trial' });
+    const fakeSock = web.fake.created.at(-1);
+    const calls = [];
+    const raw = {
+      user: { id: `${number}:3@s.whatsapp.net` },
+      async groupFetchAllParticipating() { return { [grup]: { subject: 'Grup <i>Uji', participants: [{ id: `${number}@s.whatsapp.net`, admin: 'admin' }] } }; },
+      async groupSettingUpdate(...args) { calls.push(args); return this.user.id; }
+    };
+    const exposed = exposeSocket(raw, fakeSock);
+    assert.equal(await exposed.groupSettingUpdate(grup, 'announcement'), raw.user.id, 'fungsi grup Baileys diteruskan');
+    assert.equal(exposed.sendMessage, fakeSock.sendMessage);
+    web.manager.sockets.get(number).socket = exposed;
+    assert.equal((await call(`/api/grup?nomor=${number}`)).status, 400, 'bot belum menyala');
+    fakeSock.emit('open');
+    await sleep(20);
+
+    const list = await call(`/api/grup?nomor=${number}`);
+    assert.deepEqual(list.json, [{ id: grup, nama: 'Grup <i>Uji', anggota: 1, admin: true }]);
+    const key = { nomor: number, grup };
+    for (const fitur of ['antilink', 'welcome', 'antispam']) assert.equal((await call('/api/grup-fitur', { ...key, fitur, nyala: true })).json.aktif[fitur], true);
+    assert.equal((await call('/api/grup-fitur', { ...key, fitur: 'warns', nyala: true })).status, 400);
+    assert.equal((await call('/api/grup-fitur', { nomor: number, grup: 'lain@g.us', fitur: 'antilink', nyala: true })).status, 404);
+    await call('/api/grup-simpan', { ...key, bagian: 'kata', isi: { kata: 'Jelek, jelek\nbau' } });
+    await call('/api/grup-simpan', { ...key, bagian: 'balasan', isi: { kata: 'Halo!', jawaban: 'Hai' } });
+    const jadwal = await call('/api/grup-simpan', { ...key, bagian: 'jadwal', isi: { aktif: true, buka: '06:00', tutup: '22:00' } });
+    assert.deepEqual(jadwal.json.jadwal, { aktif: true, buka: '06:00', tutup: '22:00' });
+    assert.equal((await call('/api/grup-simpan', { ...key, bagian: 'jadwal', isi: { aktif: true, buka: '25:00' } })).status, 400);
+    runInScope({ key: number }, () => {
+      assert.deepEqual(getGroupSettings(grup).toxicWords, ['jelek', 'bau']);
+      assert.deepEqual(getExtra(grup).autoreply, { halo: 'Hai' });
+    });
+    assert.equal(getGroupSettings(grup).antilink, false, 'setelan bot utama di grup yang sama tidak berubah');
+
+    // Pemakaian dihitung per bot.
+    fakeSock.emit('message', { key: { remoteJid: '628999@s.whatsapp.net', id: 'S1' }, message: { conversation: '.menu' } });
+    await sleep(100);
+    assert.deepEqual((await call('/api/bot')).json.bot[0].pakai.teratas, [{ nama: 'menu', jumlah: 1 }]);
+
+    // Halaman owner tertutup untuk pengguna biasa.
+    assert.equal((await call('/api/admin')).status, 403);
+    assert.equal((await call('/api/admin/voucher', { kode: 'BOCOR1', hari: 30, kuota: 9, berlaku: 30 })).status, 403);
+    const owner = web.client('10.0.0.72');
+    await owner.login(config.owner.numbers[0]);
+    assert.ok((await owner('/api/admin')).json.bot.some((item) => item.nomor === number));
+    await owner('/api/admin/voucher', { kode: 'uji7hari', hari: 7, kuota: 1, berlaku: 30 });
+    assert.equal((await owner('/api/admin/voucher', { kode: 'x', hari: 7, kuota: 1, berlaku: 30 })).status, 400);
+    await owner('/api/admin/pengumuman', { teks: 'Halo semua' });
+
+    const before = db.getJbInstance(number).expiresAt;
+    const used = await call('/api/voucher', { kode: 'UJI7HARI', nomor: number });
+    assert.equal(used.json.bot[0].paket, 'Voucher');
+    assert.equal(used.json.pengumuman.teks, 'Halo semua');
+    assert.equal(db.getJbInstance(number).expiresAt - before, 7 * 86_400_000);
+    assert.equal((await call('/api/voucher', { kode: 'UJI7HARI', nomor: number })).status, 400);
+    assert.equal((await owner('/api/voucher', { kode: 'UJI7HARI', nomor: '6287700001073' })).status, 400, 'kuota habis');
+    assert.equal(db.getJbInstance('6287700001073'), null);
+    assert.equal((await owner('/api/admin/hentikan', { nomor: number })).json.bot.find((item) => item.nomor === number).aktif, false);
+    assert.equal((await call('/api/nyalakan', { nomor: number })).status, 400, 'bot yang dihentikan owner tidak bisa dinyalakan pengguna');
+  } finally {
+    for (const [name, value] of [['jadibot.voucher', saved.voucher], ['jadibot.pengumuman', saved.news], ['jadibot.prices', saved.prices]]) db.setSetting(name, value);
+    await web.manager.closeAll();
+    await web.close();
+  }
+});
+
+await test('web jadibot 8: berkas halaman lengkap dan nama bot tidak bisa menyisipkan HTML', async () => {
+  const web = await openJbWeb();
+  const realName = config.bot.name;
+  try {
+    const call = web.client('10.0.0.81');
+    config.bot.name = '</script><b>$&';
+    const html = (await call('/')).raw.toString();
+    assert.ok(!html.includes('</script><b>') && !html.includes('{{'));
+    assert.equal(JSON.parse(html.match(/id="info">(.*?)<\/script>/s)[1]).nama, '</script><b>$&');
+    for (const [file, type] of [['/gaya.css', 'text/css'], ['/app.js', 'text/javascript'], ['/landing.js', 'text/javascript'], ['/alat.js', 'text/javascript'], ['/judul.woff2', 'font/woff2'], ['/gambar2', 'image/jpeg']]) {
+      const res = await call(file);
+      assert.equal(res.status, 200, file);
+      assert.ok(res.headers.get('content-type').startsWith(type), file);
+    }
+    assert.equal((await call('/../.env')).status, 404);
+  } finally {
+    config.bot.name = realName;
+    await web.close();
+  }
+});
+
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
   assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
   for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');

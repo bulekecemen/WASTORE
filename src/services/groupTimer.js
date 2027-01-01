@@ -3,7 +3,7 @@
  * Status timer disimpan di setelan grup agar dipulihkan setelah bot restart.
  */
 import db from '../db.js';
-import { currentScope } from './scope.js';
+import { currentScope, scopedDataKey } from './scope.js';
 import { updateGroupSettings } from './groupStore.js';
 
 export const MAX_GC_TIMER_MS = 7 * 86_400_000;
@@ -11,6 +11,8 @@ const RETRY_MAX = 30;
 const RETRY_DELAY_MS = 10_000;
 
 const timers = new Map();
+// Bot utama dan jadibot bisa berada di grup yang sama.
+const timerKey = (jid) => scopedDataKey('timer', jid);
 let sockProvider = () => null;
 
 export function setGcSockProvider(provider) {
@@ -18,9 +20,9 @@ export function setGcSockProvider(provider) {
 }
 
 function clearTimer(jid) {
-  const timer = timers.get(jid);
+  const timer = timers.get(timerKey(jid));
   if (timer) clearTimeout(timer);
-  timers.delete(jid);
+  timers.delete(timerKey(jid));
 }
 
 async function fireGcTimer(jid, action, attempt = 0) {
@@ -29,11 +31,11 @@ async function fireGcTimer(jid, action, attempt = 0) {
   if (!sock || typeof sock.groupSettingUpdate !== 'function') {
     if (attempt < RETRY_MAX) {
       const retry = setTimeout(() => {
-        timers.delete(jid);
+        timers.delete(timerKey(jid));
         void fireGcTimer(jid, action, attempt + 1);
       }, RETRY_DELAY_MS);
       retry.unref?.();
-      timers.set(jid, retry);
+      timers.set(timerKey(jid), retry);
     }
     return;
   }
@@ -60,11 +62,11 @@ function schedule(jid, action, at) {
   if (!Number.isFinite(when)) return;
   const delay = Math.max(0, Math.min(when - Date.now(), MAX_GC_TIMER_MS));
   const timer = setTimeout(() => {
-    timers.delete(jid);
+    timers.delete(timerKey(jid));
     void fireGcTimer(jid, action);
   }, delay);
   timer.unref?.();
-  timers.set(jid, timer);
+  timers.set(timerKey(jid), timer);
 }
 
 /** Simpan timer baru ke setelan grup lalu jalankan. */

@@ -17,6 +17,7 @@ import {
   truncate
 } from '../../helpers.js';
 import { runInScope } from '../scope.js';
+import { recordUse } from './statistikBot.js';
 import { brandFor } from './merekBot.js';
 import * as store from './store.js';
 import { getJadibotRuntime } from './runtime.js';
@@ -294,6 +295,8 @@ function handleSetGambar({ record, message, reply, prefix, rest, number, args, n
 
 /** Menu dan balasan memakai nama serta watermark milik bot ini. */
 export function handleInstanceCommand(args = {}) {
+  const command = String(getText(args.message) || '').trim().match(/^[.!#$/]([a-z0-9]+)/i)?.[1];
+  if (command) recordUse(args.record?.number || args.record?.key, command);
   return runInScope({ prefix: args.record?.prefix, ...brandFor(args.record) }, () => routeInstanceCommand(args));
 }
 

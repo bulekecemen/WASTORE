@@ -30,6 +30,8 @@ import {
   resolveMember
 } from '../groupStore.js';
 import { runInScope } from '../scope.js';
+import { restoreGroupSchedules } from '../groupSecurity.js';
+import { restoreGcTimers } from '../groupTimer.js';
 import { brandFor } from './merekBot.js';
 import { logError } from '../errorLog.js';
 import { welcomeText } from '../../plugins/menu.js';
@@ -321,6 +323,14 @@ export async function runInstanceMessage({
       logError({ scope: 'jadibot:pipeline', error });
       return false;
     }
+  });
+}
+
+/** Jadwal buka/tutup grup hanya ada di memori, jadi dipasang lagi setiap bot tersambung. */
+export function restoreInstanceTimers(record, socket) {
+  runInScope(instanceScopeFor(record, socket), () => {
+    restoreGcTimers();
+    restoreGroupSchedules();
   });
 }
 

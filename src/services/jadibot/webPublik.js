@@ -17,7 +17,11 @@ import { PROOF_MAX_BYTES, saveProof, sendProofToOwners, sniffProof } from './buk
 import { SELF_STOP, keyFromJid } from './manager.js';
 import { brandFor, cleanBotName, isTrialRecord, setBotName } from './merekBot.js';
 import { autoPaymentReady, createJbOrder, findJbPlan, isValidJbNumber, jbPlans } from './payment.js';
-import { renderPage } from './webHalaman.js';
+import { FEATURE_GROUPS } from '../../plugins/menu.js';
+import { createAdminWeb, planName, readNews, redeemVoucher } from './webAdmin.js';
+import { WebError } from './webError.js';
+import { createGroupWeb } from './webGrup.js';
+import { readUse } from './statistikBot.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const MINUTE = 60_000;
@@ -28,14 +32,18 @@ const MAX_SESSIONS = 1000;
 const MAX_BOTS = 5;
 const JSON_MAX_BYTES = 8 * 1024;
 const COOKIE = 'jb_web';
-const FONTS = new Map([['/f500.woff2', 'poppins-latin-500-normal.woff2'], ['/f700.woff2', 'poppins-latin-700-normal.woff2']]);
-
-class WebError extends Error {
-  constructor(message, status = 400) {
-    super(message);
-    this.status = status;
-  }
-}
+const FILES = new Map([
+  ['/f500.woff2', ['assets/fonts/poppins-latin-500-normal.woff2', 'font/woff2']],
+  ['/f700.woff2', ['assets/fonts/poppins-latin-700-normal.woff2', 'font/woff2']],
+  ['/judul.woff2', ['assets/fonts/dela-gothic-one-latin-400-normal.woff2', 'font/woff2']],
+  ['/gaya.css', ['src/web/gaya.css', 'text/css; charset=utf-8']],
+  ['/app.js', ['src/web/app.js', 'text/javascript; charset=utf-8']],
+  ['/landing.js', ['src/web/landing.js', 'text/javascript; charset=utf-8']],
+  ['/alat.js', ['src/web/alat.js', 'text/javascript; charset=utf-8']]
+]);
+const readAsset = (file) => fs.readFileSync(path.join(ROOT, file));
+const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+const ORDER_STATUS = { PAID: 'Lunas', PENDING: 'Menunggu', REJECTED: 'Ditolak', CANCELED: 'Dibatalkan', EXPIRED: 'Kedaluwarsa' };
 
 /** Paling banyak `max` kali per `windowMs` untuk tiap kunci. */
 function createLimiter(max, windowMs) {
@@ -89,6 +97,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
   const otpTotal = createLimiter(30, 10 * MINUTE);
   const loginPerIp = createLimiter(30, 10 * MINUTE);
   const startPerNumber = createLimiter(12, 60 * MINUTE);
+  const voucherPerNumber = createLimiter(10, 60 * MINUTE);
   const invoicePerNumber = createLimiter(10, 60 * MINUTE);
   const qrCache = new Map(); // id order -> gambar QRIS
   const changePerNumber = createLimiter(60, 10 * MINUTE);
@@ -107,6 +116,8 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
 
   function ensureOpen(number) {
     const { banned, maintenance } = getAccess();
+    // Owner tetap bisa masuk, sama seperti di chat.
+    if (config.owner.numbers.includes(number)) return;
     if (number && Object.values(banned).some((entry) => entry.ids.includes(number))) throw new WebError('Nomor ini tidak bisa memakai bot.', 403);
     if (maintenance) throw new WebError('Bot sedang dalam perbaikan. Coba lagi nanti.', 503);
   }
@@ -232,26 +243,33 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       watermark: brandFor(record).footer,
       trial: isTrialRecord(record),
       status,
-      paket: active || record.plan ? (isTrialRecord(record) ? 'Trial' : findJbPlan(record.plan)?.nama || record.plan || '') : '',
+      paket: isTrialRecord(record) ? 'Trial' : planName(record.plan),
       pilihan: record.pendingPlan || '',
       sampai: Number(record.expiresAt || 0),
       prefix: record.prefix || config.jadibot.prefix,
       tautan: linking,
       tunggu: Math.max(0, Number(record.cooldownUntil || 0) - now()),
+      pakai: readUse(number, now()),
       bolehTrial: !active && manager.trialEligibleFor(record.ownerJid || number, number),
       order: order ? { id: order.id, paket: findJbPlan(order.paket)?.nama || order.paket, harga: formatRupiah(order.harga), otomatis: order.method === 'auto', link: safeLink(order.invoice?.paymentLink), bukti: Boolean(order.proofPath) } : null
     };
   }
 
-  async function startBot(number, { nomor, cara, paket, nama }) {
-    const target = isValidJbNumber(nomor || number);
+  /** Nomor yang boleh dipakai akun ini: miliknya, atau belum dimiliki siapa pun. */
+  function claimable(number, value) {
+    const target = isValidJbNumber(value || number);
     if (!target) throw new WebError('Nomor bot tidak valid. Contoh: 081234567890.');
     if (target === keyFromJid(String(getSock?.()?.user?.id || '').split(':')[0])) throw new WebError('Nomor ini dipakai bot utama.');
-    const name = String(nama || '').trim();
-    if (name && !cleanBotName(name)) throw new WebError('Nama bot harus 2 sampai 30 karakter dan berisi huruf atau angka.');
     const existing = db.getJbInstance(target);
     if (existing && ownerOf(existing) !== number) throw new WebError('Nomor bot ini milik akun lain.', 403);
     if (!existing && ownBots(number).length >= MAX_BOTS) throw new WebError(`Satu akun paling banyak ${MAX_BOTS} nomor bot.`);
+    return { target, existing };
+  }
+
+  async function startBot(number, { nomor, cara, paket, nama }) {
+    const { target, existing } = claimable(number, nomor);
+    const name = String(nama || '').trim();
+    if (name && !cleanBotName(name)) throw new WebError('Nama bot harus 2 sampai 30 karakter dan berisi huruf atau angka.');
     const active = isActive(existing);
     if (active && manager.hasLinkedSession(target)) throw new WebError('Bot ini masih aktif dan sudah tertaut.');
     if (existing && isPaused(existing)) throw new WebError('Paket bot ini masih berjalan. Tekan Nyalakan.');
@@ -280,6 +298,9 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     }
     if (name) setBotName(db.getJbInstance(target), name);
   }
+
+  const groups = createGroupWeb({ manager, ownBot });
+  const admin = createAdminWeb({ manager, now });
 
   const check = (result) => {
     if (!result.ok) throw new WebError(result.error);
@@ -334,8 +355,24 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       if (!isPaused(record)) throw new WebError('Bot ini tidak bisa dinyalakan dari sini.');
       check(await manager.activate({ ownerJid: record.ownerJid, number: record.number || record.key, days: 0, plan: record.plan }));
     },
-    pesan: (number, body) => order(ownBot(number, body.nomor), body)
+    pesan: (number, body) => order(ownBot(number, body.nomor), body),
+    voucher: async (number, { nomor, kode }) => {
+      if (!voucherPerNumber(number, now())) throw new WebError('Terlalu banyak percobaan voucher. Coba lagi dalam satu jam.', 429);
+      const { target, existing } = claimable(number, nomor);
+      if (existing?.status === 'STOPPED_OWNER' && !isPaused(existing) && Number(existing.expiresAt || 0) > now()) throw new WebError('Bot ini dihentikan owner.', 403);
+      await redeemVoucher({ manager, account: number, ownerJid: existing?.ownerJid || `${number}@s.whatsapp.net`, number: target, code: kode, now: now() });
+    },
+    'keluar-semua': (number) => {
+      for (const [key, session] of sessions) if (session.number === number) sessions.delete(key);
+    }
   };
+
+  const publicMenus = () =>
+    FEATURE_GROUPS.filter((group) => !group.ownerOnly && group.key !== 'donate' && group.commands.length).map((group) => ({
+      nama: group.title.replace(/^[^\p{L}]+/u, '').replace(/^Menu /, ''),
+      ket: group.description,
+      perintah: group.commands.map(({ cmd, desc }) => ({ cmd, desc: desc.replace(/: *!.*$/, '') }))
+    }));
 
   const info = () => ({
     nama: config.bot.name,
@@ -344,9 +381,20 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     trialJam: config.jadibot.trialHours,
     paket: jbPlans().map((plan) => ({ id: plan.id, nama: plan.nama.replace(/\s*\(.*\)$/, ''), harga: formatRupiah(plan.harga) })),
     // Teks bawaan ditulis untuk chat; di web buktinya dikirim lewat tombol.
+    // Jumlah perintah asli dari daftar menu, tanpa menu khusus owner.
+    menu: publicMenus().map(({ nama, perintah }) => ({ nama, jumlah: perintah.length })),
+    maksBot: MAX_BOTS,
     caraBayar: config.jadibot.manualInstructions.replace(/ di chat ini/gi, ' lewat tombol di bawah')
   });
-  const state = (number) => ({ nomor: number, sekarang: now(), bot: ownBots(number).sort((a, b) => a.key.localeCompare(b.key)).map(describe) });
+  const bills = (number) =>
+    db
+      .listJbOrders()
+      .filter((item) => keyFromJid(item.ownerJid) === number)
+      .slice(-30)
+      .reverse()
+      .map((item) => ({ id: item.id, nomor: item.number, paket: item.type === 'store' ? 'Add-on Store' : findJbPlan(item.paket)?.nama || item.paket, harga: formatRupiah(item.harga), cara: item.method === 'auto' ? 'QRIS' : 'Transfer', status: ORDER_STATUS[item.status] || item.status, at: Number(item.createdAt || 0) }));
+
+  const state = (number) => ({ nomor: number, sekarang: now(), admin: admin.isAdmin(number), pengumuman: readNews(), tagihan: bills(number), bot: ownBots(number).sort((a, b) => a.key.localeCompare(b.key)).map(describe) });
 
   return async function handle(req, res) {
     const send = (status, body, type = 'application/json; charset=utf-8', headers = {}) => {
@@ -358,15 +406,23 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       const route = url.pathname;
       if (req.method === 'GET') {
         if (route === '/') {
-          const nonce = crypto.randomBytes(16).toString('base64');
-          return send(200, renderPage(info(), nonce), 'text/html; charset=utf-8', {
-            'Content-Security-Policy': `default-src 'none'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+          const data = info();
+          const page = readAsset('src/web/index.html').toString('utf8');
+          // Fungsi pengganti dipakai supaya tanda $ di nama bot tidak ditafsirkan.
+          const html = page.replaceAll('{{nama}}', () => escapeHtml(data.nama)).replace('{{info}}', () => JSON.stringify(data).replace(/</g, '\\u003c'));
+          return send(200, html, 'text/html; charset=utf-8', {
+            'Content-Security-Policy': "default-src 'none'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
           });
         }
         const cache = { 'Cache-Control': 'public, max-age=86400' };
-        if (FONTS.has(route)) return send(200, fs.readFileSync(path.join(ROOT, 'assets/fonts', FONTS.get(route))), 'font/woff2', cache);
-        if (route === '/gambar') {
-          const image = loadMenuImage();
+        if (FILES.has(route)) {
+          const [file, type] = FILES.get(route);
+          // Kode halaman berubah bersama update bot, jadi hanya font yang disimpan browser.
+          return send(200, readAsset(file), type, type === 'font/woff2' ? cache : {});
+        }
+        if (route === '/api/perintah') return send(200, publicMenus());
+        if (route === '/gambar' || route === '/gambar2') {
+          const image = loadMenuImage(route === '/gambar2' ? 'game' : '');
           return image ? send(200, image, sniffProof(image) || 'application/octet-stream', cache) : send(404, '', 'text/plain');
         }
       }
@@ -378,6 +434,15 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
         const inst = manager.sockets.get(ownBot(number, url.searchParams.get('nomor')).key);
         if (!inst?.qr.last || inst.ready || inst.mode !== 'qr') throw new WebError('QR belum tersedia.', 404);
         return send(200, renderQrPng(inst.qr.last, { width: 512 }), 'image/png');
+      }
+      if (req.method === 'GET' && number && route.startsWith('/api/grup')) {
+        const nomor = url.searchParams.get('nomor');
+        return send(200, route === '/api/grup' ? await groups.list(number, nomor) : await groups.detail(number, { nomor, grup: url.searchParams.get('grup') }));
+      }
+      if (req.method === 'GET' && number && route === '/api/admin') return send(200, admin.overview(number));
+      if (req.method === 'GET' && number && route === '/api/admin/bukti') {
+        const { image, type } = admin.proof(number, url.searchParams.get('id') || '');
+        return send(200, image, type);
       }
       if (req.method === 'GET' && route === '/api/qris' && number) {
         const open = pendingOrder(ownBot(number, url.searchParams.get('nomor')));
@@ -419,6 +484,13 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
         return send(200, {}, undefined, cookie('', 0));
       }
       const name = route.slice('/api/'.length);
+      if (number && (name === 'grup-fitur' || name === 'grup-simpan' || name.startsWith('admin/'))) {
+        if (!admin.isAdmin(number)) ensureOpen(number);
+        if (!changePerNumber(number, now())) throw new WebError('Terlalu banyak permintaan. Coba lagi nanti.', 429);
+        if (name === 'grup-fitur') return send(200, await groups.toggle(number, body));
+        if (name === 'grup-simpan') return send(200, await groups.save(number, body));
+        return send(200, await admin.run(number, name.slice('admin/'.length), body));
+      }
       if (!Object.hasOwn(actions, name)) throw new WebError('Halaman tidak ditemukan.', 404);
       if (!number) throw new WebError('Silakan masuk.', 401);
       ensureOpen(number);

@@ -159,6 +159,8 @@ JADIBOT_WEB_PORT=8080
 JADIBOT_WEB_URL=https://bot.domain.com
 ```
 
+Isinya: halaman depan (fitur, paket, tanya jawab), beranda dengan statistik, pembuatan bot langkah demi langkah, pengaturan grup (penjaga, sambutan, kata kasar, balasan otomatis, jadwal buka tutup), tagihan dan voucher, daftar perintah, serta halaman owner (semua bot, bukti pembayaran, harga, voucher, pengumuman) yang hanya terbuka untuk nomor di `OWNER_NUMBERS`. Berkas tampilannya ada di `src/web/`.
+
 Pengunjung masuk dengan kode OTP yang dikirim bot utama ke WhatsApp-nya, memberi nama bot, memilih trial atau paket, lalu menautkan nomor dengan kode 8 digit atau QR. Di halaman yang sama ia bisa mengganti nama, menghentikan, menyalakan, dan membeli paket (QRIS otomatis lewat gateway bot utama, atau transfer manual dengan bukti yang diteruskan ke owner). Datanya sama dengan `!jadibot`.
 
 - **Nama dan watermark**: menu jadibot selalu memakai nama pilihan pemiliknya (`!setnamajadibot <nama>` atau lewat web). Saat trial, footer menu dan watermark stiker tetap milik bot utama (`BOT_NAME`, `BOT_FOOTER`); dengan paket berbayar keduanya ikut nama bot itu.

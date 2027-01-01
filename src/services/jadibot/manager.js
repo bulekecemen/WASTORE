@@ -14,7 +14,7 @@ import { extractInteraction, footerText, formatRupiah, getText, sendButtons, sen
 import { renderQrPng } from '../qrImage.js';
 import { createSessionStore } from './sessionStore.js';
 import { handleInstanceCommand } from './instanceHandler.js';
-import { runInstanceGroupParticipants } from './instancePipeline.js';
+import { restoreInstanceTimers, runInstanceGroupParticipants } from './instancePipeline.js';
 import { autoPaymentReady, findJbPlan, jbPlans, normalizeJbNumber, isValidJbNumber } from './payment.js';
 import { createBaileysSocket } from './baileysFactory.js';
 
@@ -524,6 +524,7 @@ export function createJadibotManager({
       return;
     }
 
+    restoreInstanceTimers(record, inst.socket);
     const skipNotice = Boolean(inst.suppressOpenNotice);
     inst.suppressOpenNotice = false;
     if (!skipNotice) {
