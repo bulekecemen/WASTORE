@@ -2,6 +2,7 @@
 
 export const COMMAND_CATALOG = [
   { cmd: 'menu', desc: 'Tampilkan menu utama' },
+  { cmd: 'menuv2', desc: 'Menu versi 2: kartu info dan semua kategori' },
   { cmd: 'help', desc: 'Bantuan dan daftar perintah' },
   { cmd: 'katalog', desc: 'Lihat produk per kategori' },
   { cmd: 'cari', desc: 'Cari produk berdasarkan kata kunci' },

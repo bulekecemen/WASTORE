@@ -271,6 +271,8 @@ const config = {
     showOwnerNumber: process.env.MENU_SHOW_OWNER_NUMBER === 'true',
     // Gambar header menu (relatif terhadap folder project). Kosongkan untuk teks saja.
     image: process.env.MENU_IMAGE ?? 'assets/menu.jpg',
+    // Kota untuk info cuaca di !menuv2. Kosong = cuaca tidak ditampilkan.
+    city: process.env.MENU_KOTA || '',
     // Gambar kedua untuk menu game, hiburan, grup, dan owner. Kosong = pakai gambar pertama.
     image2: process.env.MENU_IMAGE_2 ?? 'assets/menu-2.jpg',
     body: process.env.MENU_BODY || 'Pilih layanan yang kamu butuhkan:',

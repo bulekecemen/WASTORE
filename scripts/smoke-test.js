@@ -8414,6 +8414,55 @@ await test('review 88: aio memeriksa file dan pindah sumber bila link kosong', a
   }
 });
 
+await test('review 89: menuv2 mengirim kartu dan satu list semua kategori', async () => {
+  const { FEATURE_GROUPS, findMenuGroup, menuV2Sections } = await import('../src/plugins/menu.js');
+  const { cityWeather } = await import('../src/services/menuV2Card.js');
+  const hasCanvas = await import('@napi-rs/canvas').then(() => true, () => false);
+  const run = async (text, jid) => {
+    sent.length = 0;
+    assert.equal(await plugins.menu.onMessage(makeCtx(jid), { text }), true, text);
+    return sent.map(({ payload }) => payload);
+  };
+  const owner = await run('!menuv2', '6281234567890@s.whatsapp.net');
+  assert.equal(owner.length, 2);
+  assert.ok(owner[0].image);
+  assert.match(owner[0].caption, hasCanvas ? /BUKA MENU/ : /╭─〔/);
+  const rowsOf = (payload) => payload.interactive.nativeFlow.buttons[0].sections.flatMap((section) => section.rows);
+  const rows = rowsOf(owner[1]);
+  const buyer = rowsOf((await run('.menu v2', '628900000089@s.whatsapp.net'))[1]);
+  assert.ok(rows.some((row) => row.id === 'menu:ownerhelp'));
+  assert.ok(!buyer.some((row) => ['menu:ownerhelp', 'admin:open', 'menu:balance', 'menu:features:jpm:0'].includes(row.id)), 'menu owner tersembunyi');
+  const numbered = rows.filter((row) => /^\d+\. /.test(row.title));
+  assert.equal(numbered.length, FEATURE_GROUPS.length, 'semua kategori ada di list');
+  numbered.forEach((row, index) => {
+    assert.ok(row.title.startsWith(`${index + 1}. `), 'nomor berurutan');
+    const key = findMenuGroup(`menu${index + 1}`).key;
+    assert.ok(row.description.includes(`${FEATURE_GROUPS.find((group) => group.key === key).commands.length} cmd`));
+  });
+  assert.ok(menuV2Sections({ owner: true }).every((section) => section.title.length <= 24 && section.rows.every((row) => row.title.length <= 24)));
+  assert.match((await run('!menu1', '628900000089@s.whatsapp.net'))[0].interactive.body, /MENU AI/);
+  assert.match((await run(`!menu${FEATURE_GROUPS.length}`, '628900000089@s.whatsapp.net'))[0].text, /khusus owner/);
+
+  const replies = [{ results: [{ name: 'Makassar', latitude: 1, longitude: 2 }] }, { current: { temperature_2m: 28.6, weather_code: 2 } }];
+  let calls = 0;
+  const fetchImpl = async () => new Response(JSON.stringify(replies[calls++]));
+  assert.equal(await cityWeather('Tes Kota', { fetchImpl }), 'Makassar, Cerah berawan, 29°C');
+  await cityWeather('Tes Kota', { fetchImpl });
+  assert.equal(calls, 2, 'cuaca disimpan sementara');
+  assert.equal(await cityWeather('Kota Error', { fetchImpl: async () => { throw new Error('putus'); } }), '');
+  assert.equal(await cityWeather(''), '');
+
+  const { handleInstanceCommand } = await import('../src/services/jadibot/instanceHandler.js');
+  const out = [];
+  await handleInstanceCommand({
+    record: { number: '628111111111', key: '628111111111', ownerJid: '628999999999@s.whatsapp.net', status: 'TRIAL', expiresAt: Date.now() + 86_400_000, prefix: '!' },
+    message: { key: { remoteJid: '628222222222@s.whatsapp.net', fromMe: false }, message: { conversation: '!menuv2' } },
+    reply: async (value) => out.push(value),
+    sendList: async (value) => out.push(value)
+  });
+  assert.ok(out[0].image && out[1].sections.length, 'menuv2 jalan di jadibot');
+});
+
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {

@@ -5,6 +5,7 @@ import { clearSession } from '../state.js';
 import { groupCommandPrefixes } from '../services/groupStore.js';
 import { groupMenuSections, groupSectionLines } from '../services/groupMenu.js';
 import { menuFrame, sendMenuCard } from '../services/menuFrame.js';
+import { cityWeather, renderMenuV2Card } from '../services/menuV2Card.js';
 
 const commandList = (names, { prefix, isGroup = false } = {}) => {
   const prefixes = groupCommandPrefixes(prefix);
@@ -47,8 +48,20 @@ export default {
       return true;
     }
 
+    const v2 = command.match(/^([^a-z0-9\s])menu\s*v2$/);
+    if (v2 && groupCommandPrefixes(prefix).includes(v2[1])) {
+      await openMenuV2({
+        owner: Boolean(ctx.isOwner),
+        isGroup: Boolean(ctx.isGroup),
+        userName: ctx.message?.pushName,
+        sendCard: (text, image) => sendMenuCard(ctx, text, image),
+        sendList: (payload) => ctx.sendList(payload)
+      });
+      return true;
+    }
+
     // Menu per kategori: !menuai, !menu ai, !menugroup, !menuowner, dst.
-    const category = command.match(/^([^a-z0-9\s])menu\s*([a-z]+)(?:\s+([a-z]+))?$/);
+    const category = command.match(/^([^a-z0-9\s])menu\s*([a-z]+|\d{1,2})(?:\s+([a-z]+))?$/);
     const group = category && groupCommandPrefixes(prefix).includes(category[1]) ? findMenuGroup(category[2]) : null;
     if (group?.key === 'group') {
       await sendGroupMenu(ctx, category[3]);
@@ -481,6 +494,8 @@ export const FEATURE_GROUPS = [
 export function findMenuGroup(name = '') {
   const key = String(name).toLowerCase().replace(/\s+/g, '').replace(/^menu/, '');
   if (!key) return null;
+  // !menu1, !menu2, dst. mengikuti urutan nomor di !menuv2.
+  if (/^\d+$/.test(key)) return FEATURE_GROUPS.find((group) => group.key === menuV2Keys()[Number(key) - 1]) || null;
   return FEATURE_GROUPS.find((group) => group.key === key || group.menu.includes(`menu${key}`)) || null;
 }
 
@@ -722,6 +737,90 @@ async function sendFeatureList(ctx, groupKey, page = 0, { textOnly = false } = {
     return;
   }
   await ctx.sendList(categoryList(result));
+}
+
+const MENU_V2_SECTIONS = [
+  ['「 TOKO 」', null],
+  ['「 INTERNET & KREATIF 」', ['ai', 'download', 'search', 'stalk', 'sticker', 'audio', 'tools', 'info']],
+  ['「 KOMUNITAS & HIBURAN 」', ['group', 'game', 'rpg', 'fun', 'cek', 'anime', 'user', 'donate', 'jadibot']],
+  ['「 KHUSUS OWNER 」', ['owner', 'channel', 'jpm', 'admin']]
+];
+
+const menuV2Keys = () => MENU_V2_SECTIONS.flatMap(([, keys]) => keys || []);
+
+/** Semua kategori dalam satu list, bernomor sesuai perintah !menu1, !menu2, dst. */
+export function menuV2Sections({ owner = false } = {}) {
+  const shop = (config.menu.sections || [])
+    .flatMap((section) => section.rows || [])
+    .filter((row) => row?.id && row.title && (owner || !row.ownerOnly))
+    .map(menuRow);
+  const visible = new Map(visibleGroups({ owner }).map((group) => [group.key, group]));
+  return MENU_V2_SECTIONS.map(([title, keys]) => ({
+    title,
+    rows: keys
+      ? keys.filter((key) => visible.has(key)).map((key) => {
+          const group = visible.get(key);
+          return {
+            id: FEATURE_ROW_IDS[key] || `menu:features:${key}:0`,
+            title: truncate(`${menuV2Keys().indexOf(key) + 1}. ${group.title.replace(/ Menu /, ' ')}`, 24),
+            description: truncate(`${group.description} · ${group.commands.length} cmd`, 72)
+          };
+        })
+      : shop
+  })).filter((section) => section.rows.length);
+}
+
+const MENU_V2_TIPS = [
+  'Cari lagu: {p}play <judul>',
+  'Buat stiker: kirim foto dengan {p}sticker',
+  'Unduh video: {p}aio <link>',
+  'Lihat produk: {p}katalog',
+  'Tanya AI: {p}ai <pertanyaan>',
+  'Struk order terakhir: {p}struk',
+  'Cek status bot: {p}ping'
+];
+
+/** !menuv2: kartu info bergambar, lalu satu list berisi semua kategori. */
+export async function openMenuV2({ owner = false, isGroup = false, userName = '', prefix = config.bot.prefix, sendCard, sendList }) {
+  const groups = visibleGroups({ owner });
+  const total = groups.reduce((sum, group) => sum + group.commands.length, 0);
+  const now = new Date();
+  const format = (options) => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', ...options }).format(now);
+  const time = `${format({ hour: '2-digit', minute: '2-digit', hour12: false }).replace('.', ':')} WIB`;
+  const date = format({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const tiles = [
+    ['Status', owner ? 'Owner' : 'Pengguna'],
+    ['Chat', isGroup ? 'Grup' : 'Pribadi'],
+    ['Total fitur', String(total)],
+    ['Bot aktif', formatUptime(process.uptime())]
+  ];
+  const tip = MENU_V2_TIPS[Math.floor(Math.random() * MENU_V2_TIPS.length)].replace('{p}', prefix);
+  const banner = loadMenuImage(Math.random() < 0.5 ? '' : 'group');
+  const weather = await cityWeather(config.menu.city);
+  const card = await renderMenuV2Card({
+    banner, botName: config.bot.name, userName, tiles, weather, time, date, tip, footer: footerText()
+  }).catch(() => null);
+  if (card) {
+    await sendCard(`👋 Halo *${truncate(userName || 'Kak', 30)}*! Tekan *✦ BUKA MENU* di pesan berikutnya.`, card);
+  } else {
+    await sendCard(
+      menuFrame(`🛍️ ${config.bot.name}`, [
+        { title: 'Info', lines: [...tiles, ...(weather ? [['Cuaca', weather]] : []), ['Waktu', time], ['Tanggal', date]].map(([label, value]) => `◦ ${label} : ${value}`) },
+        { title: 'Tips', lines: [tip] }
+      ]),
+      banner
+    );
+  }
+  const last = Math.max(...groups.map((group) => menuV2Keys().indexOf(group.key) + 1));
+  const sections = menuV2Sections({ owner });
+  return sendList({
+    title: '📂 Pilih kategori',
+    body: `Pilih kategori, atau ketik ${prefix}menu1 – ${prefix}menu${last}`,
+    footer: footerText(),
+    buttonText: '✦ BUKA MENU',
+    sections,
+    maxRows: 40
+  });
 }
 
 // Samarkan nomor owner di menu (mis. 6281••••890) kecuali config.menu.showOwnerNumber=true.

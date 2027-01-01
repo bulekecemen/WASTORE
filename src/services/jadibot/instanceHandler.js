@@ -26,7 +26,7 @@ import {
 } from './payment.js';
 import { createKeyAttemptLimiter, gatewayStatusDetail, keyGuideText } from './gatewayCommands.js';
 import { runInstanceMessage } from './instancePipeline.js';
-import { buildMenuText, buildMenuItems, paginateMenuItems, buildFeatureListSections, categoryList, commandGuide, findMenuGroup, openGroupMenu } from '../../plugins/menu.js';
+import { buildMenuText, buildMenuItems, paginateMenuItems, buildFeatureListSections, categoryList, commandGuide, findMenuGroup, openGroupMenu, openMenuV2 } from '../../plugins/menu.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../../..');
@@ -501,6 +501,17 @@ export function handleInstanceCommand({ record, message, reply, sendList, now = 
   const match = text.match(/^[.*?!$#/]([a-z0-9]+)(?:\s+([\s\S]*))?$/i);
   const cmd = match ? match[1].toLowerCase() : text.toLowerCase();
   const rest = match ? String(match[2] || '').trim() : '';
+
+  if (match && (cmd === 'menuv2' || (cmd === 'menu' && /^v2$/i.test(rest)))) {
+    return openMenuV2({
+      owner: isOwner,
+      isGroup: String(message?.key?.remoteJid || '').endsWith('@g.us'),
+      userName: message?.pushName,
+      prefix,
+      sendCard: (body, image) => reply(image ? { image, caption: body } : body),
+      sendList: typeof sendList === 'function' ? sendList : async () => null
+    }).then(() => true);
+  }
 
   // Menu per kategori: !menuai atau !menu ai.
   const words = rest.split(/\s+/);
