@@ -11,6 +11,7 @@ import config from '../../../config.js';
 import db, { flushDatabase } from '../../db.js';
 import { formatRupiah, loadMenuImage } from '../../helpers.js';
 import { getAccess } from '../aksesBot.js';
+import { runInScope } from '../scope.js';
 import { renderQrPng } from '../qrImage.js';
 import { PROOF_MAX_BYTES, saveProof, sendProofToOwners, sniffProof } from './bukti.js';
 import { SELF_STOP, keyFromJid } from './manager.js';
@@ -51,6 +52,16 @@ function createLimiter(max, windowMs) {
   };
 }
 
+const URL_KEY = 'jadibot.webUrl';
+/** Alamat web untuk dibagikan: dari pengaturan, atau alamat HTTPS terakhir yang dipakai owner masuk. */
+export const webUrl = () => config.jadibot.web.url || runInScope(null, () => db.getSetting(URL_KEY)) || '';
+
+/** Proxy di mesin yang sama: loopback, jaringan Docker, atau IP server panel itu sendiri. */
+function isLocalProxy(address) {
+  const ip = address.replace('::ffff:', '');
+  return ip === '::1' || /^(127|10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(ip) || (Boolean(ip) && ip === process.env.SERVER_IP);
+}
+
 const sha = (value) => crypto.createHash('sha256').update(value).digest();
 
 async function readBody(req, max) {
@@ -84,9 +95,8 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
 
   function clientIp(req) {
     const ip = String(req.socket?.remoteAddress || '');
-    const local = ip === '::1' || ip.replace('::ffff:', '').startsWith('127.');
     // Proxy menambahkan alamat asli di urutan terakhir; isi sebelumnya bisa dipalsukan pengunjung.
-    if (local || web.trustProxy) return String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || ip;
+    if (web.trustProxy || isLocalProxy(ip)) return String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || ip;
     return ip;
   }
 
@@ -399,6 +409,9 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       if (route === '/api/otp') return send(200, await requestOtp(body, clientIp(req)));
       if (route === '/api/masuk') {
         const { sid, nomor } = login(body, clientIp(req));
+        // Hanya owner yang dipercaya, karena header Host bisa diisi siapa saja.
+        const host = String(req.headers.host || '');
+        if (secure && config.owner.numbers.includes(nomor) && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host)) db.setSetting(URL_KEY, `https://${host.toLowerCase()}`);
         return send(200, state(nomor), undefined, cookie(sid, SESSION_MS / 1000));
       }
       if (route === '/api/keluar') {
@@ -426,7 +439,7 @@ export function startWebServer({ handler, logger = null, cfg = config }) {
   if (!handler || !web.port || sharesWebhookPort(cfg)) return null;
   const server = http.createServer(handler);
   server.on('error', (error) => logger?.error?.({ error: error.message, port: web.port }, 'Web jadibot gagal dijalankan'));
-  server.listen(web.port, web.host, () => logger?.info?.({ alamat: web.url || `http://localhost:${web.port}` }, 'Web jadibot aktif'));
+  server.listen(web.port, web.host, () => logger?.info?.({ alamat: webUrl() || `http://localhost:${web.port}` }, 'Web jadibot aktif'));
   server.unref?.();
   return server;
 }

@@ -25,7 +25,7 @@ import {
 import { getJadibotRuntime, setJadibotRuntime } from '../services/jadibot/runtime.js';
 import { PROOF_MAX_BYTES, saveProof, sendProofToOwners } from '../services/jadibot/bukti.js';
 import { setBotName } from '../services/jadibot/merekBot.js';
-import { createWebHandler, startWebServer } from '../services/jadibot/webPublik.js';
+import { createWebHandler, startWebServer, webUrl } from '../services/jadibot/webPublik.js';
 import { startJadibotAdminServer } from '../services/jadibot/adminPanel.js';
 import { PREFIX } from '../services/prefix.js';
 
@@ -181,7 +181,7 @@ async function showJadibotMenu(ctx) {
         title: 'Cara',
         lines: ['1. Pilih Trial atau paket.', '2. Kirim nomor bot.', '3. Masukkan kode pairing atau scan QR.']
       },
-      { lines: [`Ketik: ${prefix}jadibot`, ...(config.jadibot.web.enabled && config.jadibot.web.url ? [`Lewat web: ${config.jadibot.web.url}`] : [])] }
+      { lines: [`Ketik: ${prefix}jadibot`, ...(config.jadibot.web.enabled && webUrl() ? [`Lewat web: ${webUrl()}`] : [])] }
     ]),
     footer: footerText(),
     buttonText: 'Pilih Menu',

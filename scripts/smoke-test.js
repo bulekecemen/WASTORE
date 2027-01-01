@@ -8589,7 +8589,7 @@ async function openJbWeb(options = {}) {
     };
     return call;
   };
-  return { manager, fake, client, close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }) };
+  return { base, manager, fake, client, close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }) };
 }
 function freeJbSlots() {
   for (const record of db.listJbInstances()) if (['ACTIVE', 'TRIAL'].includes(record.status)) db.setJbInstance(record.key, { status: 'STOPPED_OWNER', expiresAt: 0 });
@@ -8765,6 +8765,34 @@ await test('web jadibot 3: QR, sambung ulang setelah scan, dan batal', async () 
     assert.equal(web.manager.sockets.size >= 1, true);
   } finally {
     await web.manager.closeAll();
+    await web.close();
+  }
+});
+
+await test('web jadibot 6: alamat web dicatat hanya saat owner masuk lewat HTTPS', async () => {
+  const http = await import('node:http');
+  const web = await openJbWeb();
+  const owner = config.owner.numbers[0];
+  const before = db.getSetting('jadibot.webUrl');
+  const { webUrl } = await import('../src/services/jadibot/webPublik.js');
+  const login = async (number, headers) => {
+    jbMainSent.length = 0;
+    const call = web.client(number);
+    await call('/api/otp', { nomor: number });
+    const kode = jbMainSent[0].content.text.match(/\*(\d{6})\*/)[1];
+    const body = JSON.stringify({ nomor: number, kode });
+    return new Promise((resolve) => {
+      http.request(`${web.base}/api/masuk`, { method: 'POST', headers: { 'x-jadibot-web': '1', ...headers } }, (res) => res.resume().on('end', () => resolve(res.statusCode))).end(body);
+    });
+  };
+  try {
+    db.setSetting('jadibot.webUrl', null);
+    assert.equal(await login('6287700001061', { host: 'palsu.test', 'x-forwarded-proto': 'https' }), 200);
+    assert.equal(webUrl(), '');
+    assert.equal(await login(owner, { host: 'bot.toko.test', 'x-forwarded-proto': 'https' }), 200);
+    assert.equal(webUrl(), 'https://bot.toko.test');
+  } finally {
+    db.setSetting('jadibot.webUrl', before);
     await web.close();
   }
 });

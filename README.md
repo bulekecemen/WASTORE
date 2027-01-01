@@ -155,13 +155,15 @@ Halaman web tempat orang menjadikan nomornya bot tanpa mengetik perintah. Isi di
 ```env
 JADIBOT_WEB=1
 JADIBOT_WEB_PORT=8080
+# Opsional
 JADIBOT_WEB_URL=https://bot.domain.com
 ```
 
 Pengunjung masuk dengan kode OTP yang dikirim bot utama ke WhatsApp-nya, memberi nama bot, memilih trial atau paket, lalu menautkan nomor dengan kode 8 digit atau QR. Di halaman yang sama ia bisa mengganti nama, menghentikan, menyalakan, dan membeli paket (QRIS otomatis lewat gateway bot utama, atau transfer manual dengan bukti yang diteruskan ke owner). Datanya sama dengan `!jadibot`.
 
 - **Nama dan watermark**: menu jadibot selalu memakai nama pilihan pemiliknya (`!setnamajadibot <nama>` atau lewat web). Saat trial, footer menu dan watermark stiker tetap milik bot utama (`BOT_NAME`, `BOT_FOOTER`); dengan paket berbayar keduanya ikut nama bot itu.
-- **Pterodactyl**: port server dipakai otomatis, juga bila webhook pembayaran aktif di port yang sama. Buka `http://ip-panel:port`.
+- **Pterodactyl**: web aktif sendiri di port server tanpa `.env`, juga bila webhook pembayaran aktif di port yang sama. Buka `http://ip-panel:port`. Matikan dengan `JADIBOT_WEB=0`.
+- **Domain di VPS panel (Nginx)**: arahkan DNS subdomain ke VPS, lalu jalankan `bash <(curl -fsSL https://raw.githubusercontent.com/bulekecemen/Akszyn-MD/main/scripts/pasang-domain.sh)` sebagai root. Setelah owner masuk ke web lewat alamat HTTPS itu, alamatnya muncul di menu `!jadibot`.
 - **VPS**: pasang reverse proxy HTTPS (Caddy atau Nginx) ke port web. Tanpa HTTPS, kode masuk bisa disadap di jaringan yang sama.
 - **Termux**: dari HP yang sama buka `http://localhost:8080`. Untuk umum perlu tunnel HTTPS, misalnya `pkg install cloudflared` lalu `cloudflared tunnel --url http://localhost:8080`.
 - **Batas**: OTP berlaku 5 menit, 5 kali coba, dan dibatasi per nomor, per alamat, serta keseluruhan; satu akun paling banyak 5 nomor bot, dan `JADIBOT_MAX_INSTANCES` tetap berlaku.

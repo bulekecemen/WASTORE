@@ -468,12 +468,13 @@ const config = {
     adminTrustProxy: process.env.JADIBOT_ADMIN_TRUST_PROXY === 'true',
     // Halaman web untuk umum: pengunjung menautkan dan mengatur botnya sendiri.
     web: {
-      enabled: ['1', 'true'].includes(String(process.env.JADIBOT_WEB || '').toLowerCase()),
-      port: toNumber(process.env.JADIBOT_WEB_PORT, 8080),
+      // Di panel (SERVER_PORT terisi) web langsung aktif di port server.
+      enabled: ['1', 'true'].includes(String(process.env.JADIBOT_WEB || (process.env.SERVER_PORT ? '1' : '')).toLowerCase()),
+      port: toNumber(process.env.JADIBOT_WEB_PORT, toNumber(process.env.SERVER_PORT, 8080)),
       host: process.env.JADIBOT_WEB_HOST || '0.0.0.0',
-      // Alamat yang dibagikan ke pengguna, mis. https://bot.domain.com
+      // Alamat yang dibagikan ke pengguna. Kosong = dicatat saat owner masuk lewat HTTPS.
       url: /^https?:\/\//.test(process.env.JADIBOT_WEB_URL || '') ? process.env.JADIBOT_WEB_URL.replace(/\/+$/, '') : '',
-      // Hanya true bila web selalu lewat reverse proxy di komputer lain.
+      // Reverse proxy di mesin yang sama dikenali sendiri; true hanya untuk proxy di komputer lain.
       trustProxy: process.env.JADIBOT_WEB_TRUST_PROXY === 'true'
     },
     // Folder bukti pembayaran manual dan gambar produk instance.
