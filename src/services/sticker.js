@@ -173,57 +173,64 @@ export async function webpToVideo(buffer) {
   });
 }
 
-// ---------- Watermark EXIF WebP (TIFF minimal: ImageDescription + Artist) ----------
-export function buildStickerExif(packname = 'akszyn-Md', author = 'Akszayn') {
-  const pack = String(packname || 'akszyn-Md').slice(0, 40);
-  const artist = String(author || 'Akszayn').slice(0, 40);
-  const entries = [
-    { tag: 0x010e, value: Buffer.from(`${pack}\0`, 'utf8') },
-    { tag: 0x013b, value: Buffer.from(`${artist}\0`, 'utf8') }
-  ];
-  const headerSize = 8;
-  const ifdSize = 2 + entries.length * 12 + 4;
-  let offset = headerSize + ifdSize;
-  const header = Buffer.from([0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00]);
-  const ifd = Buffer.alloc(ifdSize);
-  ifd.writeUInt16LE(entries.length, 0);
-  let cursor = 2;
-  const values = [];
-  for (const entry of entries) {
-    ifd.writeUInt16LE(entry.tag, cursor);
-    ifd.writeUInt16LE(2, cursor + 2);
-    ifd.writeUInt32LE(entry.value.length, cursor + 4);
-    ifd.writeUInt32LE(offset, cursor + 8);
-    values.push(entry.value);
-    offset += entry.value.length;
-    cursor += 12;
-  }
-  ifd.writeUInt32LE(0, cursor);
-  return Buffer.concat([header, ifd, ...values]);
+// ---------- Watermark EXIF WebP ----------
+/** WhatsApp membaca nama pack dari JSON di tag EXIF 0x5741. */
+export function buildStickerExif(packname = 'akszyn-Md', author = 'Akszayn', { avatar = false } = {}) {
+  const json = Buffer.from(JSON.stringify({
+    'sticker-pack-id': 'akszyn-md',
+    'sticker-pack-name': String(packname || 'akszyn-Md').slice(0, 60),
+    'sticker-pack-publisher': String(author || 'Akszayn').slice(0, 60),
+    emojis: ['😀'],
+    ...(avatar ? { 'is-avatar-sticker': 1 } : {})
+  }), 'utf8');
+  const header = Buffer.from([0x49, 0x49, 0x2a, 0, 8, 0, 0, 0, 1, 0, 0x41, 0x57, 7, 0, 0, 0, 0, 0, 0x16, 0, 0, 0]);
+  header.writeUInt32LE(json.length, 14);
+  return Buffer.concat([header, json]);
 }
 
-export function addStickerExif(webp, { packname, author } = {}) {
-  if (!isWebp(webp)) throw new Error('Sticker WebP tidak valid.');
-  const exif = buildStickerExif(packname, author);
-  const chunks = [];
-  let pos = 12;
-  while (pos + 8 <= webp.length) {
-    const id = webp.subarray(pos, pos + 4).toString('ascii');
-    const size = webp.readUInt32LE(pos + 4);
-    const dataEnd = pos + 8 + size;
-    if (dataEnd > webp.length) break;
-    const padded = dataEnd + (size % 2);
-    if (id !== 'EXIF') chunks.push(webp.subarray(pos, padded));
-    pos = padded;
+function webpChunk(id, data) {
+  const chunk = Buffer.alloc(8 + data.length + (data.length % 2));
+  chunk.write(id, 0, 'ascii');
+  chunk.writeUInt32LE(data.length, 4);
+  data.copy(chunk, 8);
+  return chunk;
+}
+
+// Ukuran gambar dari WebP sederhana, untuk membuat header VP8X.
+function simpleWebpHeader(chunks) {
+  const lossless = chunks.find((chunk) => chunk.id === 'VP8L')?.data;
+  const lossy = chunks.find((chunk) => chunk.id === 'VP8 ')?.data;
+  let [width, height] = [512, 512];
+  if (lossless?.length >= 5) {
+    const bits = lossless.readUInt32LE(1);
+    [width, height] = [(bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1];
+  } else if (lossy?.length >= 10) {
+    [width, height] = [lossy.readUInt16LE(6) & 0x3fff, lossy.readUInt16LE(8) & 0x3fff];
   }
-  const exifChunk = Buffer.alloc(8 + exif.length + (exif.length % 2));
-  exifChunk.write('EXIF', 0, 'ascii');
-  exifChunk.writeUInt32LE(exif.length, 4);
-  exif.copy(exifChunk, 8);
-  const body = Buffer.concat([Buffer.from('WEBP', 'ascii'), ...chunks, exifChunk]);
-  const out = Buffer.alloc(8 + body.length);
-  out.write('RIFF', 0, 'ascii');
-  out.writeUInt32LE(body.length, 4);
-  body.copy(out, 8);
-  return out;
+  const header = Buffer.alloc(10);
+  header[0] = lossless ? 0x10 : 0;
+  header.writeUIntLE(width - 1, 4, 3);
+  header.writeUIntLE(height - 1, 7, 3);
+  return header;
+}
+
+export function addStickerExif(webp, { packname, author, avatar = false } = {}) {
+  if (!isWebp(webp)) throw new Error('Sticker WebP tidak valid.');
+  const chunks = [];
+  for (let pos = 12; pos + 8 <= webp.length; ) {
+    const id = webp.toString('ascii', pos, pos + 4);
+    const size = webp.readUInt32LE(pos + 4);
+    if (pos + 8 + size > webp.length) break;
+    if (id !== 'EXIF') chunks.push({ id, data: Buffer.from(webp.subarray(pos + 8, pos + 8 + size)) });
+    pos += 8 + size + (size % 2);
+  }
+  // Tanpa VP8X, WebP tidak boleh membawa EXIF dan WhatsApp mengabaikannya.
+  if (chunks[0]?.id !== 'VP8X') chunks.unshift({ id: 'VP8X', data: simpleWebpHeader(chunks) });
+  chunks[0].data[0] |= 0x08;
+  chunks.push({ id: 'EXIF', data: buildStickerExif(packname, author, { avatar }) });
+  const body = Buffer.concat([Buffer.from('WEBP'), ...chunks.map(({ id, data }) => webpChunk(id, data))]);
+  const header = Buffer.alloc(8);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(body.length, 4);
+  return Buffer.concat([header, body]);
 }

@@ -72,7 +72,9 @@ Semua fitur penjaga dan welcome/goodbye nonaktif sampai admin grup mengaktifkann
 **Hiburan dan media tanpa API key**
 - **miniGames**: `!2048`, `!c4`, `!ranjau`, `!ular`, `!hangman`, `!tebakkode`, `!wordle`, `!anagram`, `!tebakemoji`. Hadiahnya koin, tanpa taruhan.
 - **audioEffects** (butuh ffmpeg): `!efekaudio` menampilkan semua efek; ada juga `!pitch` dan `!potongaudio`.
-- **textSticker** (butuh ffmpeg dan `@napi-rs/canvas`): `!brat`, `!brathitam`, `!brathijau`, `!bratvid`, `!attp`.
+- **textSticker** (butuh ffmpeg dan `@napi-rs/canvas`): `!brat`, `!brathitam`, `!brathijau`, `!bratvid`, `!bratpink`, `!bratrb`, `!attp`.
+- **characterSticker**: teks di papan karakter (`!bratanime`, `!bratpatrick`, `!bratgojo`, dan lainnya; tambah `vid` untuk versi bergerak, mis. `!bratgojovid`), `!qc [warna] <teks>`, `!smemevid`, `!tempelstiker`, `!kuncistiker`. Gambar karakter diunduh sekali lalu disimpan di `data/template-stiker`.
+- **stickerPacks**: `!tostickerpack <nama>` dari foto yang baru dikirim, `!stly` (Sticker.ly), `!fstik` (Telegram), dan `!pinpack` mencari pack online.
 - **soundSticker** (butuh ffmpeg): `!stikeraudio` membuat stiker bersuara dari foto, stiker, atau video (suara maksimal 29 detik).
 - **profile**: `!profil`, `!podium level/koin`, `!referral [kode]`. **profileLookup**: `!wastalk`, `!mcavatar`, `!stalkgd`. **report**: `!lapor`, `!runtime`, `!cekid`.
 

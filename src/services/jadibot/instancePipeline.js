@@ -46,6 +46,8 @@ const INSTANCE_PLUGIN_FILES = [
   'audioEffects',
   'textSticker',
   'soundSticker',
+  'characterSticker',
+  'stickerPacks',
   'profile',
   'profileLookup',
   'report',

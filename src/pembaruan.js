@@ -11,5 +11,6 @@ export const PEMBARUAN = [
       'Stiker dari video besar tidak gagal lagi',
       'Perintah saat mengisi data top up dan pesanan sudah dikenali'
     ]
-  }
+  },
+  { id: 2, perbaikan: ['Nama pack dan pembuat sekarang tampil di stiker bot'] }
 ];

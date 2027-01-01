@@ -579,7 +579,7 @@ async function handleMessage(message, socket) {
   // agar ID seperti #ABC123 tidak berubah jadi perintah. Perintah yang dikenal tetap jalan.
   const text = hasActiveInputSession(userJid) && !isKnownCommand(rawText) ? rawText : normalizeCommandPrefix(rawText);
   const interaction = extractInteraction(message);
-  const hasMedia = Boolean(message.message?.imageMessage || message.message?.documentMessage || message.message?.audioMessage);
+  const hasMedia = Boolean(message.message?.imageMessage || message.message?.documentMessage || message.message?.audioMessage || message.message?.videoMessage || message.message?.stickerMessage);
   if (!text && !interaction && !hasMedia && !isGroup) return;
   if (!isGroup) {
     logger.info({ jid, text: rawText.slice(0, 80) }, 'Pesan pribadi masuk');

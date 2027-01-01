@@ -17,6 +17,7 @@ import {
  * Perintah: sticker/stiker, toimg, tovideo, swm.
  */
 
+const ALIASES = { s: 'sticker', sgif: 'sticker', stickergif: 'sticker', stikergif: 'sticker', take: 'swm', colong: 'swm', stickerwm: 'swm', toimage: 'toimg', tomp4: 'tovideo', togif: 'tovideo' };
 const COMMANDS = new Set(['sticker', 'stiker', 'toimg', 'tovideo', 'swm']);
 const MEDIA_TYPES = ['imageMessage', 'videoMessage', 'stickerMessage', 'documentMessage'];
 
@@ -155,7 +156,7 @@ export default {
     const prefix = config.bot.prefix || '!';
     const textClean = String(text || '').trim();
     const parsed = parseGroupCommand(textClean, prefix);
-    const cmd = parsed?.cmd || (textClean.toLowerCase() === 'sticker' || textClean.toLowerCase() === 'stiker' ? textClean.toLowerCase() : '');
+    const cmd = ALIASES[parsed?.cmd] || parsed?.cmd || (textClean.toLowerCase() === 'sticker' || textClean.toLowerCase() === 'stiker' ? textClean.toLowerCase() : '');
     if (!COMMANDS.has(cmd)) return false;
     try {
       if (!parsed && !findMedia(ctx)) return false;

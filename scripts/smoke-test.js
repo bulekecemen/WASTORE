@@ -8501,8 +8501,12 @@ await test('review 91: fitur V10 terdaftar di satu menu dan nama perintahnya tid
   const { getMigrasiPlugins } = await import('../src/migrasi/loader.js');
   const migrated = new Set(getMigrasiPlugins().flatMap(({ config: item }) => [item.name, ...[].concat(item.alias || [])]));
   const inMenu = FEATURE_GROUPS.flatMap((group) => group.commands.map((entry) => entry.cmd));
-  for (const name of ['miniGames', 'audioEffects', 'textSticker', 'soundSticker', 'profile', 'profileLookup', 'report', 'botAccess', 'groupExtra']) {
+  for (const name of ['miniGames', 'audioEffects', 'textSticker', 'soundSticker', 'characterSticker', 'stickerPacks', 'profile', 'profileLookup', 'report', 'botAccess', 'groupExtra']) {
     assert.ok(plugins[name], `${name} dimuat`);
+    for (const alias of Object.keys(plugins[name].aliases || {})) {
+      assert.equal(migrated.has(alias), false, `${alias} bentrok dengan plugin migrasi`);
+      assert.equal(inMenu.includes(alias), false, `${alias} sudah menjadi perintah lain`);
+    }
     for (const cmd of plugins[name].commands) {
       assert.equal(migrated.has(cmd), false, `${cmd} bentrok dengan plugin migrasi`);
       const count = inMenu.filter((item) => item === cmd).length;
@@ -8959,7 +8963,7 @@ await test('review 103: selesai maintenance mengabari chat yang menunggu beserta
   assert.match(own, /dikirim juga ke 3 chat/);
   assert.deepEqual(out.map(([to]) => to), ['1@g.us', '3@s.whatsapp.net'], 'satu kali per chat, lanjut walau ada yang gagal');
   const [, text] = out[0];
-  assert.match(text, /Yang diperbaiki\*\n• sticker macet\n• menu grup\n• Perintah bisa diawali/);
+  assert.match(text, /Yang diperbaiki\*\n• sticker macet\n• menu grup\n• /);
   assert.match(text, /Fitur baru\*\n• \*!brat\*: Stiker teks brat\n\n/);
   assert.doesNotMatch(text, /dikirim juga/);
   const ownerCommands = FEATURE_GROUPS.filter((group) => group.ownerOnly).flatMap((group) => group.commands);
@@ -8984,6 +8988,102 @@ await test('review 103: selesai maintenance mengabari chat yang menunggu beserta
   assert.match(await run('!maintenance menu game off'), /akan diumumkan/);
   assert.match(await run('!maintenance off'), /• 🎮 Menu Game/);
   db.setSetting('jpm.delayMs', null);
+});
+
+await test('review 104: nama pack stiker ditulis di EXIF yang dibaca WhatsApp', async () => {
+  const simple = Buffer.concat([Buffer.from('RIFF'), Buffer.from([22, 0, 0, 0]), Buffer.from('WEBPVP8L'), Buffer.from([10, 0, 0, 0]), Buffer.from([0x2f, 0xff, 0xc1, 0x3f, 0x10, 0, 0, 0, 0, 0])]);
+  const read = (webp) => {
+    const at = webp.lastIndexOf('EXIF');
+    const exif = webp.subarray(at + 8, at + 8 + webp.readUInt32LE(at + 4));
+    assert.equal(exif.readUInt16LE(10), 0x5741);
+    return JSON.parse(exif.subarray(exif.readUInt32LE(18), exif.readUInt32LE(18) + exif.readUInt32LE(14)).toString('utf8'));
+  };
+  const once = stickerLib.addStickerExif(simple, { packname: 'Pack Ä', author: 'Aku' });
+  assert.equal(once.toString('ascii', 12, 16), 'VP8X', 'WebP sederhana mendapat header VP8X');
+  assert.equal(once[20] & 0x18, 0x18, 'tanda EXIF dan transparan');
+  assert.deepEqual([once.readUIntLE(24, 3) + 1, once.readUIntLE(27, 3) + 1], [512, 256]);
+  assert.equal(once.readUInt32LE(4), once.length - 8);
+  assert.equal(read(once)['sticker-pack-name'], 'Pack Ä');
+  const twice = stickerLib.addStickerExif(once, { packname: 'Baru', author: 'Kamu', avatar: true });
+  assert.equal(read(twice)['sticker-pack-publisher'], 'Kamu');
+  assert.equal(read(twice)['is-avatar-sticker'], 1);
+  assert.equal(twice.toString('latin1').split('EXIF').length, 2, 'EXIF lama diganti');
+});
+
+await test('review 105: stiker karakter, qc, tempel stiker, dan sticker pack', async () => {
+  const { isFfmpegAvailable } = await import('../src/services/ffmpeg.js');
+  const { loadCanvas } = await import('../src/services/canvas.js');
+  const { TEMPLATES } = await import('../src/services/templateStiker.js');
+  const { generateWAMessageContent } = await import('baileys');
+  const canvasLib = await loadCanvas();
+  const jid = '628900000105@s.whatsapp.net';
+  const run = async (plugin, text, extra = {}) => {
+    const start = sent.length;
+    const handled = await plugins[plugin].onMessage({ ...makeCtx(jid), message: { key: {}, message: {}, pushName: 'Tes' }, ...extra }, { text });
+    return { handled, out: sent.slice(start).map((entry) => entry.payload) };
+  };
+  assert.match((await run('characterSticker', '!qc')).out[0].text, /Warna: putih/);
+  assert.match((await run('characterSticker', '!bratgojo')).out[0].text, /!bratgojovid/);
+  assert.match((await run('stickerPacks', '!tostickerpack')).out[0].text, /Buat Sticker Pack/);
+  assert.match((await run('stickerPacks', '!stly')).out[0].text, /kata kunci/);
+  assert.equal((await run('characterSticker', '!bratxxvid halo')).handled, false);
+  const sticker = Buffer.concat([Buffer.from('RIFF'), Buffer.from([22, 0, 0, 0]), Buffer.from('WEBPVP8L'), Buffer.from([10, 0, 0, 0]), Buffer.from([0x2f, 0xff, 0xc1, 0x3f, 0x10, 0, 0, 0, 0, 0])]);
+  const stickerMessage = { stickerMessage: { mimetype: 'image/webp' } };
+  const quoted = { key: { id: 'PESAN', participant: jid }, sender: jid, message: stickerMessage };
+  await run('characterSticker', '!tempelstiker simpan', { quoted, downloadMedia: async () => sticker });
+  const attached = await run('characterSticker', '!stickerreply', { quoted: { ...quoted, message: { conversation: 'halo' } } });
+  assert.equal(attached.out[0].stickerReaction.key.id, 'PESAN');
+  if (!canvasLib || !(await isFfmpegAvailable())) return;
+
+  const canvas = canvasLib.createCanvas(200, 200);
+  const png = await canvas.encode('png');
+  canvas.getContext('2d').fillRect(0, 0, 100, 100);
+  const other = await canvas.encode('png');
+  let served = 0;
+  const realFetch = globalThis.fetch;
+  const downloads = [];
+  const cache = path.resolve('data/template-stiker');
+  const keep = fs.existsSync(cache);
+  const urls = Object.values(TEMPLATES).map((item) => item.url);
+  globalThis.fetch = async (url, options) => {
+    if (urls.includes(String(url))) {
+      downloads.push(url);
+      return new Response(png, { headers: { 'content-type': 'image/png' } });
+    }
+    if (String(url).startsWith('https://api.sticker.ly/v4/stickerPack/smartSearch')) return Response.json({ result: { stickerPacks: [{ name: 'Kucing', shareUrl: 'https://sticker.ly/s/ABC' }, { name: 'Anjing', shareUrl: 'https://sticker.ly/s/DEF' }] } });
+    if (String(url).startsWith('https://api.sticker.ly/v4/stickerPack/DEF')) return Response.json({ result: { resourceUrlPrefix: 'https://gambar.test/', stickers: [{ fileName: '1.png' }, { fileName: 'rusak.png' }] } });
+    if (String(url) === 'https://gambar.test/1.png') return new Response(png, { headers: { 'content-type': 'image/png' } });
+    if (String(url) === 'https://gambar.test/rusak.png') return new Response('', { status: 404 });
+    return realFetch(url, options);
+  };
+  try {
+    if (!keep) {
+      for (const text of ['!bratgojo halo dunia', '!bratgojovid halo dunia']) assert.ok(stickerLib.isWebp((await run('characterSticker', text)).out[0].sticker), text);
+      assert.equal(downloads.length, 1, 'gambar karakter diunduh sekali');
+    }
+    assert.ok(stickerLib.isWebp((await run('characterSticker', '!qc pink halo')).out[0].sticker));
+
+    const image = { key: {}, pushName: 'Tes', message: { imageMessage: { mimetype: 'image/png' } } };
+    for (let i = 0; i < 3; i += 1) assert.equal((await run('stickerPacks', '', { message: image })).handled, false, 'foto biasa tidak ditelan');
+    const made = await run('stickerPacks', '!tostickerpack Liburan', { downloadMedia: async () => ((served += 1) === 2 ? other : png) });
+    const pack = made.out[0].stickerPack;
+    assert.equal(pack.name, 'Liburan');
+    assert.equal(pack.stickers.length, 2, 'gambar kembar dibuang');
+    const content = await generateWAMessageContent({ stickerPack: pack }, { upload: async () => ({ mediaUrl: 'https://x.test', directPath: '/x' }), jid });
+    assert.ok(content.stickerPackMessage.stickers.length >= 1, 'diterima Baileys');
+    assert.match((await run('stickerPacks', '!tostickerpack')).out[0].text, /Buat Sticker Pack/, 'foto hanya dipakai sekali');
+
+    await run('stickerPacks', '!stly hewan');
+    assert.deepEqual(lastRows().map((row) => row.title), ['Kucing', 'Anjing']);
+    const start = sent.length;
+    assert.equal(await plugins.stickerPacks.onButton(makeCtx(jid), { id: 'cp:1' }), true);
+    assert.equal(sent[start].payload.stickerPack.stickers.length, 1, 'gambar rusak dilewati');
+    await plugins.stickerPacks.onButton(makeCtx(jid), { id: 'cp:1' });
+    assert.match(lastBody(), /kedaluwarsa/);
+  } finally {
+    globalThis.fetch = realFetch;
+    if (!keep) fs.rmSync(cache, { recursive: true, force: true });
+  }
 });
 
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);

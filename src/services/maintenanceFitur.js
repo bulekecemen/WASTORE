@@ -9,6 +9,10 @@ import { bareCommand, getAccess, noteWaiting, updateAccess } from './aksesBot.js
 const ALIASES = {
   stiker: 'sticker', hitung: 'calc', b64: 'base64', bilang: 'terbilang', convert: 'konversi', qr: 'qrcode', jamdunia: 'worldclock',
   remove: 'kick', tendang: 'kick', addmember: 'add', all: 'tagall', ht: 'hidetag', connect4: 'c4', minesweeper: 'ranjau', snake: 'ular',
+  s: 'sticker', sgif: 'sticker', stickergif: 'sticker', stikergif: 'sticker', take: 'swm', colong: 'swm', stickerwm: 'swm', toimage: 'toimg', tomp4: 'tovideo', togif: 'tovideo',
+  bratblack: 'brathitam', bratgreen: 'brathijau', bratgif: 'bratvid', bratvideo: 'bratvid', bratremovebg: 'bratrb',
+  qcstick: 'qc', memevid: 'smemevid', stickerreply: 'tempelstiker', slock: 'kuncistiker', bratanya: 'bratkarakter', bratwhite: 'bratkertas',
+  albumpack: 'tostickerpack', img2sp: 'tostickerpack', pack: 'tostickerpack', caristiker: 'stly', stickersearch: 'stly', telegramsticker: 'fstik',
   mastermind: 'tebakkode', stickeraudio: 'stikeraudio', audiosticker: 'stikeraudio', start: 'menu', mulai: 'menu', bantuan: 'help'
 };
 // Awalan ID tombol yang namanya berbeda dari perintahnya.
@@ -17,6 +21,7 @@ const MENU_BUTTONS = { 'menu:grouphelp': 'group', 'menu:gc': 'group', 'menu:owne
 
 const canonical = (name) => {
   const cmd = String(name || '').toLowerCase();
+  if (/^brat\w+vid$/.test(cmd)) return cmd.slice(0, -3);
   return ALIASES[cmd] || getMigrasiPlugin(cmd)?.config?.name?.toLowerCase() || cmd;
 };
 const groupOf = (cmd) => FEATURE_GROUPS.find((group) => group.commands.some((entry) => entry.cmd.toLowerCase() === cmd));

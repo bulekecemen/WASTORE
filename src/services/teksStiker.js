@@ -3,7 +3,7 @@ import { cardText, font, loadCanvas } from './canvas.js';
 
 const SIZE = 512;
 const PAD = 28;
-export const BRAT_THEMES = { putih: ['#ffffff', '#111111'], hitam: ['#0a0a0a', '#ffffff'], hijau: ['#8ace00', '#111111'] };
+export const BRAT_THEMES = { putih: ['#ffffff', '#111111'], hitam: ['#0a0a0a', '#ffffff'], hijau: ['#8ace00', '#111111'], pink: ['#f9a8d4', '#111111'] };
 
 function wrap(ctx, words, maxWidth) {
   const lines = [[]];
@@ -75,26 +75,33 @@ export async function renderBratFrames(text, theme = 'putih') {
   return [...frames, ...Array(3).fill(frames.at(-1))];
 }
 
+/** Teks putih bergaris tepi hitam tanpa latar. */
+export async function renderOutlined(text) {
+  const board = await prepare(text, 'Card Bold');
+  if (!board) return null;
+  drawOutlined(board, '#ffffff', '#000000');
+  return board.canvas.encode('png');
+}
+
+function drawOutlined({ ctx, size, lines }, color, outline) {
+  Object.assign(ctx, { textAlign: 'center', lineJoin: 'round', lineWidth: Math.max(4, size / 10), strokeStyle: outline, fillStyle: color });
+  const top = (SIZE - lines.length * size * 1.12) / 2;
+  ctx.clearRect(0, 0, SIZE, SIZE);
+  lines.forEach((line, row) => {
+    const y = top + (row + 0.5) * size * 1.12;
+    ctx.strokeText(line.join(' '), SIZE / 2, y);
+    ctx.fillText(line.join(' '), SIZE / 2, y);
+  });
+}
+
 /** Frame teks transparan dengan warna yang berganti. */
 export async function renderRainbowFrames(text) {
   const board = await prepare(text, 'Card Bold');
   if (!board) return null;
-  const { canvas, ctx, size, lines } = board;
-  ctx.textAlign = 'center';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = Math.max(4, size / 10);
-  ctx.strokeStyle = '#ffffff';
-  const top = (SIZE - lines.length * size * 1.12) / 2;
   const frames = [];
   for (let hue = 0; hue < 360; hue += 45) {
-    ctx.clearRect(0, 0, SIZE, SIZE);
-    ctx.fillStyle = `hsl(${hue}, 90%, 50%)`;
-    lines.forEach((line, row) => {
-      const y = top + (row + 0.5) * size * 1.12;
-      ctx.strokeText(line.join(' '), SIZE / 2, y);
-      ctx.fillText(line.join(' '), SIZE / 2, y);
-    });
-    frames.push(await canvas.encode('png'));
+    drawOutlined(board, `hsl(${hue}, 90%, 50%)`, '#ffffff');
+    frames.push(await board.canvas.encode('png'));
   }
   return frames;
 }
