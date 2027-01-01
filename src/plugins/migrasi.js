@@ -4,7 +4,9 @@
  */
 import config from '../../config.js';
 import { groupCommandPrefixes } from '../services/groupStore.js';
+import sourceConfig from '../migrasi/adapters/config.js';
 import { createMessage } from '../migrasi/adapters/message.js';
+import { getDatabase } from '../migrasi/compat/lib/database.js';
 import { getMigrasiPlugin, loadMigrasiPlugins, getMigrasiPlugins } from '../migrasi/loader.js';
 import { getSession } from '../migrasi/compat/lib/game-data.js';
 
@@ -46,6 +48,49 @@ function friendlyError(parsed, ctx, error) {
   return `⚠️ Perintah *${parsed.prefix}${parsed.command}* gagal dijalankan. Coba lagi nanti atau hubungi owner bot.`;
 }
 
+/** Syarat akses dari config plugin. Mengembalikan alasan penolakan atau null. */
+export function accessDenied(pluginConfig, ctx) {
+  if (pluginConfig.isOwner && !ctx.isOwner) return '❌ Perintah ini khusus owner.';
+  if (pluginConfig.isGroup && !ctx.isGroup) return '❌ Perintah ini hanya untuk grup.';
+  if (pluginConfig.isPrivate && ctx.isGroup) return '❌ Perintah ini hanya untuk chat pribadi.';
+  if (pluginConfig.isAdmin && ctx.isGroup && !ctx.isAdmin && !ctx.isOwner) return '❌ Perintah ini khusus admin grup.';
+  if (pluginConfig.isBotAdmin && ctx.isGroup && !ctx.botIsAdmin) return '❌ Jadikan bot admin grup dulu.';
+  return null;
+}
+
+/** Plugin sumber menganggap data pengguna dan grup sudah ada saat handler jalan. */
+function prepareDatabase(ctx, sender) {
+  const db = getDatabase();
+  if (!db.getUser(sender)) db.setUser(sender, { name: ctx.message?.pushName });
+  if (ctx.isGroup && !db.getGroup(ctx.jid)) db.setGroup(ctx.jid, { name: ctx.groupMetadata?.subject || '' });
+  return db;
+}
+
+/** Plugin yang menyimpan sesi jawabannya sendiri, bukan lewat game-data. */
+const OWN_SESSION_PLUGINS = ['daftar', 'tembak', 'suitpvp', 'dungeon', 'kyubigame', 'sulap', 'confess'];
+
+/** Teruskan pesan biasa ke plugin yang sedang menunggu jawaban di chat ini. */
+async function handleAnswer(ctx, rawText) {
+  if (!rawText) return false;
+  const session = getSession(ctx.jid);
+  const gameType = String(session?.gameType || '').toLowerCase();
+  const candidates = [
+    session && getMigrasiPlugins().find((item) => item.answerHandler && String(item.config.name).toLowerCase() === gameType),
+    ...OWN_SESSION_PLUGINS.map((name) => getMigrasiPlugin(name))
+  ].filter((plugin) => typeof plugin?.answerHandler === 'function');
+  if (!candidates.length) return false;
+  const m = createMessage(ctx, { command: '', prefix: config.bot.prefix, text: rawText, args: rawText.split(/\s+/) });
+  m.body = rawText;
+  for (const plugin of candidates) {
+    try {
+      if (await plugin.answerHandler(m, m.sock)) return true;
+    } catch (error) {
+      console.warn(`[migrasi] jawaban ${plugin.config.name} gagal: ${error.message}`);
+    }
+  }
+  return false;
+}
+
 export default {
   name: 'migrasi',
   description: 'Perintah tambahan hasil migrasi fitur bot (format plugin adaptor).',
@@ -58,27 +103,13 @@ export default {
     await loadMigrasiPlugins();
     const parsed = parseCommand(text);
     if (!parsed) {
-      // Jawaban game aktif: teruskan ke answerHandler plugin game yang sesinya jalan.
-      const session = getSession(ctx.jid);
-      if (!session) return false;
-      const gamePlugin = getMigrasiPlugins().find(
-        (item) => typeof item.answerHandler === 'function' && String(item.config?.name || '').toLowerCase() === String(session.gameType).toLowerCase()
-      );
-      if (!gamePlugin) return false;
-      const rawText = String(text || '').trim();
-      const prefix = config.bot.prefix;
-      const answerMessage = createMessage(ctx, { command: '', prefix, text: rawText, args: rawText ? rawText.split(/\s+/) : [] });
-      answerMessage.body = rawText;
-      try {
-        return Boolean(await gamePlugin.answerHandler(answerMessage, answerMessage.sock));
-      } catch {
-        return false;
-      }
+      return handleAnswer(ctx, String(text || '').trim());
     }
     const plugin = getMigrasiPlugin(parsed.command);
     if (!plugin) return false;
-    if (plugin.config.isOwner && !ctx.isOwner) {
-      await sendSafe(ctx, '❌ Perintah ini khusus owner.');
+    const denied = accessDenied(plugin.config, ctx);
+    if (denied) {
+      await sendSafe(ctx, denied);
       return true;
     }
 
@@ -104,8 +135,10 @@ export default {
     try {
       await plugin.handler(m, {
         sock: m.sock,
+        conn: m.sock,
         store: null,
-        config,
+        db: prepareDatabase(ctx, m.sender),
+        config: sourceConfig,
         args: parsed.args,
         text: parsed.text,
         usedPrefix: parsed.prefix,

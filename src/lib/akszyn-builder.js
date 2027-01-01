@@ -2554,8 +2554,6 @@ class AIRich extends BaseBuilder {
 			const { buttons, ...rest } = item;
 
 			return {
-				__typename: Typenames.QUOTA_UPSELL,
-
 				...rest,
 
 				...(buttons !== undefined && {

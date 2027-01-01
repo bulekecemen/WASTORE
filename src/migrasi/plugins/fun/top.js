@@ -32,7 +32,7 @@ async function handler(m, { sock }) {
         const participants = groupMeta.participants || []
         
         const members = participants
-            .map(p => p.jid)
+            .map(p => p.id || p.jid)
             .filter(id => id && id !== sock.user?.id?.split(':')[0] + '@s.whatsapp.net')
         
         if (members.length < 2) {

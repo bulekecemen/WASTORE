@@ -1,9 +1,6 @@
 import config from '../../adapters/config.js'
 import te from '../../compat/lib/error.js'
 
-// Gambar default (aset "bot" di config.js, host cdn.bot.invalid)
-const DEFAULT_IMG = 'https://cdn.bot.invalid/D3tx-RvMzG.jpg'
-
 // Cache sementara (hilang saat bot restart): jid channel -> foto & info dari link
 const channelCache = new Map()
 
@@ -201,7 +198,7 @@ async function handler(m, { sock }) {
         const chVerified = metadata.verification === 'VERIFIED' ? '✓ Verified' : (metadata.fallback ? '—' : 'Unverified')
         const chCreated = metadata.fallback ? '—' : formatDate(metadata.creation_time)
         const hasPic = metadata.preview && metadata.preview !== 'https://mmg.whatsapp.net'
-        const chPic = hasPic ? metadata.preview : DEFAULT_IMG
+        const chPic = hasPic ? metadata.preview : null
 
         const descPreview = truncate(chDesc, 120)
 

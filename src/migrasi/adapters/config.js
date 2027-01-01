@@ -144,23 +144,7 @@ const base = {
 };
 
 for (const key of [
-  'APIkey',
-  'pterodactyl',
-  'digitalocean',
-  'alipshop',
-  'alip',
-  'vercel',
-  'nokos',
-  'jasaotp',
-  'numlookup',
-  'geminiApiKey',
-  'autoaiPersonas',
   'groupProtection',
-  'yusufPayment',
-  'meldapay',
-  'austinpay',
-  'pakasir',
-  'zanspiw',
   'ui',
   'autoSession',
   'admin',

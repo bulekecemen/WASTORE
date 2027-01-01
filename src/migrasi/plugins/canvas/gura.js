@@ -1,5 +1,4 @@
-import axios from '../../compat/vendor/axios.js'
-import { f } from '../../compat/lib/http.js'
+import { uploadImage } from '../../compat/lib/uploader.js'
 import te from '../../compat/lib/error.js'
 const pluginConfig = {
     name: 'gura',
@@ -37,14 +36,7 @@ async function handler(m, { sock }) {
     
     try {
         const buffer = await downloadFn()
-        const formData = new FormData()
-        formData.append('file', new Blob([buffer]), 'image.jpg')
-        
-        const uploadRes = await axios.post('https://c.termai.cc/api/upload?key=AIzaBj7z2z3xBjsk', formData, {
-            headers: { 'Content-Type': 'multipart/form-data' }
-        })
-        
-        let imageUrl = uploadRes.data.data.url
+        const imageUrl = await uploadImage(buffer)
         
         await sock.sendMedia(m.chat, `https://api.nexray.web.id/canvas/gura?url=${encodeURIComponent(imageUrl)}`, null, m, {
             type: 'image',

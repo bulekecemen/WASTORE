@@ -17,7 +17,7 @@ async function handler(m, { sock }) {
     if (!m.isGroup) return m.reply(config.messages.groupOnly);
     const groupMetadata = m.groupMetadata;
     const participants = groupMetadata.participants;
-    const member = participants.map(u => u.jid);
+    const member = participants.map(u => u.id || u.jid).filter(Boolean);
     const orang1 = member[Math.floor(Math.random() * member.length)];
     const orang2 = member[Math.floor(Math.random() * member.length)];
     const text = `@${orang1.split('@')[0]} *Nge gay sama* @${orang2.split('@')[0]}`;

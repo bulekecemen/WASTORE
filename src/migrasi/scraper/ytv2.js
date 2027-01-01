@@ -1,10 +1,9 @@
 // YouTube Downloader V2 (savetube).
 // HARGAI WOY JANGAN DIHAPUS! Skrep by JH a.k.a DHIKA - FIONY BOT. Credits to all Fiony's Bot Admin.
-// Jalan langsung di bot (port dari lib/jhdl.js); kalau gagal, cadangannya API Cloud /downloader/youtubev2.
+// Jalan langsung di bot (port dari lib/jhdl.js).
 import axios from "../compat/vendor/axios.js";
 import crypto from "crypto";
 
-const API = "https://api.bot.invalid/downloader/youtubev2";
 const YT_RE = /(^|\/\/|\.)(youtube\.com|youtu\.be)\//i;
 const ST_KEY = "C5D58EF67A7584E4A29F6C35BBC4EB12";
 const ST_HEADERS = {
@@ -65,35 +64,17 @@ async function viaLocal(url, format, signal) {
   return { download, title: meta.title, thumbnail: meta.thumbnail, duration: meta.duration, format: isAudio ? "mp3" : "mp4", quality };
 }
 
-async function viaApi(url, format, signal) {
-  const isAudio = format === "mp3";
-  const params = { url };
-  if (!isAudio) params.quality = String(format);
-  const { data } = await axios.get(API, { params, timeout: 60000, signal }).catch((e) => {
-    throw new Error(e.response?.data?.error || e.response?.data?.message || e.message);
-  });
-  if (!data?.status) throw new Error(data?.error || data?.message || "gagal");
-  const r = data.result || {};
-  const pick = isAudio ? r.audio : r.video;
-  if (!pick?.downloadUrl) throw new Error(`link ${isAudio ? "audio" : "video"} kosong`);
-  return { download: pick.downloadUrl, title: r.title, thumbnail: r.thumbnail, duration: r.duration, format: isAudio ? "mp3" : "mp4", quality: pick.quality };
-}
-
 /**
  * @param {string} videoUrl  link YouTube
  * @param {string} format    "mp3" -> audio, angka ("360"/"480"/"720") -> video
  */
 export async function ytV2(videoUrl, format = "mp3", { signal } = {}) {
-  const errs = [];
-  for (const [name, fn] of [["savetube", viaLocal], ["api-cloud", viaApi]]) {
-    try {
-      return await fn(videoUrl, format, signal);
-    } catch (e) {
-      if (signal?.aborted) throw new Error("Dibatalkan");
-      errs.push(`${name}: ${e.message}`);
-    }
+  try {
+    return await viaLocal(videoUrl, format, signal);
+  } catch (e) {
+    if (signal?.aborted) throw new Error("Dibatalkan");
+    throw new Error(`youtubev2: savetube: ${e.message}`);
   }
-  throw new Error(`youtubev2: ${errs.join(" | ")}`);
 }
 
 export default ytV2;

@@ -1,7 +1,6 @@
 import { ytSearch } from "../../scraper/ytsearch-safe.js";
 import { generateWAMessageFromContent, proto } from "../../compat/vendor/baileys.js";
 import axios from "../../compat/vendor/axios.js";
-import { sharp } from "../../compat/lib/lazy.js";
 
 const pluginConfig = {
   name: "yts",
@@ -38,7 +37,7 @@ async function handler(m, { sock, text }) {
     const firstVideo = videos[0];
 
     const imageResponse = await axios.get(firstVideo.thumbnail, { responseType: "arraybuffer" });
-    const thumbnailBuffer = await sharp(imageResponse.data).resize(300, 170).jpeg().toBuffer();
+    const thumbnailBuffer = Buffer.from(imageResponse.data);
 
     const contentText = `✨ *HASIL PENCARIAN YOUTUBE* ✨
 

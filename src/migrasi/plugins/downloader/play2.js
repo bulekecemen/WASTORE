@@ -392,35 +392,6 @@ async function downloadAudioBuffer(url, { timeoutMs = 90000 } = {}) {
   return buffer;
 }
 
-/* Sumber 2: Gencipta API — MP3 langsung atau JSON + link.
-   Key diambil dari config.APIkey.gencipta; kalau belum diisi, sumber ini otomatis dilewati. */
-async function genciptaBuffer(ytUrl) {
-  const key = config?.APIkey?.gencipta || null;
-  if (!key) throw new Error('API key Gencipta tidak tersedia');
-
-  const res = await fetch(`https://gateway.gencipta.com/api/downloader/ytmp3?url=${encodeURIComponent(ytUrl)}`, {
-    headers: {
-      Accept: 'application/json, audio/*, */*',
-      Authorization: `Bearer ${key}`,
-      'User-Agent': HEADERS['User-Agent']
-    },
-    signal: AbortSignal.timeout(90000)
-  });
-
-  const ct = String(res.headers.get('content-type') || '');
-  if (ct.includes('audio') || ct.includes('octet-stream')) {
-    const b = Buffer.from(await res.arrayBuffer());
-    if (b.length < 1000) throw new Error('Audio Gencipta kosong');
-    return b;
-  }
-
-  let data = {};
-  try { data = JSON.parse(Buffer.from(await res.arrayBuffer()).toString('utf8')); } catch {}
-  const link = data?.data?.audio?.download?.downloadUrl || data?.data?.downloadUrl || data?.url;
-  if (!link) throw new Error(data?.error || data?.message || `Gencipta HTTP ${res.status}`);
-  return downloadAudioBuffer(link);
-}
-
 /* Sumber 3: scraper ytmp3.mobi (src/scraper/ytdl.js) */
 async function scraperBuffer(ytUrl) {
   let ytdl = null;

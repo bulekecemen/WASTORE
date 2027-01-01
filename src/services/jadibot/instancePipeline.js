@@ -37,9 +37,7 @@ import { welcomeText } from '../../plugins/menu.js';
 const INSTANCE_PLUGIN_FILES = [
   'tools',
   'sticker',
-  'vamx',
   'entertainment',
-  'qc',
   'rvo',
   'channel',
   'owner',

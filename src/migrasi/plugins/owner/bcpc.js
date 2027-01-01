@@ -83,37 +83,10 @@ async function handler(m, { sock }) {
     const privateJids = new Set();
     const botNum = sock.user?.id?.split(":")[0] || "";
 
-    const chatsMap = sock.store?.chats;
-    if (chatsMap) {
-      for (const [jid] of chatsMap.entries()) {
-        const decoded = decodeAndNormalize(jid);
-        if (decoded && decoded.endsWith("@s.whatsapp.net")) {
-          const num = decoded.split("@")[0];
-          if (num !== botNum) privateJids.add(decoded);
-        }
-      }
-    }
-
-    const messagesMap = sock.store?.messages;
-    if (messagesMap) {
-      for (const [jid] of messagesMap.entries()) {
-        const decoded = decodeAndNormalize(jid);
-        if (decoded && decoded.endsWith("@s.whatsapp.net")) {
-          const num = decoded.split("@")[0];
-          if (num !== botNum) privateJids.add(decoded);
-        }
-      }
-    }
-
-    const contactsObj = sock.store?.contacts;
-    if (contactsObj) {
-      for (const jid of Object.keys(contactsObj)) {
-        const decoded = decodeAndNormalize(jid);
-        if (decoded && decoded.endsWith("@s.whatsapp.net")) {
-          const num = decoded.split("@")[0];
-          if (num !== botNum) privateJids.add(decoded);
-        }
-      }
+    // Bot ini tidak menyimpan daftar chat, jadi target diambil dari data pengguna.
+    for (const jid of Object.keys(db.getAllUsers())) {
+      const decoded = decodeAndNormalize(jid);
+      if (decoded?.endsWith("@s.whatsapp.net") && decoded.split("@")[0] !== botNum) privateJids.add(decoded);
     }
 
     if (privateJids.size === 0) {

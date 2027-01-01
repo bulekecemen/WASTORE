@@ -3,7 +3,6 @@ import { getDatabase } from "../../compat/lib/database.js";
 import { getRole } from "./level.js";
 import { getUserStatusLabel } from "../../compat/lib/level.js";
 import config from "../../adapters/config.js";
-import { isPremiumGroup } from "../../compat/lib/premium-group.js";
 
 const DEFAULT_ENERGI = config.energi?.default ?? 25;
 const EXP_PER_LEVEL = 10000;
@@ -55,16 +54,8 @@ async function getImageBase64(url, width = 200, quality = 70) {
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const buffer = Buffer.from(await res.arrayBuffer());
-    try {
-      const sharp = (await import('../../compat/vendor/sharp.js')).default;
-      const compressed = await sharp(buffer)
-        .resize(width, width, { fit: 'cover', position: 'centre' })
-        .jpeg({ quality })
-        .toBuffer();
-      return `data:image/jpeg;base64,${compressed.toString('base64')}`;
-    } catch {
-      return `data:image/png;base64,${buffer.toString('base64')}`;
-    }
+    const mime = res.headers.get('content-type')?.split(';')[0] || 'image/jpeg';
+    return `data:${mime};base64,${buffer.toString('base64')}`;
   } catch {
     return `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#f3e8ff"/><text x="100" y="110" font-size="60" text-anchor="middle" fill="#7c3aed">?</text></svg>').toString('base64')}`;
   }
@@ -402,7 +393,7 @@ async function handler(m, { sock }) {
     const role = getRole(userLevel);
 
     const isOwnerUser = config.isOwner ? config.isOwner(target) : false;
-    const isPremiumUser = (config.isPremium ? config.isPremium(target) : false) || (m.isGroup && isPremiumGroup(m.chat));
+    const isPremiumUser = (config.isPremium ? config.isPremium(target) : false);
     const vipActive = isVipActive(user);
 
     const { label: statusLabel } = getUserStatusLabel({

@@ -22,11 +22,6 @@ const pluginConfig = {
 }
 
 // Core mencari koneksi lewat global.__sock untuk memasang hook auto react + perekam stiker masuk.
-// Bot ini menyimpannya di global.sock, jadi disalin sekali begitu tersedia.
-const link = setInterval(() => {
-    if (global.sock && global.__sock !== global.sock) global.__sock = global.sock
-}, 2000)
-if (link.unref) link.unref()
 
 const hasQuotedCtx = (msg) =>
     !!msg && Object.values(msg).some(v => v && typeof v === 'object' && v.contextInfo && v.contextInfo.quotedMessage)
@@ -62,7 +57,8 @@ async function handler(m, { sock }) {
         ? m.args.map(String)
         : String(m.text || '').trim().split(/\s+/).filter(Boolean)
     try {
-        await core.execute(sock || global.sock, rawOf(m, args), args)
+        global.__sock = sock
+        await core.execute(sock, rawOf(m, args), args)
     } catch (err) {
         console.error('[rstc] gagal:', err)
         return m.reply(te(m.prefix, m.command, m.pushName))

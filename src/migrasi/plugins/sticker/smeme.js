@@ -1,10 +1,6 @@
 import FormData from '../../compat/vendor/form-data.js'
-import { sharp as _sharp } from '../../compat/lib/lazy.js';
 import axios from "../../compat/vendor/axios.js";
 
-function getSharp() {
-  return _sharp;
-}
 import fs from "fs";
 import path from "path";
 import { config } from "../../adapters/config.js";
@@ -53,31 +49,10 @@ async function handler(m, { sock }) {
       m.react("❌");
       return m.reply(`❌ *ɢᴀɢᴀʟ*\n\n> Gagal mengunduh media`);
     }
-    let imageBuffer;
-    try {
-      const sharp = await getSharp();
-      const srcMeta = await sharp(mediaBuffer).metadata();
-      const w = srcMeta.width || 1;
-      const h = srcMeta.height || 1;
-      const ratio = w / h;
-      const isSquareish = Math.abs(ratio - 1) < 0.05;
-      const is16by9 = Math.abs(ratio - 16 / 9) < 0.05 || Math.abs(ratio - 9 / 16) < 0.05;
-      const fit = isSquareish || is16by9 ? "contain" : "cover";
-      imageBuffer = await sharp(mediaBuffer)
-        .resize(512, 512, {
-          fit,
-          background: { r: 0, g: 0, b: 0, alpha: 0 },
-        })
-        .png()
-        .toBuffer();
-    } catch (e) {
-      console.log("[SMEME] Sharp resize failed:", e.message);
-      imageBuffer = mediaBuffer;
-    }
     let imageUrl;
     try {
       const form = new FormData();
-      form.append("file", imageBuffer, {
+      form.append("file", mediaBuffer, {
         filename: "meme.png",
         contentType: "image/png",
       });
@@ -120,22 +95,7 @@ async function handler(m, { sock }) {
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
       },
     });
-    let buffer = Buffer.from(response.data);
-    try {
-      const sharp = await getSharp();
-      const memeMeta = await sharp(buffer).metadata();
-      const mw = memeMeta.width;
-      const mh = memeMeta.height;
-      if (mw && mh) {
-        const watermarkPx = Math.max(20, Math.round(mh * 0.045));
-        buffer = await sharp(buffer)
-          .extract({ left: 0, top: 0, width: mw, height: mh - watermarkPx })
-          .png()
-          .toBuffer();
-      }
-    } catch (e) {
-      console.log("[SMEME] Watermark crop failed:", e.message);
-    }
+    const buffer = Buffer.from(response.data);
     await sock.sendImageAsSticker(m.chat, buffer, m, {
       packname: config.sticker?.packname || "Upstream-AI",
       author: config.sticker?.author || "Bot",

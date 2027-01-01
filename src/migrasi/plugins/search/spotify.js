@@ -1,7 +1,6 @@
 import axios from "../../compat/vendor/axios.js";
 import te from "../../compat/lib/error.js";
 import { generateWAMessageFromContent } from "../../compat/vendor/baileys.js";
-import { sharp } from "../../compat/lib/lazy.js";
 
 const pluginConfig = {
   name: "spotify",
@@ -52,7 +51,7 @@ async function handler(m, { sock, text }) {
     let thumbnailBuffer = null;
     try {
       const imageResponse = await axios.get(firstResult.thumbnail, { responseType: "arraybuffer" });
-      thumbnailBuffer = await sharp(imageResponse.data).resize(300, 170).jpeg().toBuffer();
+      thumbnailBuffer = Buffer.from(imageResponse.data);
     } catch (e) {
     }
 

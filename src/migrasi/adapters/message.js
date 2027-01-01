@@ -2,6 +2,7 @@
  * Adapter objek `m` (gaya plugin sumber) ke ctx plugin bot ini.
  */
 import config from '../../../config.js';
+import { wrapSock } from './socket.js';
 
 const getType = (content = {}) => Object.keys(content).find((key) => key !== 'messageContextInfo') || null;
 
@@ -34,22 +35,6 @@ async function download(message, sock) {
   } catch {
     return null;
   }
-}
-
-function wrapSock(rawSock) {
-  if (!rawSock) return rawSock;
-  return new Proxy(rawSock, {
-    get(target, prop) {
-      if (prop === 'sendPreview') {
-        return async (jid, data = {}, options = {}) => {
-          const text = [data.title, data.description, data.caption].filter(Boolean).join('\n');
-          return target.sendMessage(jid, { text }, options?.quoted ? { quoted: options.quoted } : {});
-        };
-      }
-      const value = target[prop];
-      return typeof value === 'function' ? value.bind(target) : value;
-    }
-  });
 }
 
 export function createMessage(ctx, { command, prefix, text = '', args = [] }) {

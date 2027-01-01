@@ -39,6 +39,11 @@ class Database {
     this.ready = true;
   }
 
+  // Plugin sumber membaca data lewat `db.db.data`.
+  get db() {
+    return this;
+  }
+
   _persist() {
     migrasiStore.set('db', this.data);
   }

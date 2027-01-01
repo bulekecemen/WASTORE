@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import FormDataWrapper from './form-data.js';
 
 class AxiosError extends Error {
@@ -101,7 +102,7 @@ async function request(configOrUrl, maybeConfig = {}) {
   try {
     if (responseType === 'arraybuffer') data = await response.arrayBuffer();
     else if (responseType === 'buffer') data = Buffer.from(await response.arrayBuffer());
-    else if (responseType === 'stream') data = response.body;
+    else if (responseType === 'stream') data = response.body ? Readable.fromWeb(response.body) : Readable.from([]);
     else if (responseType === 'text' || responseType === 'document') data = await response.text();
     else {
       const text = await response.text();

@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import crypto from 'node:crypto';
 
 process.env.PAYMENT_API_KEY = 'test_key_smoke';
@@ -52,7 +53,6 @@ const groupSecurity = await import('../src/services/groupSecurity.js');
 const stickerLib = await import('../src/services/sticker.js');
 const entertainmentLib = await import('../src/lib/entertainment.js');
 const entertainmentModule = await import('../src/plugins/entertainment.js');
-const vamxModule = await import('../src/plugins/vamx.js');
 const rentalModule = await import('../src/plugins/rental.js');
 const rentalService = await import('../src/services/rental.js');
 const { createAntibanQueue } = await import('../src/services/antiban.js');
@@ -3896,7 +3896,7 @@ await test('groupSecurity: temagc and jadwalgc', async () => {
   }
 });
 
-console.log('\n▶ Sticker, Vamx, hiburan, owner tools, sewa');
+console.log('\n▶ Sticker, hiburan, owner tools, sewa');
 
 function makeToolCtx(jid = '628900000100@s.whatsapp.net') {
   const ctx = makeCtx(jid);
@@ -3958,85 +3958,6 @@ await test('sticker: image -> webp, swm exif, toimg, tovideo, error jelas', asyn
   sent.length = 0;
   await plugins.sticker.onMessage(ctx, { text: '!sticker', message: ctx.message });
   assert.match(lastBody(), /tidak didukung/i);
-});
-
-await test('vamx: ai, play, tiktok memakai helper VamxAPI dengan fetch tiruan', async () => {
-  const originalFetch = globalThis.fetch;
-  const originalKey = config.APIkey.vamx;
-  config.APIkey.vamx = 'test_vamx_key';
-  vamxModule.resetVamxCooldown();
-  globalThis.fetch = async (input, options = {}) => {
-    const url = new URL(String(input));
-    if (url.hostname === 'vamxapi.my.id') {
-      if (url.searchParams.get('apikey') !== 'test_vamx_key') {
-        return json(401, { status: false, message: 'API key salah' });
-      }
-      if (url.pathname === '/api/v1/ai/llama') {
-        return json(200, { status: true, result: { message: 'Halo dari AI' } });
-      }
-      if (url.pathname === '/api/v1/search/youtube') {
-        return json(200, {
-          status: true,
-          result: { items: [{ title: 'Lagu Tes', url: 'https://youtu.be/x', author: { name: 'Penyanyi' }, duration: '3:00', thumbnail: '' }] }
-        });
-      }
-      if (url.pathname === '/api/v1/download/youtube') {
-        return json(200, { status: true, result: { audios: [{ url: 'https://cdn.test/a.mp3' }] } });
-      }
-      if (url.pathname === '/api/v1/download/tiktok') {
-        return json(200, {
-          status: true,
-          result: { type: 'video', title: 'TikTok Tes', author: 'Kreator', downloads: { video: 'https://cdn.test/v.mp4' } }
-        });
-      }
-      return json(200, { status: true, result: {} });
-    }
-    if (url.hostname === 'cdn.test') {
-      return new Response(new Uint8Array([1, 2, 3, 4, 5, 6]), { status: 200 });
-    }
-    throw new Error(`URL tidak diharapkan: ${input}`);
-  };
-
-  try {
-    const jid = '628900000102@s.whatsapp.net';
-    const ctx = makeToolCtx(jid);
-
-    sent.length = 0;
-    assert.equal(await plugins.vamx.onMessage(ctx, { text: '!ai halo apa kabar', message: ctx.message }), true);
-    assert.match(lastBody(), /Halo dari AI/);
-
-    sent.length = 0;
-    await plugins.vamx.onMessage(ctx, { text: '.play Lagu Tes', message: ctx.message });
-    assert.ok(sent.some((entry) => Buffer.isBuffer(entry.payload?.audio)), 'audio harus dikirim');
-    assert.match(textsSince(0), /Lagu Tes/);
-
-    // Cooldown mencegah spam.
-    sent.length = 0;
-    await plugins.vamx.onMessage(ctx, { text: '.play Lagu Tes', message: ctx.message });
-    assert.match(lastBody(), /Tunggu sebentar/);
-    vamxModule.resetVamxCooldown();
-
-    sent.length = 0;
-    await plugins.vamx.onMessage(ctx, { text: '!tiktok https://contoh.com/x', message: ctx.message });
-    assert.match(lastBody(), /link TikTok yang valid/i);
-    vamxModule.resetVamxCooldown();
-
-    sent.length = 0;
-    await plugins.vamx.onMessage(ctx, { text: '!tiktok https://www.tiktok.com/@a/video/1', message: ctx.message });
-    assert.ok(sent.some((entry) => Buffer.isBuffer(entry.payload?.video)), 'video TikTok harus dikirim');
-    assert.match(textsSince(0), /TikTok Tes/);
-
-    // API key tidak boleh muncul di pesan.
-    vamxModule.resetVamxCooldown();
-    config.APIkey.vamx = 'salah_key';
-    sent.length = 0;
-    await plugins.vamx.onMessage(ctx, { text: '!ai tes', message: ctx.message });
-    assert.ok(!textsSince(0).includes('salah_key'));
-  } finally {
-    globalThis.fetch = originalFetch;
-    config.APIkey.vamx = originalKey;
-    vamxModule.resetVamxCooldown();
-  }
 });
 
 await test('entertainment: semua perintah lokal berjalan dan kuis bisa dijawab', async () => {
@@ -4347,7 +4268,7 @@ await test('sewa: paket, mode sewa, keluar otomatis', async () => {
 });
 
 await test('fitur nonaktif: semua plugin baru tidak diproses', async () => {
-  const flags = ['sticker', 'vamx', 'entertainment', 'rental', 'ownerTools', 'tools', 'groupSecurity'];
+  const flags = ['sticker', 'entertainment', 'rental', 'ownerTools', 'tools', 'groupSecurity'];
   const original = Object.fromEntries(flags.map((flag) => [flag, config.features[flag]]));
   const jid = '628900000108@s.whatsapp.net';
   let downloads = 0;
@@ -4369,7 +4290,6 @@ await test('fitur nonaktif: semua plugin baru tidak diproses', async () => {
       key: { remoteJid: jid, id: 'OFF-1' },
       message: { imageMessage: { mimetype: 'image/png' } }
     };
-    const vamxCtx = makeToolCtx(jid);
     const entertainmentCtx = makeToolCtx(jid);
     const rentalCtx = makeToolCtx(jid);
     const ownerToolsCtx = makeCtx('6281234567890@s.whatsapp.net');
@@ -4380,9 +4300,6 @@ await test('fitur nonaktif: semua plugin baru tidak diproses', async () => {
     const cases = [
       ['sticker', stickerCtx, '!sticker'],
       ['sticker', stickerCtx, '!swm Pack | Author'],
-      ['vamx', vamxCtx, '!ai halo'],
-      ['vamx', vamxCtx, '!play Lagu'],
-      ['vamx', vamxCtx, '!tiktok https://www.tiktok.com/@a/video/1'],
       ['entertainment', entertainmentCtx, '!quotes'],
       ['entertainment', entertainmentCtx, '!kerangajaib apa kabar'],
       ['entertainment', entertainmentCtx, '!kuis'],
@@ -4408,7 +4325,7 @@ await test('fitur nonaktif: semua plugin baru tidak diproses', async () => {
       assert.equal(sent.length, 0, `${name} tidak boleh membalas saat nonaktif`);
     }
     assert.equal(downloads, 0, 'media tidak boleh diunduh saat sticker nonaktif');
-    assert.equal(fetches, 0, 'API Vamx tidak boleh dipanggil saat vamx nonaktif');
+    assert.equal(fetches, 0, 'tidak ada fetch saat fitur nonaktif');
 
     // Rental nonaktif: pengingat tidak dikirim.
     db.setRental('1203630000100@g.us', { groupJid: '1203630000100@g.us', name: 'Nonaktif', expiresAt: Date.now() + 1000 });
@@ -7561,7 +7478,7 @@ await test('review 56: perintah hasil migrasi penuh jalan dengan prefix dan data
   const migrasiNames = new Set(getMigrasiPlugins().map((plugin) => plugin.config.name));
   assert.equal(migrasiNames.has('cekjodoh'), false, 'cekjodoh tidak didaftarkan ganda');
   assert.ok(migrasiNames.has('cekbaik') && migrasiNames.has('rate'), 'perintah batch 1 tetap termuat');
-  assert.ok(migrasiNames.size > 900, `perintah migrasi penuh termuat (${migrasiNames.size})`);
+  assert.ok(migrasiNames.size > 450, `perintah migrasi penuh termuat (${migrasiNames.size})`);
   assert.equal(getMigrasiFailures().length, 0, 'tidak ada plugin migrasi yang gagal dimuat');
 
   const menuCommands = new Set(FEATURE_GROUPS.flatMap((group) => group.commands.map((entry) => entry.cmd)));
@@ -7645,9 +7562,9 @@ await test('review 58: perwakilan handler dari beberapa kategori migrasi berjala
   assert.equal(asahotak.handled, true);
   assert.match(asahotak.text, /ASAH OTAK/i, 'game: asahotak memulai soal');
 
-  const crypto = await send('crypto');
-  assert.equal(crypto.handled, true);
-  assert.match(crypto.text, /CEK HARGA CRYPTO/i, 'tools: crypto tanpa argumen menampilkan bantuan');
+  const ceksuhu = await send('ceksuhu');
+  assert.equal(ceksuhu.handled, true);
+  assert.match(ceksuhu.text, /CEK SUHU/i, 'tools: ceksuhu tanpa argumen menampilkan bantuan');
 
   const level = await send('level');
   assert.equal(level.handled, true);
@@ -7831,7 +7748,6 @@ await test('review 65: handlePaid bersamaan untuk tagihan yang sama hanya membua
     price: 45000,
     amount: 45000,
     topupCredit: 0,
-    topupRefId: ref,
     orderSnapshot: { row: { id: 1001, displayName: 'Produk', price: 45000, stock: 0 }, quantity: 1, fields: {}, price: 45000, orderPrice: 45000 }
   });
   db.addTopup({ refId: ref, jid: 'user65@s.whatsapp.net', status: 'paid', amount: 45000, price: 45000, terminal: true });
@@ -7891,8 +7807,8 @@ await test('review 67: loader migrasi menghormati ownerOnly dari plugin sumber',
   const { default: migrasiPlugin } = await import('../src/plugins/migrasi.js');
   const { getMigrasiPlugin } = await import('../src/migrasi/loader.js');
   await migrasiPlugin.init();
-  const plugin = getMigrasiPlugin('testai');
-  assert.ok(plugin, 'plugin testai termuat');
+  const plugin = getMigrasiPlugin('addkoin');
+  assert.ok(plugin, 'plugin addkoin termuat');
   assert.equal(plugin.config.isOwner, true, 'plugin sumber dengan ownerOnly wajib dianggap owner-only');
 });
 
@@ -7932,6 +7848,111 @@ await test('review 69: plugin upscale menolak URL lokal dan tidak mengambilnya (
   }
   assert.equal(fetched, null, 'URL loopback tidak boleh di-fetch');
   assert.ok(replies.some((text) => /tidak diizinkan|URL/i.test(text)), 'user mendapat pesan penolakan URL');
+});
+
+function makeMigrasiCtx(overrides = {}) {
+  const replies = [];
+  const sent = [];
+  const jid = overrides.jid || '6283333333344@s.whatsapp.net';
+  const ctx = {
+    sock: {
+      user: { id: '6280000000001@s.whatsapp.net' },
+      async sendMessage(to, payload) {
+        sent.push({ to, payload });
+        return { key: { id: `mig-${sent.length}`, remoteJid: to } };
+      }
+    },
+    jid,
+    sender: '6281111111144@s.whatsapp.net',
+    userJid: '6281111111144@s.whatsapp.net',
+    message: { key: { remoteJid: jid, fromMe: false }, pushName: 'Tes', message: { conversation: '' } },
+    mentionedJids: [],
+    isGroup: false,
+    isOwner: false,
+    reply: async (text) => replies.push(String(text)),
+    react: async () => null,
+    ...overrides
+  };
+  return { ctx, sent, output: () => [...replies, ...sent.map(({ payload }) => payload.text || payload.caption || '')].join('\n') };
+}
+
+await test('review 70: syarat admin dan grup pada plugin migrasi ditegakkan', async () => {
+  const { default: migrasiPlugin, accessDenied } = await import('../src/plugins/migrasi.js');
+  const { getMigrasiPlugins } = await import('../src/migrasi/loader.js');
+  await migrasiPlugin.init();
+  const adminOnly = getMigrasiPlugins().find((plugin) => plugin.config.isAdmin && plugin.config.isGroup && !plugin.config.isOwner);
+  assert.ok(adminOnly, 'ada plugin khusus admin');
+  const member = makeMigrasiCtx({ jid: '12036300070@g.us', isGroup: true, isAdmin: false, botIsAdmin: true, groupMetadata: { subject: 'Tes', participants: [] } });
+  assert.equal(await migrasiPlugin.onMessage(member.ctx, { text: `${config.bot.prefix}${adminOnly.config.name}` }), true);
+  assert.match(member.output(), /khusus admin grup/i, 'anggota biasa ditolak');
+  assert.equal(accessDenied({ isAdmin: true, isGroup: true }, { isGroup: true, isAdmin: true }), null, 'admin boleh');
+  assert.match(accessDenied({ isGroup: true }, { isGroup: false }), /untuk grup/);
+  assert.match(accessDenied({ isOwner: true }, { isOwner: false }), /owner/);
+});
+
+await test('review 71: jawaban percakapan diteruskan ke plugin yang punya sesi sendiri', async () => {
+  const { default: migrasiPlugin } = await import('../src/plugins/migrasi.js');
+  const chat = makeMigrasiCtx();
+  assert.equal(await migrasiPlugin.onMessage(chat.ctx, { text: 'batal' }), false, 'tanpa sesi, chat biasa tidak ditangani');
+  assert.equal(await migrasiPlugin.onMessage(chat.ctx, { text: `${config.bot.prefix}daftar` }), true);
+  assert.equal(await migrasiPlugin.onMessage(chat.ctx, { text: 'batal' }), true, 'jawaban daftar ditangani');
+  assert.match(chat.output(), /Pendaftaran dibatalkan/i);
+  assert.equal(await migrasiPlugin.onMessage(chat.ctx, { text: 'batal' }), false, 'sesi sudah berakhir');
+});
+
+await test('review 72: sub-perintah 1v1 terdaftar dan plugin API key sudah tidak ada', async () => {
+  const { getMigrasiPlugin } = await import('../src/migrasi/loader.js');
+  for (const name of ['gas', 'gamau', 'room', 'hasilmenang', 'hasilkalah', 'resolusi', 'lb1v1', 'statff', 'cek1v1', 'batal1v1']) {
+    assert.ok(getMigrasiPlugin(name), `${name} terdaftar`);
+  }
+  for (const name of ['play', 'tiktok', 'ai']) assert.ok(getMigrasiPlugin(name), `${name} punya pengganti tanpa API key`);
+  for (const name of ['eventnotif', 'fcnew', 'forceclose', 'ipleak']) assert.equal(getMigrasiPlugin(name), null, `${name} dihapus`);
+  const offenders = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.c?js$/.test(entry.name) && /AIza[\w-]{20,}|[?&](api_?key|key)=[\w-]{8,}|config\??\.APIkey|\bbot\.invalid\b/i.test(fs.readFileSync(full, 'utf8'))) offenders.push(full);
+    }
+  };
+  walk('src/migrasi');
+  assert.deepEqual(offenders, [], 'tidak ada API key tertanam atau server mati');
+});
+
+await test('review 73: helper socket migrasi mengirim media dan tombol yang didukung Baileys', async () => {
+  const { wrapSock } = await import('../src/migrasi/adapters/socket.js');
+  const { ctx, sent } = makeMigrasiCtx();
+  const sock = wrapSock(ctx.sock);
+  await sock.sendMedia(ctx.jid, Buffer.from('x'), 'judul', null, { type: 'image' });
+  assert.ok(Buffer.isBuffer(sent[0].payload.image));
+  assert.equal(sent[0].payload.caption, 'judul');
+  await sock.sendMessage(ctx.jid, { text: 'pilih', interactiveButtons: [{ name: 'quick_reply', buttonParamsJson: '{}' }] });
+  assert.equal(sent[1].payload.interactive.body, 'pilih');
+  assert.equal(sent[1].payload.interactive.nativeFlow.buttons.length, 1);
+  await assert.rejects(sock.sendMedia(ctx.jid, '/etc/passwd', '', null, { type: 'document' }), /tidak diizinkan/);
+});
+
+await test('review 74: imagepoll menolak path lokal dan pencari berkas tetap di folder proyek', async () => {
+  const { handler } = await import('../src/migrasi/plugins/tools/imagepoll.js');
+  const replies = [];
+  await handler({ chat: 'x@s.whatsapp.net', reply: async (text) => replies.push(text) }, { sock: {}, text: 'A | B | /etc/passwd | .env', prefix: '!', command: 'imagepoll' });
+  assert.match(replies.join('\n'), /URL publik/);
+  const { smartResolve } = await import('../src/migrasi/compat/lib/filefinder.js');
+  assert.equal(smartResolve('../../etc/passwd').status, 'invalid');
+  assert.equal(smartResolve('tidak-ada-xyz.js').status, 'notfound');
+  assert.equal(smartResolve('config.js').relPath, 'config.js');
+});
+
+await test('review 75: watermark tidak menjalankan isi teks lewat shell', async () => {
+  const source = fs.readFileSync('src/migrasi/plugins/sticker/watermark.js', 'utf8');
+  assert.match(source, /execFile/);
+  assert.doesNotMatch(source, /\bexec\(|execAsync/);
+});
+
+await test('review 76: auto-restart tidak menyala sendiri saat plugin dimuat', async () => {
+  const { default: migrasiPlugin } = await import('../src/plugins/migrasi.js');
+  await migrasiPlugin.init();
+  assert.equal(Boolean(global._autoRestartState?.timerId), false);
 });
 
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);

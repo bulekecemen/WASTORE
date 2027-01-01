@@ -1,5 +1,5 @@
 import axios from "../../compat/vendor/axios.js";
-import FormData from "../../compat/vendor/form-data.js";
+import { uploadImage } from "../../compat/lib/uploader.js";
 
 const pluginConfig = {
   name: "applemusic-canvas",
@@ -15,24 +15,6 @@ const pluginConfig = {
   energi: 2,
   isEnabled: true,
 };
-
-async function uploadImage(buffer) {
-  const form = new FormData();
-  form.append('file', buffer, { filename: 'image.jpg', contentType: 'image/jpeg' });
-  
-  const response = await axios.post('https://c.termai.cc/api/upload?key=AIzaBj7z2z3xBjsk', form, {
-      headers: form.getHeaders(),
-      timeout: 30000
-  });
-  
-  if (response.data?.path) {
-      return response.data.path;
-  } else if (response.data?.files && response.data.files[0]?.url) {
-      return response.data.files[0].url;
-  }
-  
-  throw new Error('Upload gagal');
-}
 
 async function handler(m, { sock, text }) {
   const isImage = m.isImage || (m.quoted && m.quoted.type === "imageMessage");

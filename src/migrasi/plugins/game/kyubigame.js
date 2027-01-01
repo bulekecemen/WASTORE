@@ -446,6 +446,12 @@ async function kyubigameAnswerHandler(m, sock) {
     if (!user || !user.rpg || !user.rpg.kyubigame_session) return false
 
     const session = user.rpg.kyubigame_session
+    // Sesi lama jangan menangkap chat biasa.
+    if (Date.now() - (session.time || 0) > 10 * 60 * 1000) {
+        delete user.rpg.kyubigame_session
+        db.save()
+        return false
+    }
     const text = m.body.trim().toLowerCase()
 
     const userLevel = calculateLevel(user.exp || 0)

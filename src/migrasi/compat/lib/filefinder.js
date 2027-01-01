@@ -12,13 +12,21 @@ function resolveSafePath(...parts) {
   return target;
 }
 
+/** Cari file dari path relatif atau nama file saja. */
 function smartResolve(input) {
+  let target;
   try {
-    const target = resolveSafePath(String(input || ''));
-    return fs.existsSync(target) ? target : null;
+    target = resolveSafePath(String(input || ''));
   } catch {
-    return null;
+    return { status: 'invalid' };
   }
+  const found = (file) => ({ status: 'found', path: file, relPath: path.relative(ROOT_DIR, file) || '.' });
+  if (fs.existsSync(target)) return found(target);
+  const name = path.basename(target).toLowerCase();
+  const matches = /[\/]/.test(String(input)) ? [] : searchFileByName(name).filter((file) => path.basename(file).toLowerCase() === name);
+  if (matches.length === 1) return found(matches[0]);
+  if (matches.length) return { status: 'ambiguous', matches: matches.map((file) => path.relative(ROOT_DIR, file)) };
+  return { status: 'notfound' };
 }
 
 function searchFileByName(name, dir = ROOT_DIR) {

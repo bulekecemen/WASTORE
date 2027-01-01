@@ -10,7 +10,7 @@ function fetchWrap(input, init = {}) {
   const controller = new AbortController();
   const timeout = init.timeout || init.headers?.timeout;
   const timer = timeout ? setTimeout(() => controller.abort(), Number(timeout) || 30000) : null;
-  return fetch(input, { ...init, signal: init.signal || controller.signal })
+  return globalThis.fetch(input, { ...init, signal: init.signal || controller.signal })
     .then((response) => wrapResponse(response))
     .finally(() => {
       if (timer) clearTimeout(timer);

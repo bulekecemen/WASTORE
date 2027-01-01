@@ -122,12 +122,6 @@ const featureFlag = (name) => {
 const customerTopupEnabled = (process.env.CUSTOMER_TOPUP_ENABLED ?? process.env.TOPUP_ENABLED) !== 'false';
 
 const config = {
-  // API key layanan pihak ketiga. Jangan tulis key langsung di file ini.
-  // Isi lewat .env: VAMX_API_KEY=...
-  APIkey: {
-    vamx: process.env.VAMX_API_KEY || ''
-  },
-
   bot: {
     name: process.env.BOT_NAME || 'akszyn-Md',
     prefix: process.env.BOT_PREFIX || '!',
@@ -161,7 +155,6 @@ const config = {
   // Flag fitur. Matikan lewat env FEATURE_<NAMA>_ENABLED=false tanpa menghapus file.
   features: {
     menu: featureFlag('menu'),
-    qc: featureFlag('qc'),
     owner: featureFlag('owner'),
     store: featureFlag('store'),
     validation: featureFlag('validation'),
@@ -183,7 +176,6 @@ const config = {
     ownerTools: featureFlag('ownerTools'),
     tools: featureFlag('tools'),
     sticker: featureFlag('sticker'),
-    vamx: featureFlag('vamx'),
     entertainment: featureFlag('entertainment'),
     rental: featureFlag('rental'),
     jpm: featureFlag('jpm'),

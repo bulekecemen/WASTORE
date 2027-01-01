@@ -73,11 +73,6 @@ export default {
     return true;
   },
 
-  // Dipakai plugin menu untuk membuka daftar channel.
-  async showChannels(ctx) {
-    return showChannels(ctx);
-  },
-
   async onButton(ctx, interaction) {
     const id = interaction.id;
 
@@ -125,6 +120,7 @@ export default {
     return false;
   },
 
+  // Dipakai plugin menu untuk membuka daftar channel.
   async showChannels(ctx, page = 0) {
     try {
       const channels = await fetchChannels(ctx);

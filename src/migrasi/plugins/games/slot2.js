@@ -1,6 +1,5 @@
 import crypto from "crypto";
-import BotBuilder from "../../compat/lib/builder.js";
-const { AIRich } = BotBuilder;
+import { AIRich } from '../../../lib/akszyn-builder.js';
 
 const pluginConfig = {
   name: "slot2",

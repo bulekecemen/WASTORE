@@ -70,35 +70,6 @@ async function fetchBuffer(url, format, headers = {}) {
   return buffer;
 }
 
-// Handler REST api-cloud /download/ytmp4: quality 360p/480p/720p/1080p, dl=1 = stream file MP4.
-// Kalau konversi belum selesai dalam ~50 detik, balasannya 202 "pending" -> panggil ulang URL yang sama.
-const YTMP4_API = "https://api.bot.invalid/download/ytmp4";
-
-async function viaApiCloud(url, format) {
-  if (format !== "mp4") throw new Error("api-cloud hanya untuk mp4");
-  const link = `${YTMP4_API}?url=${encodeURIComponent(url)}&quality=${DEFAULT_VIDEO_QUALITY}p&dl=1`;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await axios.get(link, {
-      responseType: "arraybuffer",
-      timeout: 70_000,
-      maxContentLength: 100 * 1024 * 1024,
-      validateStatus: () => true,
-      headers: { "User-Agent": "Mozilla/5.0" },
-    });
-    if (res.status === 202) continue; // job masih jalan di server, tunggu lagi
-    const ct = String(res.headers["content-type"] || "").toLowerCase();
-    const buffer = Buffer.from(res.data);
-    if (res.status !== 200 || !/video|octet-stream|mp4/.test(ct)) {
-      console.error("[PLAY3DL] api-cloud respons:", res.status, ct, buffer.toString("utf8", 0, 200));
-      throw new Error(`api-cloud membalas HTTP ${res.status}`);
-    }
-    if (buffer.length < MIN_SIZE.mp4) throw new Error("api-cloud: file terlalu kecil");
-    const name = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(String(res.headers["content-disposition"] || ""))?.[1];
-    return { title: name ? decodeURIComponent(name).replace(/\.mp4$/i, "") : null, buffer };
-  }
-  throw new Error("api-cloud: konversi belum selesai");
-}
-
 async function viaYtdl3(url, format) {
   const r = await ytdl3(url, format === "mp4" ? DEFAULT_VIDEO_QUALITY : "mp3");
   if (!r?.status || !r?.download) throw new Error(r?.error || "ytdl3 gagal");
@@ -126,7 +97,6 @@ async function viaMediadl(url, format) {
 async function getMediaWithFreshLink(url, format) {
   const providers = [
     ["ytdl2", viaYtdl2],
-    ...(format === "mp4" ? [["api-cloud", viaApiCloud]] : []),
     ["ytdl3", viaYtdl3],
     ["mediadl", viaMediadl],
   ];

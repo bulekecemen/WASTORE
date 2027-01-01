@@ -1,6 +1,7 @@
 import axios from "../compat/vendor/axios.js";
 import { createHmac } from "crypto";
 import { ytSearchFirstYt } from "./ytplay.js";
+import { ytV2 } from "./ytv2.js";
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -12,7 +13,6 @@ const SECRETS =
 const SEARCH_HASH =
   "eef7cc54888d91bdd6802623477873caa3948ae173a0c34fd86827b267e94c03";
 const SD_BASE = "https://spotidown.app";
-const YT_API = "https://api.bot.invalid/downloader/youtubev2";
 
 const f = (url, opts = {}) =>
   fetch(url, { ...opts, signal: AbortSignal.timeout(25000) });
@@ -328,29 +328,14 @@ async function spotyloader(spotifyUrl) {
 async function youtubeFallback(keyword) {
   const v = await ytSearchFirstYt(keyword);
   if (!v?.url) throw new Error("youtube: video tidak ditemukan");
-  for (let i = 0; i < 4; i++) {
-    const r = await axios.get(YT_API, {
-      params: { url: v.url },
-      timeout: 75000,
-      validateStatus: () => true,
-    });
-    const res = r.data?.result;
-    if (!r.data?.status || !res) throw new Error(r.data?.error || "youtube: API gagal");
-    if (res.pending) {
-      await sleep(4000);
-      continue;
-    }
-    const p = res.audio?.downloadUrl || res.proxyUrl || res.mp3Url;
-    if (!p) throw new Error("youtube: tidak ada link audio");
-    return {
-      download: /^https?:\/\//i.test(p) ? p : `https://api.bot.invalid${p}`,
-      title: res.title || v.title,
-      channel: v.channel,
-      duration: v.length,
-      thumbnail: v.thumb,
-    };
-  }
-  throw new Error("youtube: konversi belum selesai");
+  const audio = await ytV2(v.url, "mp3");
+  return {
+    download: audio.download,
+    title: audio.title || v.title,
+    channel: v.channel,
+    duration: v.length,
+    thumbnail: v.thumb,
+  };
 }
 
 /**

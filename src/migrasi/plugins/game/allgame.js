@@ -1,6 +1,5 @@
 import { randomUUID } from 'crypto';
-import BotBuilder from '../../compat/lib/builder.js';
-const { AIRich } = BotBuilder;
+import { AIRich } from '../../../lib/akszyn-builder.js';
 
 const pluginConfig = {
   name: "allgame",
@@ -66,7 +65,7 @@ async function handler(m, { sock }) {
                         primitive: {
                           __typename: 'GenAIaeacdsnwHtmlPrimitive',
                           payload: dinoHtml,
-                          url: 'https://bot.invalid',
+                          url: 'https://example.com',
                           trusted_sources: ['bot.dev'],
                         },
                       },
@@ -85,7 +84,7 @@ async function handler(m, { sock }) {
                         primitive: {
                           __typename: 'GenAIaeacdsnwHtmlPrimitive',
                           payload: tttHtml,
-                          url: 'https://bot.invalid',
+                          url: 'https://example.com',
                           trusted_sources: ['bot.dev'],
                         },
                       },
@@ -104,7 +103,7 @@ async function handler(m, { sock }) {
                         primitive: {
                           __typename: 'GenAIaeacdsnwHtmlPrimitive',
                           payload: doomHtml,
-                          url: 'https://bot.invalid',
+                          url: 'https://example.com',
                           trusted_sources: ['bot.dev'],
                         },
                       },

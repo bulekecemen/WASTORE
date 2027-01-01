@@ -1,5 +1,4 @@
 import config from "../../adapters/config.js";
-import { isPremiumGroup } from "../../compat/lib/premium-group.js";
 import { getDatabase } from "../../compat/lib/database.js";
 import { getUserStatusLabel } from "../../compat/lib/level.js";
 
@@ -133,7 +132,7 @@ async function handler(m, { sock }) {
   const progress = getLevelBar(expInLevel, expNeeded);
 
   const isOwnerTarget   = isSelf ? m.isOwner : false;
-  const isPremiumTarget = (config.isPremium ? config.isPremium(targetJid) : user.isPremium) || (m.isGroup && isPremiumGroup(m.chat));
+  const isPremiumTarget = (config.isPremium ? config.isPremium(targetJid) : user.isPremium);
   const vipActive       = isVipActive(user);
 
   const { label: statusLabel, emoji: statusEmoji } = getUserStatusLabel({

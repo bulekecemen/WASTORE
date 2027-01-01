@@ -5,7 +5,6 @@
 
 import fs from 'fs'
 import path from 'path'
-import { getSocket } from '../../compat/connection.js'
 import { getDatabase } from '../../compat/lib/database.js'
 import { logger } from '../../compat/lib/logger.js'
 
@@ -55,7 +54,7 @@ function readStore() {
             return JSON.parse(fs.readFileSync(STORE_PATH, 'utf8'))
         }
     } catch {}
-    return { enabled: true } 
+    return { enabled: false }
 }
 
 function writeStore(data) {
@@ -94,12 +93,6 @@ async function doRestart() {
 
     await sleep(500)
 
-    try {
-        const sock = getSocket()
-        if (sock) sock.end()
-    } catch {}
-
-    await sleep(500)
     process.exit(0)
 }
 

@@ -87,7 +87,7 @@ async function replyHandler(m, sock) {
     try {
         const groupMeta = m.groupMetadata
         const target = groupMeta.participants.find(p =>
-            p.jid === targetJid || p.jid?.includes(targetNumber)
+            [p.id, p.jid, p.phoneNumber].some(id => id && (id === targetJid || id.split('@')[0].split(':')[0] === targetNumber))
         )
 
         if (!target) {

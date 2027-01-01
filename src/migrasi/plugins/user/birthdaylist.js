@@ -19,7 +19,7 @@ const pluginConfig = {
 async function handler(m, { sock }) {
     const db = getDatabase()
     const groupMeta = m.groupMetadata
-    const participants = groupMeta.participants.map(p => p.id)
+    const participants = (groupMeta?.participants || []).map(p => p.id)
     
     const birthdays = []
     const now = new Date()

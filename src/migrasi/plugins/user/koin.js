@@ -1,6 +1,5 @@
 import config from '../../adapters/config.js'
 import { getDatabase } from '../../compat/lib/database.js'
-import { isPremiumGroup } from '../../compat/lib/premium-group.js'
 const pluginConfig = {
     name: 'koin',
     alias: ['saldo', 'money', 'cash', 'coin', 'coins'],
@@ -49,7 +48,7 @@ async function handler(m, { sock }) {
 text += `*〔 👤 User 〕* ${targetName}\n`
 text += `*〔 💰 Koin 〕* ${koinDisplay}\n`
 const isOwner = config.isOwner(targetJid) ? 'Owner' : ''
-const isPremium = (user.isPremium || (isSelf && m.isPremium) || (m.isGroup && isPremiumGroup(m.chat))) ? 'Premium' : 'Free'
+const isPremium = (user.isPremium || (isSelf && m.isPremium)) ? 'Premium' : 'Free'
 
 text += `*〔 💎 Status 〕* ${isOwner || isPremium}\n`
 

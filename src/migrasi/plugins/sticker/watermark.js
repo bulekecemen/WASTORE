@@ -1,9 +1,9 @@
 import fs from 'fs'
 import path from 'path'
-import { exec } from 'child_process'
+import { execFile } from 'child_process'
 import { promisify } from 'util'
 import te from '../../compat/lib/error.js'
-const execAsync = promisify(exec)
+const execFileAsync = promisify(execFile)
 
 const pluginConfig = {
     name: 'watermark',
@@ -26,7 +26,6 @@ function escapeDrawtext(text) {
         .replace(/\\/g, '\\\\')
         .replace(/:/g, '\\:')
         .replace(/'/g, "\u2019")
-        .replace(/%/g, '\\%')
 }
 
 function parseOptions(args) {
@@ -52,7 +51,8 @@ function parseOptions(args) {
             }
         } else if (arg === '--color' || arg === '-c') {
             if (args[i + 1]) {
-                options.color = args[i + 1]
+                // Hanya nama warna atau kode hex, supaya tidak bisa menyisipkan filter ffmpeg lain.
+                if (/^#?[0-9a-z]{2,20}$/i.test(args[i + 1])) options.color = args[i + 1]
                 i++
             }
         } else {
@@ -85,13 +85,12 @@ function getPositionExpr(position) {
 function buildDrawtextFilter(text, options) {
     const { x, y } = getPositionExpr(options.position)
     const escapedText = escapeDrawtext(text)
-    return `drawtext=text='${escapedText}':fontcolor=${options.color}:fontsize=${options.size}:x=${x}:y=${y}:shadowcolor=black:shadowx=2:shadowy=2`
+    return `drawtext=expansion=none:text='${escapedText}':fontcolor=${options.color}:fontsize=${options.size}:x=${x}:y=${y}:shadowcolor=black:shadowx=2:shadowy=2`
 }
 
 async function watermarkImage(inputPath, outputPath, text, options) {
     const filter = buildDrawtextFilter(text, options)
-    const cmd = `ffmpeg -i "${inputPath}" -vf "${filter}" -y "${outputPath}"`
-    const { stderr } = await execAsync(cmd)
+    const { stderr } = await execFileAsync('ffmpeg', ['-i', inputPath, '-vf', filter, '-y', outputPath])
     if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size === 0) {
         throw new Error(`ffmpeg produced empty output. stderr: ${stderr}`)
     }
@@ -99,8 +98,7 @@ async function watermarkImage(inputPath, outputPath, text, options) {
 
 async function watermarkVideo(inputPath, outputPath, text, options) {
     const filter = buildDrawtextFilter(text, options)
-    const cmd = `ffmpeg -i "${inputPath}" -vf "${filter}" -c:a copy -y "${outputPath}"`
-    const { stderr } = await execAsync(cmd)
+    const { stderr } = await execFileAsync('ffmpeg', ['-i', inputPath, '-vf', filter, '-c:a', 'copy', '-y', outputPath])
     if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size === 0) {
         throw new Error(`ffmpeg produced empty output. stderr: ${stderr}`)
     }

@@ -1,6 +1,6 @@
 import appConfig from "../../adapters/config.js";
 import { getDatabase } from "../../compat/lib/database.js";
-import { getConnectionState, getUptime } from "../../compat/connection.js";
+import botConfig from "../../../../config.js";
 import os from "os";
 import fs from "fs";
 import path from "path";
@@ -107,15 +107,7 @@ export async function handler(m, { sock }) {
   const botName = sock.user?.name || appConfig.botName || "Bot";
   const botNumber = botJid.split("@")[0];
 
-  const connState = getConnectionState();
-  const wsLabel = connState.isReady
-    ? "🟢 Connected"
-    : connState.isConnected
-      ? "🟡 Connecting (belum ready)"
-      : "🔴 Disconnected";
-
-  const connectionUptimeMs = getUptime(); 
-  const reconnectAttempts = connState.reconnectAttempts ?? 0;
+  const wsLabel = sock.user ? "🟢 Connected" : "🔴 Disconnected";
 
   const botUptime = process.uptime();
 
@@ -141,8 +133,8 @@ export async function handler(m, { sock }) {
     totalGroups = Array.isArray(allGroups) ? allGroups.length : Object.keys(allGroups).length;
   } catch {}
 
-  const SESSION_UTAMA_PATH = "./storage/session";
-  const JADIBOT_BASE_PATH = "./session/jadibot";
+  const SESSION_UTAMA_PATH = botConfig.bot.sessionDir;
+  const JADIBOT_BASE_PATH = botConfig.jadibot.sessionDir;
 
   const sessionUtama = getSessionFiles(SESSION_UTAMA_PATH);
   const jadibotList = getJadibotList(JADIBOT_BASE_PATH);
@@ -180,11 +172,7 @@ export async function handler(m, { sock }) {
 
   text += `│🔌 *STATUS KONEKSI*\n`;
   text += `${r("Status", wsLabel)}\n`;
-  text += `${r("Uptime Koneksi", connState.connectedAt ? formatUptime(connectionUptimeMs / 1000) : "Belum connect")}\n`;
   text += `${r("Uptime Proses", formatUptime(botUptime))}\n`;
-  if (reconnectAttempts > 0) {
-    text += `${r("Reconnect Attempts", `${reconnectAttempts}x`)}\n`;
-  }
   text += `${r("Waktu Sekarang", formatDate(now))}\n`;
   text += `${div}\n`;
 

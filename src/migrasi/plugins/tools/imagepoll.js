@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { prepareWAMessageMedia, generateWAMessageFromContent, proto } from '../../compat/vendor/baileys.js';
+import { isSafePublicHttpUrl } from '../../compat/lib/utils.js';
 
 const pluginConfig = {
   name: "imagepoll",
@@ -130,10 +131,11 @@ async function handler(m, { sock, text, prefix, command }) {
     // Fallback default jika jumlah tidak seimbang
     if (names.length === 0) names = ['Pilihan 1', 'Pilihan 2'];
     if (urls.length === 0) {
-      urls = [
-        'https://cdn.bot.invalid/i/2p-tu0CRGx.jpg',
-        'https://cdn.bot.invalid/i/2p-tu0CRGx.jpg'
-      ];
+      return m.reply('❌ Sertakan link gambar untuk tiap pilihan.');
+    }
+    // Baileys membaca berkas lokal bila url bukan http(s), jadi input lain ditolak.
+    if (!urls.every(isSafePublicHttpUrl)) {
+      return m.reply('❌ Link gambar harus URL publik http/https.');
     }
 
     let items = names.map((name, i) => ({

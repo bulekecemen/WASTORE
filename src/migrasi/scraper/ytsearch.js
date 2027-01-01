@@ -1,6 +1,5 @@
 import axios from "../compat/vendor/axios.js";
 
-const INNERTUBE_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
 const INNERTUBE_CONTEXT = {
   client: {
     clientName: "WEB",
@@ -44,7 +43,7 @@ function extractVideos(data) {
 
 export default async function ytsearch(query) {
   const { data } = await axios.post(
-    `https://www.youtube.com/youtubei/v1/search?key=${INNERTUBE_KEY}`,
+    "https://www.youtube.com/youtubei/v1/search?prettyPrint=false",
     {
       context: INNERTUBE_CONTEXT,
       query,

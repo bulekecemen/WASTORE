@@ -158,13 +158,12 @@ export const FEATURE_GROUPS = [
   {
     key: 'media',
     title: '🎨 Sticker & AI',
-    description: 'Sticker, toimg, qc, play, tiktok, ai',
+    description: 'Sticker, toimg, play, tiktok, ai',
     commands: [
       { cmd: 'sticker', desc: 'Gambar/video jadi stiker (butuh ffmpeg)' },
       { cmd: 'swm', desc: 'Sticker dengan watermark: !swm pack | author' },
       { cmd: 'toimg', desc: 'Stiker jadi gambar' },
       { cmd: 'tovideo', desc: 'Stiker animasi jadi video' },
-      { cmd: 'qc', desc: 'Quote sticker: !qc warna teks' },
       { cmd: 'play', desc: 'Audio YouTube: !play judul lagu' },
       { cmd: 'tiktok', desc: 'Video/foto TikTok: !tiktok link' },
       { cmd: 'ai', desc: 'Tanya AI: !ai pertanyaan' }
@@ -575,10 +574,9 @@ export function helpText() {
     '*Sticker, Media & AI:*',
     `• ${p}sticker / ${p}swm <pack> | <author> — gambar/video jadi stiker (butuh ffmpeg)`,
     `• ${p}toimg / ${p}tovideo — stiker jadi gambar/video`,
-    `• ${p}play <judul> — audio YouTube (VamxAPI)`,
-    `• ${p}tiktok <link> — video/foto TikTok (VamxAPI)`,
-    `• ${p}ai <pertanyaan> — tanya AI (VamxAPI)`,
-    `• ${p}qc <warna> <teks> — quote sticker`,
+    `• ${p}play <judul> — audio YouTube`,
+    `• ${p}tiktok <link> — video/foto TikTok`,
+    `• ${p}ai <pertanyaan> — tanya AI`,
     '',
     '*Hiburan:*',
     `• ${p}kerangajaib ${p}cekjodoh ${p}cekhodam ${p}ramalan ${p}kapal ${p}ship`,

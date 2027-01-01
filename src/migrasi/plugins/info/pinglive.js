@@ -3,8 +3,7 @@ import fs from 'fs';
 import { execSync } from 'child_process';
 import { randomUUID } from 'crypto';
 import config from '../../adapters/config.js';
-import BotBuilder from "../../compat/lib/builder.js";
-const { AIRich } = BotBuilder;
+import { AIRich } from '../../../lib/akszyn-builder.js';
 
 const pluginConfig = {
   name: "pinglive",

@@ -37,8 +37,7 @@ async function getInputBuffer(m) {
     if (buffer) return { buffer, mime };
   }
 
-  const args = m.text?.split(" ").slice(1) || [];
-  const url = args[0];
+  const url = String(m.text || "").split(/\s+/).find((word) => /^https?:\/\//i.test(word));
   if (url && /^https?:\/\//i.test(url)) {
     if (!isSafePublicHttpUrl(url)) throw new Error("URL gambar tidak diizinkan. Gunakan URL publik http/https.");
     const res = await fetch(url);

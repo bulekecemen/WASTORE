@@ -1,6 +1,5 @@
 import { getDatabase } from '../../compat/lib/database.js'
 import config from '../../adapters/config.js'
-import { isPremiumGroup } from '../../compat/lib/premium-group.js'
 const pluginConfig = {
     name: 'energi',
     alias: ['cekenergi', 'myenergi', 'energy', 'limit', 'ceklimit'],
@@ -44,7 +43,7 @@ async function handler(m, { sock }) {
 
     const isSelf = targetJid === m.sender
     // Premium = premium pribadi, atau member grup yang di-addpremgc (sama seperti handler)
-    const isPrem = !!user.isPremium || (isSelf && !!m.isPremium) || (m.isGroup && isPremiumGroup(m.chat))
+    const isPrem = !!user.isPremium || (isSelf && !!m.isPremium)
     const premiumEnergi = config.energi?.premium ?? -1
 
     let finalEnergi

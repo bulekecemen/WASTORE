@@ -109,7 +109,7 @@ async function handler(m, { sock }) {
   }
 }
 
-async function replyHandler(m, { sock }) {
+async function replyHandler(m, sock) {
   if (!m.quoted) return false;
 
   const quotedId = m.quoted?.id || m.quoted?.key?.id;
