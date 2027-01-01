@@ -1457,7 +1457,7 @@ await test('help command shows help text (not menu)', async () => {
   assert.doesNotMatch(lastBody(), /saldo reseller dipotong langsung/i);
   sent.length = 0;
   assert.equal(await sendText(u, '.help'), 'menu', 'prefix . harus diterima di chat pribadi');
-  assert.match(lastBody(), /prefix \. \* \? ! \$ # \//);
+  assert.match(lastBody(), /prefix \. ! # \$ \//);
   sent.length = 0;
   assert.equal(await sendText(u, '.menu'), 'menu', 'prefix . harus membuka menu');
 });
@@ -1979,7 +1979,7 @@ await test('menu sections use premium layout and owner admin row', () => {
   assert.equal((normalText.match(/◦ Owner :/g) || []).length, 1);
 });
 
-await test('group menu shows group section and accepts prefixes . * ? ! $ #', async () => {
+await test('group menu shows group section and accepts prefixes . ! # $ /', async () => {
   const rows = [];
   for (let p = 0; p < menuPageCount(); p += 1) {
     const sectionList = buildMenuSections({ isGroup: true, page: p });
@@ -2767,8 +2767,8 @@ await test('group commands follow configured bot prefix and reply when group met
     sent.length = 0;
     assert.equal(await plugins.groupGuard.onMessage(adminCtx, { text: '.antilink on', message: adminCtx.message }), true);
     assert.match(lastBody(), /on|diaktifkan/i);
-    // Semua prefix grup . * ? ! $ # diterima.
-    for (const p of ['.', '*', '?', '!', '$', '#']) {
+    // Semua prefix grup . ! # $ / diterima.
+    for (const p of ['.', '!', '#', '$', '/']) {
       assert.equal(
         await plugins.groupGuard.onMessage(adminCtx, { text: `${p}antilink off`, message: adminCtx.message }),
         true,
@@ -3041,9 +3041,9 @@ await test('groupTools absen logs once per day and listabsen shows it', async ()
   db.deleteGroup(GROUP_JID);
 });
 
-await test('owner command works with prefix . * ? ! $ # and shows random owner', async () => {
+await test('owner command works with prefix . ! # $ / and shows random owner', async () => {
   const ctx = makeCtx('628900000009@s.whatsapp.net');
-  for (const p of ['.', '*', '?', '!', '$', '#']) {
+  for (const p of ['.', '!', '#', '$', '/']) {
     sent.length = 0;
     assert.equal(await plugins.owner.onMessage(ctx, { text: `${p}owner`, message: ctx.message }), true);
     const rich = sent
@@ -8908,6 +8908,25 @@ await test('review 101: maintenance seluruh bot, satu fitur, dan satu menu', asy
   assert.match(await run('!maintenance tidakada on'), /tidak ditemukan/);
   assert.equal(accessBlock({ jid: 'x1', isCommand: true }), null);
   assert.equal(check('!sticker') + tap('mg:hangman'), '');
+});
+
+await test('review 102: tanda perintah hanya . ! # $ / di semua jalur', async () => {
+  const { PREFIX, PREFIXES } = await import('../src/services/prefix.js');
+  const { isKnownCommand } = await import('../src/services/maintenanceFitur.js');
+  for (const p of PREFIXES) {
+    assert.ok(PREFIX.test(p));
+    assert.equal(groupStore.parseGroupCommand(`${p}runtime`)?.cmd, 'runtime');
+    assert.equal(groupStore.hasGroupCommandPrefix(`${p}runtime`), true);
+    assert.equal(isKnownCommand(`${p}menu`), true);
+    assert.ok(await sendText(makeCtx('628900000102@s.whatsapp.net'), `${p}menugame`), `menu ${p}`);
+  }
+  for (const p of ['*', '?', '&', '-']) {
+    assert.equal(groupStore.parseGroupCommand(`${p}runtime`), null);
+    assert.equal(groupStore.hasGroupCommandPrefix(`${p}runtime`), false);
+    assert.equal(await sendText(makeCtx('628900000102@s.whatsapp.net'), `${p}menugame`), null, `bukan perintah: ${p}`);
+  }
+  for (const chat of ['...', '!!', '*penting*', '?']) assert.equal(groupStore.hasGroupCommandPrefix(chat), false, chat);
+  assert.equal(isKnownCommand('#ABC123'), false, 'ID pemain bukan perintah');
 });
 
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);

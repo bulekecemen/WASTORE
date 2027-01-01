@@ -32,6 +32,7 @@ import {
 import { runInScope } from '../scope.js';
 import { logError } from '../errorLog.js';
 import { welcomeText } from '../../plugins/menu.js';
+import { PREFIX } from '../prefix.js';
 
 // Fitur bot utama yang aman dan relevan dijalankan di bot instance.
 const INSTANCE_PLUGIN_FILES = [
@@ -195,11 +196,9 @@ export async function runInstanceMessage({
       const senderAdmin = isGroup ? Boolean(senderMember?.isAdmin) || senderIsBot : owner;
       const botIds = collectBotIds(socket);
       const trimmedText = text.trim();
-      const isCommand = isGroup
-        ? hasGroupCommandPrefix(trimmedText)
-        : trimmedText.startsWith(scope.prefix) || trimmedText.startsWith('/');
+      const isCommand = hasGroupCommandPrefix(trimmedText);
       const firstToken = trimmedText.split(/\s+/)[0] || '';
-      const command = isCommand ? firstToken.replace(/^[.*?!$#\/]/, '').toLowerCase() : '';
+      const command = isCommand ? firstToken.replace(PREFIX, '').toLowerCase() : '';
       const restText = isCommand ? trimmedText.slice(firstToken.length).trim() : trimmedText;
       const args = restText ? restText.split(/\s+/) : [];
 

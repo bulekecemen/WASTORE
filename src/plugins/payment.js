@@ -37,7 +37,7 @@ export default {
     const lowerText = trimmed.toLowerCase();
     const prefix = config.bot.prefix;
 
-    const checkPaymentMatch = trimmed.match(/^(?:[.*?!$#/]?)checkpayment(?:\s+([\s\S]+))?$/i);
+    const checkPaymentMatch = trimmed.match(/^(?:[.!#$/]?)checkpayment(?:\s+([\s\S]+))?$/i);
     if (checkPaymentMatch) {
       if (!isOwner(ctx)) {
         await ctx.sendText('Perintah ini khusus owner/admin.');

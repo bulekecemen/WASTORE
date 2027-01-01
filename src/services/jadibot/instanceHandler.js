@@ -498,7 +498,7 @@ export function handleInstanceCommand({ record, message, reply, sendList, now = 
     if (!pending) return false;
     return Promise.resolve(pending);
   }
-  const match = text.match(/^[.*?!$#/]([a-z0-9]+)(?:\s+([\s\S]*))?$/i);
+  const match = text.match(/^[.!#$/]([a-z0-9]+)(?:\s+([\s\S]*))?$/i);
   const cmd = match ? match[1].toLowerCase() : text.toLowerCase();
   const rest = match ? String(match[2] || '').trim() : '';
 

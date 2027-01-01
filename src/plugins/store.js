@@ -129,7 +129,7 @@ export default {
         return false;
       }
 
-      if (/^[.*?!$#/][a-zA-Z][a-zA-Z0-9_-]*(?:\s|$)/.test(trimmed) || trimmed.startsWith(prefix) || trimmed.startsWith('/')) {
+      if (/^[.!#$/][a-zA-Z][a-zA-Z0-9_-]*(?:\s|$)/.test(trimmed) || trimmed.startsWith(prefix) || trimmed.startsWith('/')) {
         return false;
       }
 

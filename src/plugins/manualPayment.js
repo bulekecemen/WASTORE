@@ -7,6 +7,7 @@ import {
   rejectManualOrder,
   submitProof
 } from '../services/manualOrderService.js';
+import { PREFIX } from '../services/prefix.js';
 
 const CANCEL_TEXT = /^(batal|cancel|batalkan)$/i;
 
@@ -24,7 +25,7 @@ export default {
 
     // Batal dan menu ditangani plugin store/menu.
     if (CANCEL_TEXT.test(lower)) return false;
-    if (trimmed.startsWith(config.bot.prefix) || trimmed.startsWith('/')) return false;
+    if (trimmed.startsWith(config.bot.prefix) || PREFIX.test(trimmed)) return false;
 
     const hasImage = Boolean(message?.message?.imageMessage || message?.message?.documentMessage);
     if (!hasImage && config.payment.manual.requirePaymentProof) {

@@ -29,6 +29,7 @@ import {
 import { getJadibotRuntime, setJadibotRuntime } from '../services/jadibot/runtime.js';
 import { startJadibotAdminServer } from '../services/jadibot/adminPanel.js';
 import { createKeyAttemptLimiter, gatewayStatusDetail, keyGuideText } from '../services/jadibot/gatewayCommands.js';
+import { PREFIX } from '../services/prefix.js';
 
 /**
  * Jadibot: bot kedua per nomor dengan sesi, socket, listener, dan antrean terpisah.
@@ -125,7 +126,7 @@ function runtimeManager() {
 
 function parseCommand(text, prefix) {
   const raw = String(text || '').trim();
-  const match = raw.match(/^[.*?!$#/]([a-z0-9]+)(?:\s+([\s\S]*))?$/i);
+  const match = raw.match(/^[.!#$/]([a-z0-9]+)(?:\s+([\s\S]*))?$/i);
   if (!match) return null;
   return { cmd: match[1].toLowerCase(), rest: String(match[2] || '').trim() };
 }
@@ -1189,7 +1190,7 @@ export default {
     // Balasan konfirmasi owner (YA / YA HAPUS) atau input pairing/QR/nomor target order.
     const confirm = getSession(confirmKey(userJidOf(ctx)));
     if (confirm) {
-      if (raw.startsWith(prefix) || raw.startsWith('/') || bareJadibot) {
+      if (raw.startsWith(prefix) || PREFIX.test(raw) || bareJadibot) {
         clearSession(confirmKey(userJidOf(ctx)));
       } else {
         await handleConfirmReply(ctx, confirm, raw);
@@ -1198,7 +1199,7 @@ export default {
     }
     const input = getSession(inputKey(userJidOf(ctx)));
     if (input) {
-      if (raw.startsWith(prefix) || raw.startsWith('/') || bareJadibot) {
+      if (raw.startsWith(prefix) || PREFIX.test(raw) || bareJadibot) {
         clearSession(inputKey(userJidOf(ctx)));
       } else if (input.step === 'pairing') {
         const manager = runtimeManager();

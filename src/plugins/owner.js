@@ -309,7 +309,7 @@ async function sendRichOwner(ctx) {
 
 export default {
   name: 'owner',
-  description: 'Tampilkan kontak owner dengan kartu AIRich AKSZYN. Prefix: . * ? ! $ # / atau prefix bot.',
+  description: 'Tampilkan kontak owner dengan kartu AIRich AKSZYN. Prefix: . ! # $ / atau prefix bot.',
 
   async onMessage(ctx, { text }) {
     if (!parseOwnerCommand(text)) return false;

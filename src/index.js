@@ -68,7 +68,8 @@ import {
   isSelfMode
 } from './services/botSettings.js';
 import { accessBlock } from './services/aksesBot.js';
-import { maintenanceNotice } from './services/maintenanceFitur.js';
+import { PREFIX } from './services/prefix.js';
+import { isKnownCommand, maintenanceNotice } from './services/maintenanceFitur.js';
 import { recordCommand } from './services/commandStats.js';
 import { logError } from './services/errorLog.js';
 import { createAntibanQueue } from './services/antiban.js';
@@ -536,7 +537,7 @@ async function handleMessage(message, socket) {
       botIds.some((id) => sameUser(id, jid) || (message.key.remoteJidAlt && sameUser(id, message.key.remoteJidAlt)));
     const trimmed = rawText.trim();
     const commandLike =
-      /^[.*?!$#/][a-z0-9]+(?:\s|$)/i.test(trimmed) ||
+      /^[.!#$/][a-z0-9]+(?:\s|$)/i.test(trimmed) ||
       /^jadibot(?:confirm|reject)\b/i.test(trimmed) ||
       /^(jadibot|menu|start|mulai|help|bantuan)$/i.test(trimmed);
     if (!selfChat || !commandLike) {
@@ -575,8 +576,8 @@ async function handleMessage(message, socket) {
   const userJid = isGroup ? `${getSenderNumber(pnSender)}@s.whatsapp.net` : jid;
 
   // Saat user sedang mengisi data (ID, nominal, catatan), teks input dipakai apa adanya
-  // agar karakter awal seperti . * atau angka tidak berubah jadi perintah.
-  const text = hasActiveInputSession(userJid) ? rawText : normalizeCommandPrefix(rawText);
+  // agar ID seperti #ABC123 tidak berubah jadi perintah. Perintah yang dikenal tetap jalan.
+  const text = hasActiveInputSession(userJid) && !isKnownCommand(rawText) ? rawText : normalizeCommandPrefix(rawText);
   const interaction = extractInteraction(message);
   const hasMedia = Boolean(message.message?.imageMessage || message.message?.documentMessage || message.message?.audioMessage);
   if (!text && !interaction && !hasMedia && !isGroup) return;
@@ -700,10 +701,10 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
   const botIds = collectBotIds(activeSock);
   const prefix = config.bot.prefix || '!';
   const trimmedText = String(textSafe(message) || '').trim();
-  // Semua tanda perintah (. * ? ! $ # /) berlaku di grup dan chat pribadi.
+  // Semua tanda perintah (. ! # $ /) berlaku di grup dan chat pribadi.
   const isCommand = hasGroupCommandPrefix(trimmedText);
   const firstToken = trimmedText.split(/\s+/)[0] || '';
-  const command = isCommand ? firstToken.replace(/^[.*?!$#\/]/, '').toLowerCase() : '';
+  const command = isCommand ? firstToken.replace(PREFIX, '').toLowerCase() : '';
   const restText = isCommand ? trimmedText.slice(firstToken.length).trim() : trimmedText;
   const args = restText ? restText.split(/\s+/) : [];
 
@@ -827,7 +828,7 @@ function hasActiveInputSession(jid) {
   return false;
 }
 
-// Semua perintah menerima prefix . * ? ! $ # dan /, termasuk di chat pribadi.
+// Semua perintah menerima prefix . ! # $ /, termasuk di chat pribadi.
 // Prefix yang dipakai disamakan ke prefix bot agar semua plugin mengenalinya.
 function normalizeCommandPrefix(rawText) {
   const raw = String(rawText || '');

@@ -2,6 +2,7 @@
 import { FEATURE_GROUPS, findMenuGroup } from '../plugins/menu.js';
 import { getMigrasiPlugin } from '../migrasi/loader.js';
 import { COMMAND_CATALOG } from './commandCatalog.js';
+import { PREFIX } from './prefix.js';
 import { bareCommand, getAccess, updateAccess } from './aksesBot.js';
 
 // Nama lain perintah bawaan, supaya fitur tidak bisa dibuka lewat nama lainnya.
@@ -19,6 +20,12 @@ const canonical = (name) => {
   return ALIASES[cmd] || getMigrasiPlugin(cmd)?.config?.name?.toLowerCase() || cmd;
 };
 const groupOf = (cmd) => FEATURE_GROUPS.find((group) => group.commands.some((entry) => entry.cmd.toLowerCase() === cmd));
+
+/** True bila teks diawali tanda perintah dan nama perintahnya memang ada. */
+export function isKnownCommand(text) {
+  const word = String(text || '').trim().split(/\s+/)[0];
+  return PREFIX.test(word) && Boolean(findMaintenanceTarget([word]));
+}
 
 /** Cari sasaran dari kata owner: ['sticker'] atau ['menu', 'sticker']. */
 export function findMaintenanceTarget(words) {

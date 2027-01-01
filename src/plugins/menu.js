@@ -944,7 +944,7 @@ export function helpText({ owner = false } = {}) {
         '◦ *Manual*: transfer, kirim bukti, lalu tunggu owner.'
       ]
     },
-    { lines: ['Semua perintah bisa memakai prefix . * ? ! $ # /'] }
+    { lines: ['Semua perintah bisa memakai prefix . ! # $ /'] }
   ]);
 }
 

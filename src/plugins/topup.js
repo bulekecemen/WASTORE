@@ -8,6 +8,7 @@ import { toUserMessage } from '../errors.js';
 import { ownershipAllowed } from '../transactions-service.js';
 import { fetchChannels as fetchChannelList, sendPaymentQr } from '../services/paymentService.js';
 import db from '../db.js';
+import { PREFIX } from '../services/prefix.js';
 
 const keyFor = (jid) => `topup:${jid}`;
 const RETRY_CODES = new Set(['TIMEOUT', 'NETWORK_ERROR', 'HTTP_5XX', 'INTERNAL_SERVER_ERROR']);
@@ -44,7 +45,7 @@ export default {
       return false;
     }
 
-    if (trimmed.startsWith(prefix) || trimmed.startsWith('/')) return false;
+    if (trimmed.startsWith(prefix) || PREFIX.test(trimmed)) return false;
 
     if (!/^[\d.,\s]+$/.test(trimmed)) {
       await ctx.sendText('Nominal tidak valid. Kirim angka saja, contoh: 100000');

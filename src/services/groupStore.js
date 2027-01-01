@@ -4,6 +4,7 @@
  */
 import config from '../../config.js';
 import db from '../db.js';
+import { PREFIXES } from './prefix.js';
 
 export const DEFAULT_TOXIC_WORDS = [
   'anjing',
@@ -366,14 +367,9 @@ export function escapeRegex(value = '') {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/**
- * Prefix perintah grup. Perintah grup menerima salah satu prefix ini,
- * ditambah prefix bot (config.bot.prefix) dan '/'.
- */
-export const GROUP_PREFIXES = ['.', '*', '?', '!', '$', '#'];
-
+/** Tanda perintah yang diterima: daftar di prefix.js ditambah prefix bot (BOT_PREFIX). */
 export function groupCommandPrefixes(prefix = config.bot.prefix || '!') {
-  return [...new Set([prefix || '!', '/', ...GROUP_PREFIXES].filter(Boolean))].sort(
+  return [...new Set([prefix || '!', ...PREFIXES].filter(Boolean))].sort(
     (a, b) => b.length - a.length
   );
 }
@@ -381,11 +377,12 @@ export function groupCommandPrefixes(prefix = config.bot.prefix || '!') {
 export function hasGroupCommandPrefix(text = '') {
   const raw = String(text || '').trim();
   if (!raw) return false;
-  return groupCommandPrefixes().some((prefix) => raw.startsWith(prefix));
+  // Tanda baca biasa seperti "..." atau "!!" bukan perintah.
+  return groupCommandPrefixes().some((prefix) => raw.startsWith(prefix) && /^\s*[a-z0-9]/i.test(raw.slice(prefix.length)));
 }
 
 /**
- * Uraikan perintah grup memakai prefix bot, '/', atau prefix grup . * ? ! $ #.
+ * Uraikan perintah memakai prefix bot atau salah satu dari . ! # $ /
  * Mengembalikan { cmd, rest, args } atau null bila teks bukan perintah.
  */
 export function parseGroupCommand(text, prefix = config.bot.prefix || '!') {

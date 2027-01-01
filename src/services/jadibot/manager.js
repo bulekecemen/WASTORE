@@ -1090,7 +1090,7 @@ export function createJadibotManager({
       if (!text && !isMenuChoice && !hasContent) return;
       // Pesan fromMe dari akun bot: teruskan ke handler dengan flag isOwnerDevice,
       // tetapi abaikan pesan yang bukan perintah agar balasan bot tidak memicu loop.
-      if (fromMe && !isMenuChoice && !/^[.*?!$#/][a-z0-9]+/i.test(text.trim())) return;
+      if (fromMe && !isMenuChoice && !/^[.!#$/][a-z0-9]+/i.test(text.trim())) return;
 
       // Rate limit per instance.
       const at = now();
