@@ -8050,6 +8050,28 @@ await test('review 78: kudetakick dan fixstats memakai nomor owner dari config',
   assert.equal(database.getUser(ownerJid).koin, 99_000_000, 'koin owner tidak diturunkan');
 });
 
+await test('review 79: gambar dan pratinjau video jalan dengan sharp (VPS) maupun ffmpeg (Termux)', async () => {
+  const { Toolkit } = await import('../src/lib/akszyn-builder.js');
+  const { isFfmpegAvailable, runFfmpeg, withTempDir } = await import('../src/services/ffmpeg.js');
+  const size = (png) => [png.readUInt32BE(16), png.readUInt32BE(20)];
+  const menuImage = fs.readFileSync('assets/menu.jpg');
+  const hasSharp = await import('sharp').then(() => true, () => false);
+  if (hasSharp || (await isFfmpegAvailable())) {
+    for (const fit of ['cover', 'contain']) assert.deepEqual(size(await Toolkit.resize(menuImage, 120, 80, fit)), [120, 80], fit);
+  } else {
+    assert.equal(await Toolkit.resize(menuImage, 120, 80), menuImage);
+  }
+  if (await isFfmpegAvailable()) {
+    const video = await withTempDir(async (dir) => {
+      const file = path.join(dir, 'tes.mp4');
+      await runFfmpeg(['-y', '-f', 'lavfi', '-i', 'testsrc=duration=1:size=160x120:rate=5', '-pix_fmt', 'yuv420p', file]);
+      return fs.readFileSync(file);
+    });
+    assert.deepEqual(size(await Toolkit.getMp4Preview(video, { silent: false })), [300, 300]);
+  }
+  assert.equal((await Toolkit.getMp4Preview(Buffer.alloc(0))).length, 0);
+});
+
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {

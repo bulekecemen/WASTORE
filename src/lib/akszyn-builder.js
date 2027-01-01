@@ -36,32 +36,24 @@ const DEFAULT_AI_BOT_JID = '867051314767696@bot';
 
 import { generateWAMessageFromContent, prepareWAMessageMedia, generateMessageIDV2 } from 'baileys';
 import crypto from 'crypto';
-import { createRequire } from 'module';
-import { PassThrough, Readable } from 'stream';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { runFfmpeg, withTempDir } from '../services/ffmpeg.js';
 
-const require = createRequire(import.meta.url);
-// sharp dan fluent-ffmpeg dimuat saat dipakai saja, bukan saat bot start.
-const lazyRequire = (load) => {
-	let mod;
-	const get = () => (mod ??= load());
-	return new Proxy(function () {}, {
-		apply: (_t, thisArg, args) => Reflect.apply(get(), thisArg, args),
-		construct: (_t, args) => Reflect.construct(get(), args),
-		get: (_t, prop) => {
-			const m = get();
-			const v = m[prop];
-			return typeof v === 'function' ? v.bind(m) : v;
-		},
+// sharp opsional: bila tidak terpasang (mis. di Termux), gambar diolah ffmpeg
+// sistem. Dimuat saat dipakai saja, bukan saat bot start.
+let sharpPromise;
+const loadSharp = () => (sharpPromise ??= import('sharp').then((mod) => mod.default, () => null));
+
+async function ffmpegToPng(input, args) {
+	return withTempDir(async (dir) => {
+		const source = path.join(dir, 'input');
+		const target = path.join(dir, 'output.png');
+		await fs.writeFile(source, input);
+		await runFfmpeg(['-y', '-i', source, ...args, '-frames:v', '1', target]);
+		return fs.readFile(target);
 	});
-};
-const sharp = lazyRequire(() => require('sharp'));
-const ffmpeg = lazyRequire(() => {
-	const f = require('fluent-ffmpeg');
-	try {
-		f.setFfmpegPath(require('@ffmpeg-installer/ffmpeg').path);
-	} catch {}
-	return f;
-});
+}
 
 const createEnum = (values) => {
 	const names = Object.fromEntries(Object.entries(values).map(([name, value]) => [value, name]));
@@ -643,14 +635,29 @@ class Toolkit {
 	}
 
 	static async resize(buffer, x, y, fit = 'cover') {
-		return await sharp(buffer)
-			.resize(x, y, {
-				fit,
-				position: 'center',
-				background: { r: 0, g: 0, b: 0, alpha: 0 },
-			})
-			.png()
-			.toBuffer();
+		const sharp = await loadSharp();
+		if (sharp) {
+			return await sharp(buffer)
+				.resize(x, y, {
+					fit,
+					position: 'center',
+					background: { r: 0, g: 0, b: 0, alpha: 0 },
+				})
+				.png()
+				.toBuffer();
+		}
+		const scale =
+			fit === 'contain'
+				? `scale=${x}:${y}:force_original_aspect_ratio=decrease,format=rgba,pad=${x}:${y}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`
+				: fit === 'cover'
+					? `scale=${x}:${y}:force_original_aspect_ratio=increase,crop=${x}:${y}`
+					: `scale=${x}:${y}`;
+		try {
+			return await ffmpegToPng(buffer, ['-vf', scale]);
+		} catch {
+			// Tanpa sharp dan ffmpeg: pakai gambar asli agar pesan tetap terkirim.
+			return buffer;
+		}
 	}
 
 	static async waitAllPromises(input) {
@@ -843,59 +850,21 @@ class Toolkit {
 		}
 	}
 
-	static getMp4Preview(videoBuffer, { time, result = 'buffer', resize = true, width = 300, height = 300, silent = true } = {}) {
-		return new Promise((resolve, reject) => {
-			const fail = (err) => {
-				if (silent) {
-					return resolve(result === 'base64' ? '' : Buffer.alloc(0));
-				}
-				return reject(err);
-			};
-
-			try {
-				if (!Buffer.isBuffer(videoBuffer) || !videoBuffer.length) {
-					return fail(new Error('videoBuffer tidak valid atau kosong'));
-				}
-
-				const inputStream = new Readable({ read() {} });
-				inputStream.push(videoBuffer);
-				inputStream.push(null);
-
-				const outputStream = new PassThrough();
-				const chunks = [];
-
-				outputStream.on('data', (chunk) => chunks.push(chunk));
-
-				outputStream.on('end', async () => {
-					try {
-						let output = Buffer.concat(chunks);
-
-						if (!output.length) {
-							return fail(new Error('Output kosong — cek format atau timestamp video'));
-						}
-
-						if (resize) {
-							output = await Toolkit.resize(output, width, height);
-						}
-
-						return resolve(result === 'base64' ? output.toString('base64') : output);
-					} catch (err) {
-						return fail(err);
-					}
-				});
-
-				outputStream.on('error', fail);
-
-				time = time ?? Math.min(Toolkit.getMp4Duration(videoBuffer) * 0.2, 10);
-
-				ffmpeg(inputStream)
-					.outputOptions([`-ss ${time}`, '-vframes 1', '-vcodec png', '-f image2pipe'])
-					.on('error', (err) => fail(new Error(`ffmpeg error: ${err.message}`)))
-					.pipe(outputStream, { end: true });
-			} catch (err) {
-				return fail(err);
+	static async getMp4Preview(videoBuffer, { time, result = 'buffer', resize = true, width = 300, height = 300, silent = true } = {}) {
+		try {
+			if (!Buffer.isBuffer(videoBuffer) || !videoBuffer.length) {
+				throw new Error('videoBuffer tidak valid atau kosong');
 			}
-		});
+			const seek = Number(time ?? Math.min(Toolkit.getMp4Duration(videoBuffer) * 0.2, 10)) || 0;
+			let output = await ffmpegToPng(videoBuffer, ['-ss', String(seek)]);
+			if (resize) {
+				output = await Toolkit.resize(output, width, height);
+			}
+			return result === 'base64' ? output.toString('base64') : output;
+		} catch (err) {
+			if (!silent) throw err;
+			return result === 'base64' ? '' : Buffer.alloc(0);
+		}
 	}
 
 	static stringifyEscaped(obj) {

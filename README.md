@@ -94,8 +94,8 @@ Cara restore: hentikan bot, salin berkas backup ke lokasi asalnya, lalu jalankan
 ## Instalasi
 
 ```bash
-git clone https://github.com/ownerakszyn/BOTWA-AKSZYN.git
-cd BOTWA-AKSZYN
+git clone https://github.com/bulekecemen/Akszyn-MD.git
+cd Akszyn-MD
 npm install
 cp .env.example .env
 ```
@@ -119,21 +119,34 @@ Bot menampilkan kode pairing 8 digit. Buka WhatsApp → **Pengaturan** → **Per
 
 Untuk login QR, ubah `LOGIN_METHOD=qr`. Jika sesi sudah login, pairing tidak diminta lagi. Hapus folder `auth_info_baileys/` untuk login ulang.
 
+### Menjalankan di VPS (Ubuntu/Debian)
+
+Pasang Node.js 22.18 atau lebih baru, lalu `sudo apt install git ffmpeg`. Ikuti langkah Instalasi di atas. Agar bot tetap hidup dan menyala lagi setelah error atau restart:
+
+```bash
+sudo npm install -g pm2
+pm2 start src/index.js --name akszyn
+pm2 save
+pm2 startup
+```
+
+Jalankan `npm start` sekali dulu sampai pairing selesai sebelum memakai pm2. Jangan menjalankan nomor bot yang sama di Termux dan VPS bersamaan.
+
 ### Menjalankan di Termux
 
 Pasang Termux dari F-Droid (bukan Play Store), lalu:
 
 ```bash
 pkg update && pkg upgrade
-pkg install nodejs git nano
-git clone https://github.com/ownerakszyn/BOTWA-AKSZYN.git
-cd BOTWA-AKSZYN
+pkg install nodejs git nano ffmpeg
+git clone https://github.com/bulekecemen/Akszyn-MD.git
+cd Akszyn-MD
 npm install
 cp .env.example .env
 nano .env
 ```
 
-Jika `npm install` gagal karena modul native, jalankan `pkg install python make clang` lalu ulangi `npm install`.
+Node.js harus versi 22.18 atau lebih baru (`node -v`). Paket `sharp` opsional: bila tidak bisa dipasang atau dimuat di Termux, bot memakai `ffmpeg` untuk mengolah gambar. Stiker selalu butuh `ffmpeg`.
 
 Agar bot tetap hidup di latar belakang:
 
