@@ -12,6 +12,8 @@ import { findMenuGroup } from './menu.js';
 
 const COMMANDS = ['ban', 'unban', 'listban', 'maintenance', 'onlygc', 'onlypc', 'listgrup', 'anticulik', 'autoreadsw'];
 const DEFAULT_MAINTENANCE = 'Bot sedang maintenance.\nPerbaikan sedang berjalan dan waktu selesainya belum bisa ditentukan.';
+// Salah ketik yang sering terjadi.
+const TYPOS = { maintence: 'maintenance', maintenace: 'maintenance', maintanance: 'maintenance', maintenence: 'maintenance' };
 const ANTI_KIDNAP = 'bot.anticulik';
 
 function targetIds(ctx, args) {
@@ -102,13 +104,15 @@ export default {
 
   async onMessage(ctx, { text }) {
     const parsed = parseGroupCommand(text);
-    if (!parsed || !COMMANDS.includes(parsed.cmd)) return false;
+    if (!parsed) return false;
+    const cmd = TYPOS[parsed.cmd] || parsed.cmd;
+    if (!COMMANDS.includes(cmd)) return false;
     if (!ctx.isOwner) {
       await ctx.sendText('❌ Perintah ini khusus owner bot.');
       return true;
     }
     try {
-      await HANDLERS[parsed.cmd](ctx, parsed, config.bot.prefix);
+      await HANDLERS[cmd](ctx, parsed, config.bot.prefix);
     } catch (error) {
       await ctx.sendText(`❌ ${truncate(error.message, 160)}`);
     }

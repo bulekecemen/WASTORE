@@ -36,24 +36,42 @@ export function unbanUser(ids) {
   return true;
 }
 
+// Kata tanpa tanda perintah yang tetap menjalankan bot, termasuk di grup.
+const BOT_WORDS = new Set(['menu', 'start', 'mulai', 'help', 'bantuan', 'katalog', 'favorit', 'topup', 'saldo', 'riwayat', 'rvo', 'admin']);
+const GREETINGS = new Set(['halo', 'hi', 'hello', 'hallo', 'assalamualaikum', 'salam', 'p', 'tes']);
+
+/** Perintah yang dituju pesan tanpa tanda perintah, atau '' bila hanya obrolan. */
+export function bareCommand({ text = '', message } = {}) {
+  const word = String(text).trim().toLowerCase();
+  if (BOT_WORDS.has(word)) return word;
+  if (GREETINGS.has(word)) return 'menu';
+  const content = message?.message || {};
+  return (word === 'sticker' || word === 'stiker') && (content.imageMessage || content.videoMessage) ? 'sticker' : '';
+}
+
 /**
- * Alasan pesan ditolak, atau null bila boleh. Di grup hanya perintah yang ditolak,
- * supaya penjaga grup (antilink dan lainnya) tetap bekerja.
+ * Alasan pesan ditolak, atau null bila boleh. `guardOnly` berarti obrolan grup biasa:
+ * hanya penjaga grup (antilink dan lainnya) yang boleh memprosesnya.
  */
-export function accessBlock({ isOwner, isGroup, isCommand, jid, senderIds = [] }, { interaction = false, now = Date.now() } = {}) {
-  if (isOwner || (isGroup && !isCommand && !interaction)) return null;
+export function accessBlock(ctx, { interaction = false, now = Date.now() } = {}) {
+  const { isOwner, isGroup, jid, senderIds = [] } = ctx;
+  if (isOwner) return null;
   const { banned, maintenance, only } = getAccess();
   const keys = new Set(senderIds.map(userPart));
-  if (Object.values(banned).some((entry) => entry.ids.some((id) => keys.has(id)))) return { notice: '' };
+  const isBanned = Object.values(banned).some((entry) => entry.ids.some((id) => keys.has(id)));
   let notice = '';
   if (maintenance) notice = `🛠️ ${maintenance}`;
   else if (only === 'grup' && !isGroup) notice = 'ℹ️ Saat ini bot hanya melayani chat grup.';
   else if (only === 'pribadi' && isGroup) notice = 'ℹ️ Saat ini bot hanya melayani chat pribadi.';
-  if (!notice) return null;
-  // Saat maintenance, setiap perintah dijawab; obrolan biasa cukup sesekali.
-  if (maintenance && (isCommand || interaction)) return { notice };
-  if (now - (noticeAt.get(jid) || 0) < NOTICE_INTERVAL_MS) return { notice: '' };
+  if (!notice && !isBanned) return null;
+  const greeting = GREETINGS.has(String(ctx.text || '').trim().toLowerCase());
+  const called = ctx.isCommand || interaction || Boolean(bareCommand(ctx));
+  const guardOnly = Boolean(isGroup) && !called;
+  if (isBanned || guardOnly) return { notice: '', guardOnly };
+  // Saat maintenance, setiap perintah dijawab; sapaan dan obrolan cukup sesekali.
+  if (maintenance && called && !greeting) return { notice, guardOnly };
+  if (now - (noticeAt.get(jid) || 0) < NOTICE_INTERVAL_MS) return { notice: '', guardOnly };
   if (noticeAt.size > 1000) noticeAt.clear();
   noticeAt.set(jid, now);
-  return { notice };
+  return { notice, guardOnly };
 }

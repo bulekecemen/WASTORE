@@ -4,6 +4,7 @@
  */
 import config from '../../config.js';
 import { groupCommandPrefixes } from '../services/groupStore.js';
+import { isFeatureClosed } from '../services/maintenanceFitur.js';
 import sourceConfig from '../migrasi/adapters/config.js';
 import { createMessage } from '../migrasi/adapters/message.js';
 import { getDatabase } from '../migrasi/compat/lib/database.js';
@@ -77,7 +78,7 @@ async function handleAnswer(ctx, rawText) {
   const candidates = [
     session && getMigrasiPlugins().find((item) => item.answerHandler && String(item.config.name).toLowerCase() === gameType),
     ...OWN_SESSION_PLUGINS.map((name) => getMigrasiPlugin(name))
-  ].filter((plugin) => typeof plugin?.answerHandler === 'function');
+  ].filter((plugin) => typeof plugin?.answerHandler === 'function' && !isFeatureClosed(ctx, plugin.config.name));
   if (!candidates.length) return false;
   const m = createMessage(ctx, { command: '', prefix: config.bot.prefix, text: rawText, args: rawText.split(/\s+/) });
   m.body = rawText;

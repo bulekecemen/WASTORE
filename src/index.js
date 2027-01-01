@@ -514,6 +514,9 @@ function scheduleReconnect(statusCode) {
 }
 
 // ---------- Message routing ----------
+// Tetap menjaga grup saat bot ditutup untuk umum.
+const GROUP_GUARDS = new Set(['groupGuard', 'groupSecurity', 'groupExtra']);
+
 async function handleMessage(message, socket) {
   const jid = message.key.remoteJid;
   if (!jid) return;
@@ -593,7 +596,8 @@ async function handleMessage(message, socket) {
   const blocked = accessBlock(ctx, { interaction: Boolean(interaction) });
   if (blocked) {
     if (blocked.notice) await ctx.sendText(blocked.notice);
-    return;
+    if (!blocked.guardOnly) return;
+    ctx.guardOnly = true;
   }
   const closedNotice = maintenanceNotice(ctx, interaction);
   if (closedNotice) {
@@ -627,7 +631,7 @@ async function handleMessage(message, socket) {
   }
 
   for (const plugin of plugins) {
-    if (typeof plugin.onMessage !== 'function') continue;
+    if (typeof plugin.onMessage !== 'function' || (ctx.guardOnly && !GROUP_GUARDS.has(plugin.name))) continue;
     try {
       const handled = await plugin.onMessage(ctx, { text, message });
       if (handled) {
@@ -640,7 +644,7 @@ async function handleMessage(message, socket) {
     }
   }
 
-  if (text && isGreeting(text)) {
+  if (text && !ctx.guardOnly && isGreeting(text)) {
     await ctx.sendText(welcomeText());
     await ctx.sendMenu();
   }
@@ -696,9 +700,8 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
   const botIds = collectBotIds(activeSock);
   const prefix = config.bot.prefix || '!';
   const trimmedText = String(textSafe(message) || '').trim();
-  const isCommand = isGroup
-    ? hasGroupCommandPrefix(trimmedText)
-    : trimmedText.startsWith(prefix) || trimmedText.startsWith('/');
+  // Semua tanda perintah (. * ? ! $ # /) berlaku di grup dan chat pribadi.
+  const isCommand = hasGroupCommandPrefix(trimmedText);
   const firstToken = trimmedText.split(/\s+/)[0] || '';
   const command = isCommand ? firstToken.replace(/^[.*?!$#\/]/, '').toLowerCase() : '';
   const restText = isCommand ? trimmedText.slice(firstToken.length).trim() : trimmedText;

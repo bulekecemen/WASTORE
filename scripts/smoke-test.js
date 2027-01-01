@@ -8678,8 +8678,8 @@ await test('review 96: ban, perbaikan, dan batas grup menolak orang yang tepat',
   assert.equal(accessBlock(user()), null);
   await run('!ban 628900000096 spam');
   assert.equal(getAccess().banned['628900000096'].reason, 'spam');
-  assert.deepEqual(accessBlock(user()), { notice: '' });
-  assert.equal(accessBlock(user({ isGroup: true, isCommand: false })), null, 'penjaga grup tetap jalan');
+  assert.deepEqual(accessBlock(user()), { notice: '', guardOnly: false });
+  assert.deepEqual(accessBlock(user({ isGroup: true, isCommand: false })), { notice: '', guardOnly: true }, 'penjaga grup tetap jalan');
   assert.ok(accessBlock(user({ isGroup: true, isCommand: true })));
   assert.match(await run('!unban 628900000096'), /bisa memakai bot lagi/);
   assert.equal(accessBlock(user()), null);
@@ -8867,13 +8867,20 @@ await test('review 101: maintenance seluruh bot, satu fitur, dan satu menu', asy
 
   assert.match(await run('!maintenance on'), /waktu selesainya belum bisa ditentukan/);
   assert.match(accessBlock({ jid: 'x1', isCommand: true }).notice, /sedang maintenance/);
-  assert.match(await run('!maintenance off'), /bisa dipakai lagi/);
+  const image = { message: { imageMessage: {} } };
+  for (const extra of [{ text: 'menu' }, { text: 'Help' }, { text: '!ping', isCommand: true }, { text: 'sticker', message: image }]) {
+    assert.match(accessBlock({ jid: 'g1', isGroup: true, ...extra }).notice, /sedang maintenance/, `grup: ${extra.text}`);
+  }
+  assert.deepEqual(accessBlock({ jid: 'g1', isGroup: true, text: 'nanti sore jadi?' }), { notice: '', guardOnly: true });
+  assert.match(await run('!maintence off'), /bisa dipakai lagi/);
   assert.equal(accessBlock({ jid: 'x1', isCommand: true }), null);
 
   assert.match(await run('!maintenance sticker on'), /Fitur sticker\* masuk maintenance/);
   assert.equal(accessBlock({ jid: 'x1', isCommand: true }), null, 'bot tetap jalan');
-  for (const text of ['!sticker', '!stiker', '!STICKER a|b', 'sticker']) assert.match(check(text), /Fitur sticker\* sedang maintenance/, text);
+  for (const text of ['!sticker', '! sticker', '!stiker', '!STICKER a|b', 'sticker']) assert.match(check(text), /Fitur sticker\* sedang maintenance/, text);
   assert.match(tap('menu:cmd:sticker'), /maintenance/);
+  assert.match(check('sticker', { isGroup: true, message: image }), /Fitur sticker/, 'caption di grup');
+  assert.match(check('!sticker', { isGroup: true }), /Fitur sticker/);
   assert.equal(check('!brat halo'), '');
   assert.equal(check('!menusticker'), '');
   assert.equal(check('!sticker', { isOwner: true }), '', 'owner tetap bisa');

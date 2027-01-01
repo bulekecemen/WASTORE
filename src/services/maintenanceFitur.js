@@ -2,7 +2,7 @@
 import { FEATURE_GROUPS, findMenuGroup } from '../plugins/menu.js';
 import { getMigrasiPlugin } from '../migrasi/loader.js';
 import { COMMAND_CATALOG } from './commandCatalog.js';
-import { getAccess, updateAccess } from './aksesBot.js';
+import { bareCommand, getAccess, updateAccess } from './aksesBot.js';
 
 // Nama lain perintah bawaan, supaya fitur tidak bisa dibuka lewat nama lainnya.
 const ALIASES = {
@@ -50,12 +50,21 @@ function requested(ctx, interaction) {
     if (menu) return { menu };
     return { cmd: canonical(head === 'mg' ? second.split(' ')[0] : BUTTON_COMMANDS[head] || head) };
   }
-  const words = String(ctx.text || '').trim().toLowerCase().split(/\s+/);
+  // Tanda perintah dibuang dulu; "! sticker" dengan spasi juga perintah.
+  const words = String(ctx.text || '').trim().toLowerCase().replace(ctx.isCommand ? /^[^a-z0-9]+/ : '', '').split(/\s+/);
   // Di chat pribadi, satu kata seperti "sticker" atau "jadibot" juga dianggap perintah.
-  const name = ctx.isCommand ? ctx.command : !ctx.isGroup && words.length === 1 ? words[0] : '';
+  const name = ctx.isCommand ? words[0] : !ctx.isGroup && words.length === 1 && words[0] ? bareCommand(ctx) || words[0] : bareCommand(ctx);
   if (!name) return {};
   const menu = name === 'menu' && words[1] ? findMenuGroup(words[1]) : name.startsWith('menu') ? findMenuGroup(name) : null;
   return menu ? { menu: menu.key } : { cmd: canonical(name) };
+}
+
+/** Dipakai proses tanpa perintah: jawaban game yang sedang berjalan dan fitur otomatis grup. */
+export function isFeatureClosed(ctx, name) {
+  if (ctx.isOwner) return false;
+  const { fitur, menu } = getAccess();
+  const cmd = canonical(name);
+  return fitur.includes(cmd) || menu.includes(groupOf(cmd)?.key);
 }
 
 /** Pesan maintenance bila fitur atau menunya sedang ditutup, atau ''. Owner tetap bisa memakai. */

@@ -6,6 +6,7 @@ import {
 } from '../services/groupStore.js';
 import { isTrusted } from '../services/groupSecurity.js';
 import { getExtra, isForeign, isGamblingPromo, isSpamming, isStatusTag, phoneOf, updateExtra } from '../services/penjagaGrup.js';
+import { isFeatureClosed } from '../services/maintenanceFitur.js';
 import { createSessions, shuffle } from '../services/permainan/sesi.js';
 import { downloadMedia, findMedia } from '../services/mediaSource.js';
 import { imageToSticker, videoToSticker } from '../services/sticker.js';
@@ -275,9 +276,9 @@ export default {
       }
       return true;
     }
-    if (ctx.senderIsBot || parsed) return false;
-    if (extra.autosticker) await autoSticker(ctx);
-    return autoReply(ctx, extra.autoreply);
+    if (ctx.senderIsBot || ctx.guardOnly || parsed) return false;
+    if (extra.autosticker && !isFeatureClosed(ctx, 'autosticker') && !isFeatureClosed(ctx, 'sticker')) await autoSticker(ctx);
+    return isFeatureClosed(ctx, 'autoreply') ? false : autoReply(ctx, extra.autoreply);
   },
 
   async onGroupParticipants(event) {
