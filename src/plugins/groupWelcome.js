@@ -8,6 +8,10 @@ import {
   updateGroupSettings,
   userPart
 } from '../services/groupStore.js';
+import { createWelcomeCard } from '../services/welcomeCard.js';
+
+// Saat banyak member masuk sekaligus, cukup kirim teks agar grup tidak banjir gambar.
+const MAX_CARDS_PER_EVENT = 3;
 
 /**
  * Welcome, goodbye, dan aturan grup (akszyn).
@@ -58,6 +62,16 @@ export default {
         await ctx.reply(`✅ ${kind === 'welcome' ? 'Welcome' : 'Goodbye'} ${sub === 'on' ? 'diaktifkan' : 'dinonaktifkan'}.`);
         return true;
       }
+      if (sub === 'gambar') {
+        const value = (args[1] || '').toLowerCase();
+        if (value !== 'on' && value !== 'off') {
+          await ctx.reply(`Gunakan: *${prefix}${kind} gambar on* / *off*`);
+          return true;
+        }
+        updateGroupSettings(ctx.jid, { [kind]: { ...settings[kind], card: value === 'on' } });
+        await ctx.reply(`✅ Kartu gambar ${kind} ${value === 'on' ? 'diaktifkan' : 'dinonaktifkan'}.`);
+        return true;
+      }
       if (sub === 'set') {
         const template = rest.slice(args[0].length).trim();
         if (!template) {
@@ -79,8 +93,9 @@ export default {
       }
       await ctx.reply(
         `Status *${kind}*: ${settings[kind].enabled ? '✅ ON' : '❌ OFF'}\n` +
+          `Gambar: ${settings[kind].card ? '✅ ON' : '❌ OFF'}\n` +
           `Teks: ${truncate(settings[kind].text, 200)}\n\n` +
-          `Gunakan:\n• *${prefix}${kind} on* / *off*\n• *${prefix}${kind} set <teks>*\n• *${prefix}${kind} reset*`
+          `Gunakan:\n• *${prefix}${kind} on* / *off*\n• *${prefix}${kind} gambar on* / *off*\n• *${prefix}${kind} set <teks>*\n• *${prefix}${kind} reset*`
       );
       return true;
     }
@@ -126,15 +141,38 @@ export default {
     const targets = participants
       .map((p) => {
         const raw = participantJid(p);
-        return resolveMember([p], [raw])?.mentionJid || raw;
+        const member = resolveMember([p], [raw]);
+        return { target: member?.mentionJid || raw, action: member?.actionJid || raw };
       })
-      .filter(Boolean);
+      .filter((entry) => entry.target);
     if (!targets.length) return;
 
-    for (const target of targets) {
+    const total = groupMetadata?.participants?.length || 0;
+    const useCard = settings[kind].card && targets.length <= MAX_CARDS_PER_EVENT;
+    for (const [index, { target, action: actionJid }] of targets.entries()) {
       const name = `@${userPart(target)}`;
       const text = fillGroupTemplate(settings[kind].text, { name, group: subject, desc });
       try {
+        const image = useCard
+          ? await createWelcomeCard({
+              sock,
+              logger,
+              jids: [target, actionJid],
+              kind,
+              // Nomor LID bukan nomor telepon, jadi tidak ditampilkan di kartu.
+              name: target.endsWith('@s.whatsapp.net') ? `+${userPart(target)}` : 'Member',
+              group: subject,
+              memberCount: kind === 'welcome' ? total - (targets.length - 1 - index) : total
+            })
+          : null;
+        if (image) {
+          try {
+            await sock.sendMessage(groupJid, { image, caption: text, mentions: [target] });
+            continue;
+          } catch (error) {
+            logger?.warn?.({ error: error.message, groupJid }, 'akszyn: gagal kirim kartu welcome, kirim teks');
+          }
+        }
         await sock.sendMessage(groupJid, { text, mentions: [target] });
       } catch (error) {
         logger?.warn?.({ error: error.message, groupJid, target }, 'akszyn: gagal kirim pesan welcome/goodbye');

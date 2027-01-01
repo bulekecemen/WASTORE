@@ -321,6 +321,8 @@ export async function runInstanceGroupParticipants({ record, event, socket, logg
   return runInScope(scope, async () => {
     try {
       const plugins = await loadInstancePlugins();
+      // Daftar anggota baru saja berubah, jadi jangan pakai cache lama.
+      groupMetadataCache.delete(event.id);
       const groupMetadata = await getGroupMetadata(socket, event.id);
       for (const plugin of plugins) {
         if (typeof plugin.onGroupParticipants !== 'function') continue;

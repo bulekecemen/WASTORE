@@ -2628,7 +2628,8 @@ await test('groupWelcome saves template and greets new member on group-participa
     participants: [{ id: newMember, jid: newMember }],
     groupMetadata: { subject: 'Grup Tes', desc: 'Deskripsi' }
   });
-  assert.match(lastBody(), /Halo @628900000009, selamat datang di Grup Tes/);
+  // Dengan canvas teks menjadi caption kartu, tanpa canvas menjadi pesan teks.
+  assert.match(last().payload.caption || last().payload.text, /Halo @628900000009, selamat datang di Grup Tes/);
   assert.deepEqual(last().payload.mentions, [newMember]);
 
   await plugins.groupWelcome.onMessage(adminCtx, { text: '!rulesgrup', message: adminCtx.message });
@@ -8128,6 +8129,51 @@ await test('review 80: youtubei mengunduh langsung, berpindah klien, dan membata
   assert.equal(mp4.buffer.subarray(4, 8).toString(), 'ftyp');
   await assert.rejects(youtubeBuffer('bbbbbbbbbbb', 'mp3', { client, fetchImpl, maxBytes: 10 }), /terlalu besar/);
   await assert.rejects(youtubeBuffer('https://contoh.com/a', 'mp3', { client, fetchImpl }), /bukan link YouTube/);
+});
+
+await test('review 81: kartu welcome bergambar dengan cadangan teks', async () => {
+  const { cardText } = await import('../src/services/welcomeCard.js');
+  const hasCanvas = await import('@napi-rs/canvas').then(() => true, () => false);
+  assert.equal(cardText('𝗔𝗸𝘀𝘇𝘆𝗻 🔥 Store'), 'Akszyn Store');
+  assert.equal(cardText('🔥🔥', 'grup ini'), 'grup ini');
+  db.setGroup(GROUP_JID, {});
+  const adminCtx = makeGroupCtx({ sender: GROUP_ADMIN, admin: true });
+  const command = (text) => plugins.groupWelcome.onMessage(adminCtx, { text, message: adminCtx.message });
+  const join = async (count, { failImage = false, action = 'add' } = {}) => {
+    const out = [];
+    const jids = Array.from({ length: count }, (_, i) => `62890000010${i}@s.whatsapp.net`);
+    await plugins.groupWelcome.onGroupParticipants({
+      sock: {
+        async sendMessage(jid, payload) {
+          if (failImage && payload.image) throw new Error('gagal unggah');
+          out.push(payload);
+        },
+        profilePictureUrl: async () => null
+      },
+      logger,
+      groupJid: GROUP_JID,
+      action,
+      participants: jids.map((id) => ({ id, jid: id })),
+      groupMetadata: { subject: 'Grup 🔥', participants: jids }
+    });
+    return out;
+  };
+  await command('!welcome on');
+  await command('!goodbye on');
+  for (const action of ['add', 'remove']) {
+    const [payload] = await join(1, { action });
+    assert.match(payload.caption || payload.text, /@628900000100/);
+    assert.equal(payload.mentions.length, 1);
+    assert.equal(Boolean(payload.image), hasCanvas);
+    if (hasCanvas) assert.equal(payload.image.subarray(0, 2).toString('hex'), 'ffd8', 'kartu berupa JPEG');
+  }
+  assert.ok((await join(1, { failImage: true }))[0].text, 'gambar gagal terkirim: teks tetap dikirim');
+  const many = await join(5);
+  assert.equal(many.length, 5);
+  assert.ok(many.every((payload) => payload.text && !payload.image), 'banyak member sekaligus: teks saja');
+  await command('!welcome gambar off');
+  assert.ok((await join(1))[0].text, 'kartu bisa dimatikan');
+  db.deleteGroup(GROUP_JID);
 });
 
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
