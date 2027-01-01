@@ -99,6 +99,19 @@ async function convertToSticker(input, ext, { isVideo = false } = {}) {
   });
 }
 
+/** Gabungkan frame PNG menjadi stiker bergerak; latar transparan tetap transparan. */
+export async function framesToSticker(frames, fps) {
+  await ensureFfmpeg();
+  return withTempDir(async (dir) => {
+    await Promise.all(frames.map((frame, i) => fs.writeFile(path.join(dir, `${String(i).padStart(3, '0')}.png`), frame)));
+    const outFile = path.join(dir, 'out.webp');
+    await runFfmpeg(['-y', '-hide_banner', '-loglevel', 'error', '-framerate', String(fps), '-i', path.join(dir, '%03d.png'), '-c:v', 'libwebp', '-loop', '0', '-q:v', '60', outFile]);
+    const output = await fs.readFile(outFile);
+    if (output.length > MAX_STICKER_BYTES) throw new Error('Stiker melebihi batas WhatsApp 1 MB. Pakai teks yang lebih pendek.');
+    return output;
+  });
+}
+
 export async function imageToSticker(buffer, mimetype) {
   const ext = imageExtension(mimetype);
   if (!ext) throw new Error('Format gambar tidak didukung. Gunakan JPG, PNG, WEBP, atau GIF.');

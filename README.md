@@ -54,6 +54,7 @@ Semua fitur penjaga dan welcome/goodbye nonaktif sampai admin grup mengaktifkann
 - **groupWelcome** (`features.groupWelcome`): `!welcome on|off|set <teks>|reset`, `!goodbye on|off|set <teks>|reset`, `!setrulesgrup`, `!rulesgrup`, `!resetrulesgrup`. Placeholder: `{name}`, `{group}`, `{desc}`.
 - **Kartu welcome**: `!welcome on` dan `!goodbye on` mengirim kartu bergambar (foto profil, nomor, nama grup, jumlah member) dengan teks sebagai caption. Matikan gambarnya dengan `!welcome gambar off`. Butuh paket opsional `@napi-rs/canvas`; bila tidak terpasang, atau lebih dari 3 member masuk sekaligus, bot mengirim teks saja.
 - **groupTools** (`features.groupTools`): `!addcmd <nama> <isi>`, `!delcmd <nama>`, `!listcmd` (perintah buatan grup, maks 30, dipicu dengan prefix + nama), `!addnote <nama> <isi>`, `!note <nama>`, `!delnote <nama>`, `!listnote`, `!mute @user [durasi]`, `!unmute @user`, `!listmute`, `!antidelete on/off`, `!antiedit on/off`, `!tagadmin <pesan>`, `!ephemeral off|1d|7d|90d`, `!pin`/`!unpin` (reply pesan), `!listreq`, `!acc <nomor|all>`, `!tolakreq <nomor|all>`, `!giveaway <hadiah> | <durasi> | [pemenang]`, `!ikut`, `!gapeserta`, `!gaend`, `!gabatal`, `!absen [keterangan]`, `!listabsen`, `!resetabsen`. Durasi: `30s`, `10m`, `2h`, `1d`. Mute member dihapus otomatis pesannya oleh `groupGuard`. Fitur ephemeral, pin, dan permintaan gabung butuh bot admin grup.
+- **groupExtra** (`features.groupExtra`), semuanya nonaktif sampai admin menyalakannya: `!antifake on/off/kode 62 60`, `!antikudeta on/off`, `!antispam on/off`, `!antitagsw on/off`, `!antijudol on/off`, `!autosticker on/off`, `!notifgrup on/off`, `!autoreply add <kata> | <balasan>`, `!votekick on/off/batal/@user` (5 suara dalam 10 menit), `!undi [jumlah]`, `!cekmember`, `!teswelcome`, `!tesgoodbye`, `!swgc <teks>` (status grup).
 - Batas warning default `GROUP_MAX_WARN` (3). Slowmode 5-600 detik. Admin grup dan owner tidak terkena filter/slowmode.
 - Prefix perintah grup: `. * ? ! $ #` (dan `/`). Bot harus admin grup untuk kick/add/promote/demote/link/ubah info grup.
 
@@ -63,7 +64,16 @@ Semua fitur penjaga dan welcome/goodbye nonaktif sampai admin grup mengaktifkann
 - `!stop` untuk berhenti menerima broadcast.
 - **ownerTools** (`features.ownerTools`): `!mode [public|self]` (mode Pribadi hanya melayani owner, disimpan di database), `!setbio <teks>`, `!plugins` (daftar plugin aktif).
 - **jpm** (`features.jpm`): `!jpm <teks>` atau reply media dengan `!jpm <caption>` untuk kirim ke semua grup, `!jpmtag <teks>` untuk menandai semua member, `!jpmlist` untuk melihat grup dan jeda, `!jpmstop` untuk berhenti. Jeda default 4000 ms (`JPM_DELAY_MS`, min 1500 ms), batas grup `JPM_MAX_GROUPS` (200), batas tag `JPM_MAX_TAG_MEMBERS` (1000), media maks 16 MB. Hanya owner.
+- JPM tambahan: `!jpmht <teks>` (tag tanpa daftar nama), `!autojpm on <menit> | <teks>` (minimal 60 menit), `!blacklistjpm add/del` di dalam grup, `!setdelayjpm <2-60 detik>`.
+- **botAccess** (`features.botAccess`): `!ban`, `!unban`, `!listban`, `!maintenance on [pesan]/off`, `!onlygc on/off`, `!onlypc on/off`, `!anticulik on/off` (bot keluar dari grup yang tidak berisi owner), `!listgrup`, `!autoreadsw on/off`.
+- Jadibot tambahan: pemilik bot memakai `!jadibotplan`, `!stopjadibot`, `!startjadibot`, `!bataljadibot`; owner memakai `!listjadibotaktif` dan `!stopdandeletejadibot <nomor>`.
 - **channel** (`features.channel`): `!chinfo <link saluran>` (semua user), `!setch <link|off>` untuk menyimpan saluran tujuan, `!chfollow`, `!chunfollow`, `!chmute`, `!chunmute`, `!chcreate <nama>`, `!chname [link] <nama baru>`, `!chdesc [link] <deskripsi>` (khusus owner). Memakai API newsletter Baileys 7.3.1.
+
+**Hiburan dan media tanpa API key**
+- **miniGames**: `!2048`, `!c4`, `!ranjau`, `!ular`, `!hangman`, `!tebakkode`, `!wordle`, `!anagram`, `!tebakemoji`. Hadiahnya koin, tanpa taruhan.
+- **audioEffects** (butuh ffmpeg): `!efekaudio` menampilkan semua efek; ada juga `!pitch` dan `!potongaudio`.
+- **textSticker** (butuh ffmpeg dan `@napi-rs/canvas`): `!brat`, `!brathitam`, `!brathijau`, `!bratvid`, `!attp`.
+- **profile**: `!profil`, `!podium level/koin`, `!referral [kode]`. **profileLookup**: `!wastalk`, `!mcavatar`, `!stalkgd`. **report**: `!lapor`, `!runtime`, `!cekid`.
 
 **Antiban dan sewa**
 - **Antiban**: semua pesan keluar lewat antrean per chat dengan jeda acak (`ANTIBAN_MIN_DELAY_MS`–`ANTIBAN_MAX_DELAY_MS`, default 1200–3200 ms), batas total per menit (`ANTIBAN_PER_MINUTE`, default 20), batas chat pribadi per menit (`ANTIBAN_PER_USER_PER_MINUTE`, default 10), dan batas chat grup per menit (`ANTIBAN_PER_CHAT_PER_MINUTE`, default 10). Saat batas penuh, pesan menunggu slot berikutnya dan tidak dibuang. Pesan alur order dan pembayaran (sesi order/top up/validasi, notifikasi pembayaran, dan update status order) dikirim langsung tanpa antrean agar tidak tertunda atau terblokir. Matikan dengan `ANTIBAN_ENABLED=false`.

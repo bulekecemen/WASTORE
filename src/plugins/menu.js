@@ -251,7 +251,21 @@ export const FEATURE_GROUPS = [
       { cmd: 'gabatal', desc: 'Batalkan giveaway: !gabatal' },
       { cmd: 'absen', desc: 'Absen: !absen [keterangan]' },
       { cmd: 'listabsen', desc: 'Daftar absen: !listabsen' },
-      { cmd: 'resetabsen', desc: 'Reset absen: !resetabsen' }
+      { cmd: 'resetabsen', desc: 'Reset absen: !resetabsen' },
+      { cmd: 'antifake', desc: 'Blokir nomor asing: !antifake on/off/kode 62 60' },
+      { cmd: 'antikudeta', desc: 'Lindungi admin grup: !antikudeta on/off' },
+      { cmd: 'antispam', desc: 'Blokir pesan beruntun: !antispam on/off' },
+      { cmd: 'antitagsw', desc: 'Blokir tag grup di status: !antitagsw on/off' },
+      { cmd: 'antijudol', desc: 'Blokir promosi judi online: !antijudol on/off' },
+      { cmd: 'autosticker', desc: 'Foto otomatis jadi stiker: !autosticker on/off' },
+      { cmd: 'notifgrup', desc: 'Kabar admin baru/turun: !notifgrup on/off' },
+      { cmd: 'autoreply', desc: 'Balasan otomatis: !autoreply add <kata> | <balasan>' },
+      { cmd: 'votekick', desc: 'Keluarkan lewat vote: !votekick @user' },
+      { cmd: 'undi', desc: 'Undi member acak: !undi [jumlah]' },
+      { cmd: 'cekmember', desc: 'Jumlah member dan asalnya: !cekmember' },
+      { cmd: 'teswelcome', desc: 'Coba pesan sambutan: !teswelcome' },
+      { cmd: 'tesgoodbye', desc: 'Coba pesan keluar: !tesgoodbye' },
+      { cmd: 'swgc', desc: 'Kirim status grup: !swgc <teks>' }
     ]
   },
   {
@@ -285,7 +299,11 @@ export const FEATURE_GROUPS = [
     title: '🕵️ Menu Stalk',
     description: 'Lihat profil akun game dan media sosial',
     menu: ['menustalk'],
-    commands: []
+    commands: [
+      { cmd: 'wastalk', desc: 'Profil WhatsApp: !wastalk 628xxxx' },
+      { cmd: 'mcavatar', desc: 'Skin Minecraft: !mcavatar <username>' },
+      { cmd: 'stalkgd', desc: 'Profil Geometry Dash: !stalkgd <username>' }
+    ]
   },
   {
     key: 'sticker',
@@ -296,7 +314,12 @@ export const FEATURE_GROUPS = [
       { cmd: 'sticker', desc: 'Gambar/video jadi stiker (butuh ffmpeg)' },
       { cmd: 'swm', desc: 'Sticker dengan watermark: !swm pack | author' },
       { cmd: 'toimg', desc: 'Stiker jadi gambar' },
-      { cmd: 'tovideo', desc: 'Stiker animasi jadi video' }
+      { cmd: 'tovideo', desc: 'Stiker animasi jadi video' },
+      { cmd: 'brat', desc: 'Stiker teks brat: !brat <teks>' },
+      { cmd: 'brathitam', desc: 'Brat latar hitam: !brathitam <teks>' },
+      { cmd: 'brathijau', desc: 'Brat latar hijau: !brathijau <teks>' },
+      { cmd: 'bratvid', desc: 'Brat bergerak: !bratvid <teks>' },
+      { cmd: 'attp', desc: 'Teks warna-warni bergerak: !attp <teks>' }
     ]
   },
   {
@@ -304,7 +327,29 @@ export const FEATURE_GROUPS = [
     title: '🎵 Menu Musik & Suara',
     description: 'Info lagu, lirik, chord, dan suara',
     menu: ['menumusik', 'menuaudio'],
-    commands: []
+    commands: [
+      { cmd: 'efekaudio', desc: 'Daftar efek audio: !efekaudio' },
+      { cmd: 'potongaudio', desc: 'Potong audio (reply): !potongaudio 0:10 0:40' },
+      { cmd: 'pitch', desc: 'Ubah nada (reply): !pitch 1.3' },
+      { cmd: 'bass', desc: 'Bass lebih kuat (reply audio): !bass' },
+      { cmd: 'blown', desc: 'Suara pecah (reply audio): !blown' },
+      { cmd: 'chorus', desc: 'Paduan suara (reply audio): !chorus' },
+      { cmd: 'deep', desc: 'Suara berat (reply audio): !deep' },
+      { cmd: 'distortion', desc: 'Distorsi gitar (reply audio): !distortion' },
+      { cmd: 'earrape', desc: 'Sangat keras (reply audio): !earrape' },
+      { cmd: 'echo', desc: 'Gema (reply audio): !echo' },
+      { cmd: 'fast', desc: 'Dipercepat (reply audio): !fast' },
+      { cmd: 'fat', desc: 'Suara gemuk (reply audio): !fat' },
+      { cmd: 'flanger', desc: 'Flanger (reply audio): !flanger' },
+      { cmd: 'nightcore', desc: 'Nightcore (reply audio): !nightcore' },
+      { cmd: 'reverb', desc: 'Ruangan besar (reply audio): !reverb' },
+      { cmd: 'robot', desc: 'Suara robot (reply audio): !robot' },
+      { cmd: 'slow', desc: 'Diperlambat (reply audio): !slow' },
+      { cmd: 'smooth', desc: 'Suara lembut (reply audio): !smooth' },
+      { cmd: 'tremolo', desc: 'Tremolo (reply audio): !tremolo' },
+      { cmd: 'tupai', desc: 'Suara tupai (reply audio): !tupai' },
+      { cmd: 'audio8d', desc: 'Suara berputar (reply audio): !audio8d' }
+    ]
   },
   {
     key: 'tools',
@@ -332,7 +377,10 @@ export const FEATURE_GROUPS = [
     description: 'Cuaca, gempa, berita, dan status bot',
     menu: ['menuinfo'],
     commands: [
-      { cmd: 'chinfo', desc: 'Info saluran: !chinfo <link>' }
+      { cmd: 'chinfo', desc: 'Info saluran: !chinfo <link>' },
+      { cmd: 'lapor', desc: 'Lapor masalah ke owner: !lapor <teks>' },
+      { cmd: 'runtime', desc: 'Lama bot menyala: !runtime' },
+      { cmd: 'cekid', desc: 'ID chat dan pengirim: !cekid' }
     ]
   },
   {
@@ -350,7 +398,16 @@ export const FEATURE_GROUPS = [
     commands: [
       { cmd: 'suit', desc: 'Main suit: !suit batu | kertas | gunting' },
       { cmd: 'tebaktebakan', desc: 'Tebak-tebakan: !tebaktebakan' },
-      { cmd: 'kuis', desc: 'Kuis: !kuis' }
+      { cmd: 'kuis', desc: 'Kuis: !kuis' },
+      { cmd: '2048', desc: 'Gabung angka: !2048' },
+      { cmd: 'c4', desc: 'Connect 4 lawan bot: !c4 sedang' },
+      { cmd: 'ranjau', desc: 'Minesweeper: !ranjau mudah' },
+      { cmd: 'ular', desc: 'Game ular: !ular' },
+      { cmd: 'hangman', desc: 'Tebak kata per huruf: !hangman' },
+      { cmd: 'tebakkode', desc: 'Tebak kode 4 angka: !tebakkode' },
+      { cmd: 'wordle', desc: 'Tebak kata 5 huruf: !wordle' },
+      { cmd: 'anagram', desc: 'Susun huruf acak: !anagram' },
+      { cmd: 'tebakemoji', desc: 'Tebak arti emoji: !tebakemoji' }
     ]
   },
   {
@@ -389,7 +446,11 @@ export const FEATURE_GROUPS = [
     title: '👤 Menu Profil',
     description: 'Daftar, level, koin, energi, ulang tahun',
     menu: ['menuuser', 'menuprofil'],
-    commands: []
+    commands: [
+      { cmd: 'profil', desc: 'Kartu profil: !profil [@user]' },
+      { cmd: 'podium', desc: 'Peringkat pemain: !podium level/koin' },
+      { cmd: 'referral', desc: 'Kode undangan: !referral [kode]' }
+    ]
   },
   {
     key: 'donate',
@@ -409,7 +470,11 @@ export const FEATURE_GROUPS = [
     menu: ['menujadibot'],
     commands: [
       { cmd: 'jadibot', desc: 'Menu jadi bot: pairing/QR, paket, add-on store' },
-      { cmd: 'jadibotkey', desc: 'Atur API key gateway bot jadibot' }
+      { cmd: 'jadibotkey', desc: 'Atur API key gateway bot jadibot' },
+      { cmd: 'jadibotplan', desc: 'Daftar paket jadibot: !jadibotplan' },
+      { cmd: 'stopjadibot', desc: 'Hentikan bot sendiri: !stopjadibot' },
+      { cmd: 'startjadibot', desc: 'Nyalakan lagi bot sendiri: !startjadibot' },
+      { cmd: 'bataljadibot', desc: 'Batalkan penautan: !bataljadibot' }
     ]
   },
   {
@@ -437,7 +502,18 @@ export const FEATURE_GROUPS = [
       { cmd: 'listsewa', desc: 'Daftar sewa bot: !listsewa' },
       { cmd: 'addsewa', desc: 'Tambah sewa: !addsewa <paket|durasi> [nama]' },
       { cmd: 'delsewa', desc: 'Hapus sewa: !delsewa [id_grup@g.us]' },
-      { cmd: 'sewamode', desc: 'Mode sewa grup: !sewamode on|off' }
+      { cmd: 'sewamode', desc: 'Mode sewa grup: !sewamode on|off' },
+      { cmd: 'ban', desc: 'Larang user memakai bot: !ban @user [alasan]' },
+      { cmd: 'unban', desc: 'Izinkan user lagi: !unban @user' },
+      { cmd: 'listban', desc: 'Daftar user banned: !listban' },
+      { cmd: 'maintenance', desc: 'Mode perbaikan: !maintenance on [pesan]' },
+      { cmd: 'onlygc', desc: 'Layani grup saja: !onlygc on|off' },
+      { cmd: 'onlypc', desc: 'Layani chat pribadi saja: !onlypc on|off' },
+      { cmd: 'anticulik', desc: 'Keluar dari grup tanpa izin: !anticulik on|off' },
+      { cmd: 'listgrup', desc: 'Daftar grup bot: !listgrup' },
+      { cmd: 'autoreadsw', desc: 'Lihat status otomatis: !autoreadsw on|off' },
+      { cmd: 'listjadibotaktif', desc: 'Jadibot yang aktif: !listjadibotaktif' },
+      { cmd: 'stopdandeletejadibot', desc: 'Stop jadibot dan hapus sesi: !stopdandeletejadibot <nomor>' }
     ]
   },
   {
@@ -467,7 +543,11 @@ export const FEATURE_GROUPS = [
       { cmd: 'jpm', desc: 'Kirim ke semua grup: !jpm <teks>' },
       { cmd: 'jpmtag', desc: 'Kirim sambil tag member: !jpmtag <teks>' },
       { cmd: 'jpmlist', desc: 'Daftar grup dan jeda: !jpmlist' },
-      { cmd: 'jpmstop', desc: 'Hentikan JPM: !jpmstop' }
+      { cmd: 'jpmstop', desc: 'Hentikan JPM: !jpmstop' },
+      { cmd: 'jpmht', desc: 'Tag member tanpa daftar nama: !jpmht <teks>' },
+      { cmd: 'autojpm', desc: 'JPM otomatis: !autojpm on <menit> | <teks>' },
+      { cmd: 'blacklistjpm', desc: 'Grup tanpa JPM: !blacklistjpm add' },
+      { cmd: 'setdelayjpm', desc: 'Jeda antar grup: !setdelayjpm <detik>' }
     ]
   },
   {

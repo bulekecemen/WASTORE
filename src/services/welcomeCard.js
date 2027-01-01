@@ -16,7 +16,7 @@ const THEMES = {
   goodbye: { title: 'Sampai jumpa', background: '#14122b', shape: '#2f1d4a', accent: '#cf86e0', muted: '#b9add0' }
 };
 
-async function fetchAvatar(sock, jids) {
+export async function fetchAvatar(sock, jids) {
   if (typeof sock?.profilePictureUrl !== 'function') return null;
   for (const jid of jids) {
     try {
@@ -33,7 +33,7 @@ async function fetchAvatar(sock, jids) {
   return null;
 }
 
-function drawAvatar(ctx, image, theme, x, y, radius) {
+export function drawAvatar(ctx, image, theme, x, y, radius) {
   ctx.fillStyle = theme.accent;
   ctx.beginPath();
   ctx.arc(x, y, radius + 10, 0, Math.PI * 2);

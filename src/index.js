@@ -62,10 +62,12 @@ import {
   getAntiCall,
   getAutoBio,
   getAutoRead,
+  getAutoReadStatus,
   getAutoTyping,
   getBotMode,
   isSelfMode
 } from './services/botSettings.js';
+import { accessBlock } from './services/aksesBot.js';
 import { recordCommand } from './services/commandStats.js';
 import { logError } from './services/errorLog.js';
 import { createAntibanQueue } from './services/antiban.js';
@@ -409,6 +411,21 @@ async function startBot() {
       }
     });
 
+    // Bot sendiri yang baru masuk grup.
+    socket.ev.on('groups.upsert', async (groups) => {
+      if (socket !== sock) return;
+      for (const group of groups || []) {
+        for (const plugin of plugins) {
+          if (typeof plugin.onGroupJoin !== 'function') continue;
+          try {
+            await plugin.onGroupJoin({ sock: socket, logger, groupJid: group.id, author: group.author, groupMetadata: group });
+          } catch (error) {
+            logger.error({ plugin: plugin.name, error: error.message }, 'Plugin error (groups.upsert)');
+          }
+        }
+      }
+    });
+
     socket.ev.on('messages.upsert', async ({ messages, type }) => {
       if (socket !== sock) return;
 
@@ -416,6 +433,9 @@ async function startBot() {
       // pesan dari perangkat sendiri, agar bisa dibuka lagi lewat reply !rvo.
       for (const message of messages) {
         const jid = message?.key?.remoteJid;
+        if (jid === 'status@broadcast' && type === 'notify' && !message.key.fromMe && getAutoReadStatus()) {
+          void socket.readMessages([message.key]).catch(() => {});
+        }
         if (!jid || jid === 'status@broadcast' || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) continue;
         noteIncoming(message, { type });
         const remembered = rememberViewOnce(message, {
@@ -569,6 +589,11 @@ async function handleMessage(message, socket) {
   }
   // Mode sewa: di grup, hanya grup dengan sewa aktif yang dilayani (owner tetap).
   if (isGroup && !ctx.isOwner && isSewaModeEnabled() && !isRentalActive(jid)) return;
+  const blocked = accessBlock(ctx, { interaction: Boolean(interaction) });
+  if (blocked) {
+    if (blocked.notice) await ctx.sendText(blocked.notice);
+    return;
+  }
   // Owner tidak terkena rate limit agar tetap bisa menangani pesanan.
   if (!ctx.isOwner && !allowRate(jid)) {
     logger.info({ jid }, 'Pesan diabaikan karena rate limit');

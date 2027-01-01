@@ -905,7 +905,7 @@ export function createJadibotManager({
     flushDatabase();
     await notifyUser(
       record.ownerJid,
-      `✅ Pembayaran berhasil. Bot *${target}* aktif sampai ${new Date(expiresAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB.` +
+      `✅ ${days > 0 ? 'Pembayaran berhasil.' : 'Bot dinyalakan lagi.'} Bot *${target}* aktif sampai ${new Date(expiresAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB.` +
         (connected ? '' : '\nSesi belum tertaut. Buka menu *jadibot* untuk menautkan nomor.')
     );
     return { ok: true, record };

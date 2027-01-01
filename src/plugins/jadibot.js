@@ -39,10 +39,15 @@ import { createKeyAttemptLimiter, gatewayStatusDetail, keyGuideText } from '../s
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../..');
 const USER_COMMANDS = new Set(['jadibot']);
+// Perintah pemilik jadibot untuk botnya sendiri.
+const SELF_COMMANDS = new Set(['stopjadibot', 'startjadibot', 'bataljadibot', 'jadibotplan']);
+const SELF_STOP = 'Dihentikan pemilik jadibot';
 const OWNER_COMMANDS = new Set([
   'stopjadibotall',
   'stopjadibotuser',
   'listjadibot',
+  'listjadibotaktif',
+  'stopdandeletejadibot',
   'startjadibotuser',
   'jadibotconfirm',
   'jadibotreject'
@@ -661,17 +666,65 @@ async function handleManualProof(ctx, order, prefix) {
   return true;
 }
 
+/** Bot milik pengirim; nomor wajib ditulis hanya bila botnya lebih dari satu. */
+function pickOwnRecord(ctx, rest, accept) {
+  const own = recordsOfOwner(userJidOf(ctx)).filter(accept);
+  const number = normalizeJbNumber(rest.split(/\s+/)[0] || '');
+  if (number) return { record: own.find((item) => item.key === number || item.number === number), own };
+  return { record: own.length === 1 ? own[0] : null, own };
+}
+
+async function handleSelfCommand(ctx, cmd, rest, prefix) {
+  const now = Date.now();
+  if (cmd === 'jadibotplan') {
+    const plans = jbPlans().map((plan) => `• *${plan.nama}*: ${formatRupiah(plan.harga)}`);
+    await ctx.sendText(`*📦 Paket Jadibot*\n\n${plans.join('\n') || 'Belum ada paket.'}\n\nMulai atau beli: *${prefix}jadibot*`);
+    return true;
+  }
+  const manager = runtimeManager();
+  if (!manager) {
+    await ctx.sendText('❌ Layanan jadibot belum siap.');
+    return true;
+  }
+  const isPending = (record) => !isActiveRecord(record) && manager.sockets.has(record.key);
+  const isPaused = (record) => record.stopReason === SELF_STOP && record.status === 'STOPPED_OWNER' && Number(record.expiresAt || 0) > now;
+  if (cmd === 'bataljadibot') {
+    clearSession(inputKey(userJidOf(ctx)));
+    const pending = recordsOfOwner(userJidOf(ctx)).filter(isPending);
+    for (const record of pending) await manager.stopInstance(record.key, { byOwner: false, reason: 'Penautan dibatalkan', silent: true });
+    await ctx.sendText(pending.length ? '✅ Penautan jadibot dibatalkan.' : '✅ Tidak ada penautan yang sedang berjalan.');
+    return true;
+  }
+  const { record, own } = pickOwnRecord(ctx, rest, cmd === 'stopjadibot' ? (item) => isActiveRecord(item) : isPaused);
+  if (!record) {
+    const numbers = own.map((item) => `• ${item.number || item.key}`).join('\n');
+    await ctx.sendText(own.length ? `Tulis nomor botnya: *${prefix}${cmd} <nomor>*\n\n${numbers}` : `ℹ️ Kamu tidak punya bot yang bisa di${cmd === 'stopjadibot' ? 'hentikan' : 'nyalakan lagi'}.`);
+    return true;
+  }
+  const number = record.number || record.key;
+  if (cmd === 'stopjadibot') {
+    const result = await manager.stopInstance(record.key, { byOwner: false, reason: SELF_STOP, silent: true });
+    await ctx.sendText(result.ok ? `⏹️ Bot *${number}* dihentikan. Masa aktifnya tetap berjalan.\nNyalakan lagi: *${prefix}startjadibot*` : `❌ ${result.error}`);
+    return true;
+  }
+  const result = await manager.activate({ ownerJid: record.ownerJid, number, days: 0, plan: record.plan });
+  // Bila berhasil, manager sendiri yang mengabari pemilik.
+  if (!result.ok) await ctx.sendText(`❌ ${result.error}`);
+  return true;
+}
+
 async function handleOwnerCommand(ctx, cmd, rest, prefix) {
   if (!isJadibotOwner(ctx)) {
     await ctx.sendText('❌ Perintah ini khusus owner bot.');
     return true;
   }
   const manager = runtimeManager();
-  if (cmd === 'listjadibot') {
+  if (cmd === 'listjadibot' || cmd === 'listjadibotaktif') {
+    const activeOnly = cmd === 'listjadibotaktif';
     // Terbaru di atas agar instance yang baru diubah mudah terlihat (maks 30 baris).
-    const list = db.listJbInstances().sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
+    const list = db.listJbInstances().filter((record) => !activeOnly || isActiveRecord(record)).sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
     if (!list.length) {
-      await ctx.sendText('📋 Belum ada instance jadibot.');
+      await ctx.sendText(activeOnly ? '📋 Tidak ada jadibot yang aktif.' : '📋 Belum ada instance jadibot.');
       return true;
     }
     const now = Date.now();
@@ -681,7 +734,7 @@ async function handleOwnerCommand(ctx, cmd, rest, prefix) {
       const gwLabel = gw.configured ? `sendiri (${gw.enabled ? 'aktif' : 'nonaktif'}, ${gw.masked})` : 'belum diatur';
       return `${index + 1}. *${record.number || record.key}* — ${record.status} • sisa ${Math.ceil(left / 86_400_000)} hari • store ${record.storeActive && Number(record.storeExpiresAt || 0) > now ? 'aktif' : 'nonaktif'} • gateway: ${gwLabel}`;
     });
-    await ctx.sendText(`📋 *Daftar Jadibot (${list.length})*\n\n${lines.join('\n')}`);
+    await ctx.sendText(`📋 *Daftar Jadibot${activeOnly ? ' Aktif' : ''} (${list.length})*\n\n${lines.join('\n')}`);
     return true;
   }
 
@@ -701,18 +754,19 @@ async function handleOwnerCommand(ctx, cmd, rest, prefix) {
     return true;
   }
 
-  if (cmd === 'stopjadibotuser') {
+  if (cmd === 'stopjadibotuser' || cmd === 'stopdandeletejadibot') {
+    const removeSession = cmd === 'stopdandeletejadibot';
     const target = normalizeJbNumber(rest.split(/\s+/)[0] || '');
     const record = target ? db.getJbInstance(target) || db.findJbInstanceByNumber(target) : null;
     if (!record) {
-      await ctx.sendText(`❌ Instance tidak ditemukan. Gunakan: *${prefix}stopjadibotuser <nomor>*`);
+      await ctx.sendText(`❌ Instance tidak ditemukan. Gunakan: *${prefix}${cmd} <nomor>*`);
       return true;
     }
     const now = Date.now();
     const left = Math.max(0, Number(record.expiresAt || 0) - now);
-    setSession(confirmKey(userJidOf(ctx)), { type: 'stopuser', key: record.key }, 120_000);
+    setSession(confirmKey(userJidOf(ctx)), { type: 'stopuser', key: record.key, removeSession }, 120_000);
     await ctx.sendText(
-      `⚠️ Hentikan instance *${record.number || record.key}*?\nStatus: ${record.status}\nPaket: ${record.plan || '-'}\nSisa: ${Math.ceil(left / 86_400_000)} hari\n\nKetik *YA* untuk konfirmasi.`
+      `⚠️ Hentikan instance *${record.number || record.key}*${removeSession ? ' dan hapus sesinya (harus ditautkan ulang)' : ''}?\nStatus: ${record.status}\nPaket: ${record.plan || '-'}\nSisa: ${Math.ceil(left / 86_400_000)} hari\n\nKetik *YA* untuk konfirmasi.`
     );
     return true;
   }
@@ -808,8 +862,8 @@ async function handleConfirmReply(ctx, session, text) {
       await ctx.sendText('❌ Layanan jadibot belum siap.');
       return;
     }
-    const result = await manager.stopInstance(session.key, { byOwner: true });
-    await ctx.sendText(result.ok ? `✅ Instance *${session.key}* dihentikan. Data tetap tersimpan.` : `❌ ${result.error}`);
+    const result = await manager.stopInstance(session.key, { byOwner: true, removeSession: Boolean(session.removeSession) });
+    await ctx.sendText(result.ok ? `✅ Instance *${session.key}* dihentikan. ${session.removeSession ? 'Sesinya dihapus.' : 'Data tetap tersimpan.'}` : `❌ ${result.error}`);
   }
 }
 
@@ -1236,6 +1290,8 @@ export default {
       }
       return handleUserKeyCommand(ctx, parsed.rest, prefix);
     }
+
+    if (SELF_COMMANDS.has(parsed.cmd)) return handleSelfCommand(ctx, parsed.cmd, parsed.rest, prefix);
 
     if (USER_COMMANDS.has(parsed.cmd)) {
       const parts = parsed.rest.split(/\s+/);

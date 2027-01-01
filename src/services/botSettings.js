@@ -59,3 +59,6 @@ export const setAutoBio = (value = {}) => {
   db.setSetting('bot.autobio', next);
   return next;
 };
+
+export const getAutoReadStatus = () => db.getSetting('bot.autoreadsw') === true;
+export const setAutoReadStatus = (value) => db.setSetting('bot.autoreadsw', Boolean(value));

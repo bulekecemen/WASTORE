@@ -88,7 +88,7 @@ function protocolEvent(message) {
   return null;
 }
 
-async function deleteAndWarn(ctx, reason, { silent = false } = {}) {
+export async function deleteAndWarn(ctx, reason, { silent = false } = {}) {
   const settings = getGroupSettings(ctx.jid);
   const sender = senderOf(ctx);
   const senderJid = sender.mentionJid;

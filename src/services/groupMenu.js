@@ -1,12 +1,12 @@
 /** Pembagian dan teks Menu Grup per bagian. */
 const SECTIONS = [
-  ['Member', ['kick', 'add', 'promote', 'demote', 'tagall', 'hidetag', 'hidetag2', 'totag', 'tagadmin', 'listadmin', 'listreq', 'acc', 'tolakreq', 'cekonline', 'listinaktif', 'kickinaktif', 'getpp', 'kudeta', 'ceklimitgrup']],
-  ['Grup', ['groupinfo', 'linkgc', 'resetlinkgc', 'open', 'close', 'jadwalgc', 'setnamegc', 'setdeskgc', 'setppgc', 'getppgc', 'delppgc', 'temagc', 'tema', 'ephemeral', 'rekapgrup', 'cekidgc2']],
-  ['Keamanan', ['antilink', 'whitelistlink', 'antitoxic', 'addtoxic', 'deltoxic', 'listtoxic', 'filterkata', 'antisticker', 'antidocument', 'antimedia', 'antivirtex', 'antiraid', 'captcha', 'slowmode', 'antidelete', 'antiedit', 'trusted']],
+  ['Member', ['kick', 'add', 'promote', 'demote', 'tagall', 'hidetag', 'hidetag2', 'totag', 'tagadmin', 'listadmin', 'listreq', 'acc', 'tolakreq', 'cekonline', 'cekmember', 'votekick', 'listinaktif', 'kickinaktif', 'getpp', 'kudeta', 'ceklimitgrup']],
+  ['Grup', ['groupinfo', 'linkgc', 'resetlinkgc', 'open', 'close', 'jadwalgc', 'setnamegc', 'setdeskgc', 'setppgc', 'getppgc', 'delppgc', 'temagc', 'tema', 'ephemeral', 'rekapgrup', 'notifgrup', 'swgc', 'cekidgc2']],
+  ['Keamanan', ['antilink', 'whitelistlink', 'antitoxic', 'addtoxic', 'deltoxic', 'listtoxic', 'filterkata', 'antisticker', 'antidocument', 'antimedia', 'antivirtex', 'antiraid', 'captcha', 'slowmode', 'antidelete', 'antiedit', 'antispam', 'antijudol', 'antitagsw', 'antifake', 'antikudeta', 'trusted']],
   ['Sanksi', ['warn', 'listwarn', 'resetwarn', 'setmaxwarn', 'mute', 'unmute', 'listmute', 'delete']],
-  ['Sambutan', ['welcome', 'goodbye', 'setrulesgrup', 'rulesgrup', 'resetrulesgrup', 'intro', 'setintro', 'resetintro']],
-  ['Acara', ['poll', 'giveaway', 'ikut', 'gapeserta', 'gaend', 'gabatal', 'absen', 'listabsen', 'resetabsen', 'mulaiabsen', 'cekabsen', 'hapusabsen']],
-  ['Lainnya', ['afk', 'addnote', 'note', 'delnote', 'listnote', 'addcmd', 'delcmd', 'listcmd', 'pin', 'unpin', 'pinchat', 'colongsw', 'spammessage']]
+  ['Sambutan', ['welcome', 'goodbye', 'teswelcome', 'tesgoodbye', 'setrulesgrup', 'rulesgrup', 'resetrulesgrup', 'intro', 'setintro', 'resetintro']],
+  ['Acara', ['poll', 'giveaway', 'ikut', 'gapeserta', 'gaend', 'gabatal', 'undi', 'absen', 'listabsen', 'resetabsen', 'mulaiabsen', 'cekabsen', 'hapusabsen']],
+  ['Lainnya', ['afk', 'addnote', 'note', 'delnote', 'listnote', 'addcmd', 'delcmd', 'listcmd', 'autoreply', 'autosticker', 'pin', 'unpin', 'pinchat', 'colongsw', 'spammessage']]
 ];
 
 /** Bagi perintah ke tab. Perintah baru yang belum dikenal masuk tab Lainnya. */
