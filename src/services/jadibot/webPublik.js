@@ -39,6 +39,7 @@ const FILES = new Map([
   ['/gaya.css', ['src/web/gaya.css', 'text/css; charset=utf-8']],
   ['/app.js', ['src/web/app.js', 'text/javascript; charset=utf-8']],
   ['/landing.js', ['src/web/landing.js', 'text/javascript; charset=utf-8']],
+  ['/gerak.js', ['src/web/gerak.js', 'text/javascript; charset=utf-8']],
   ['/alat.js', ['src/web/alat.js', 'text/javascript; charset=utf-8']]
 ]);
 const readAsset = (file) => fs.readFileSync(path.join(ROOT, file));
@@ -383,6 +384,8 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     // Teks bawaan ditulis untuk chat; di web buktinya dikirim lewat tombol.
     // Jumlah perintah asli dari daftar menu, tanpa menu khusus owner.
     menu: publicMenus().map(({ nama, perintah }) => ({ nama, jumlah: perintah.length })),
+    // Beberapa perintah dari tiap menu untuk pita berjalan.
+    contoh: publicMenus().flatMap(({ perintah }) => perintah.slice(0, 2).map(({ cmd }) => cmd)),
     maksBot: MAX_BOTS,
     caraBayar: config.jadibot.manualInstructions.replace(/ di chat ini/gi, ' lewat tombol di bawah')
   });

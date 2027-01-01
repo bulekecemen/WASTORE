@@ -1,6 +1,7 @@
 /* global document, window, location, confirm */
 /** Dashboard jadibot: beranda, bot, pembuatan bot, grup, tagihan, perintah, akun, dan halaman owner. */
 import { $, INFO, api, contohMenu, dialog, el, isian, jalankan, nilai, panel, pasangKeluar, pesan, pilihan, teks, tombol, waktu } from './alat.js';
+import { denganTransisi, hidupkanDalam, hidupkanDepan, ledakan } from './gerak.js';
 import { halamanDepan, halamanMasuk } from './landing.js';
 
 const IKON = {
@@ -24,9 +25,11 @@ let perbarui = null; // dipanggil setiap data baru datang, selama halamannya ter
 let buktiNomor = '';
 let draf = { langkah: 1, nama: '', nomor: '', paket: 'trial', cara: 'kode' };
 let grupBot = '';
+let baruTimer = 0;
 
 const isi = (...nodes) => $('isi').replaceChildren(...nodes.flat());
 const halaman = (judul, ...nodes) => isi(el('div', { className: 'lebar ruang' }, teks('h1', judul), ...nodes));
+const rangka = () => [teks('small', 'Memuat.'), ...[1, 2, 3].map(() => el('div', { className: 'rangka', 'aria-hidden': 'true' }))];
 const tanda = (label, warna = '') => el('span', { className: `tanda ${warna}` }, teks('span', label));
 const botDari = (nomor) => data?.bot.find((bot) => bot.nomor === nomor);
 
@@ -58,7 +61,10 @@ async function segarkan() {
 }
 function terima(baru) {
   for (const bot of baru.bot) {
-    if (bot.status === 'aktif' && ['menautkan', 'pilih-paket'].includes(botDari(bot.nomor)?.status)) pesan(`${bot.nama} sudah menyala.`);
+    if (bot.status === 'aktif' && ['menautkan', 'pilih-paket'].includes(botDari(bot.nomor)?.status)) {
+      pesan(`${bot.nama} sudah menyala.`);
+      ledakan('Bot menyala!');
+    }
   }
   data = baru;
   selisih = baru.sekarang - Date.now();
@@ -220,7 +226,7 @@ function buat() {
       if (index + 1 === draf.langkah) item.setAttribute('aria-current', 'step');
       return item;
     }));
-    const form = el('form', { className: 'panel' });
+    const form = el('form', { className: 'panel geser' });
     const kembali = tombol('Kembali', () => pindah(draf.langkah - 1));
     const contoh = el('div', { className: 'susun' });
     const segarContoh = () => contoh.replaceChildren(...contohMenu(draf.nama.trim(), draf.paket === 'trial'), teks('small', draf.paket === 'trial' ? `Saat trial, tulisan di bawah menu dan di stiker tetap ${INFO.nama}.` : 'Dengan paket, tulisan di bawah menu dan di stiker ikut nama botmu.'));
@@ -272,7 +278,7 @@ async function grup() {
   const bisa = data.bot.filter((item) => item.status === 'aktif');
   if (!bisa.length) return halaman('Grup', data.bot.length ? panel(teks('p', 'Nyalakan bot dulu. Daftar grup diambil langsung dari bot yang sedang menyala.'), el('div', {}, el('a', { className: 'tombol', href: '#/bot', textContent: 'Buka bot saya' }))) : kosong('Setelah bot menyala dan masuk grup, grupnya bisa diatur di sini.'));
   if (!bisa.some((item) => item.nomor === grupBot)) grupBot = bisa[0].nomor;
-  const wadah = el('div', { className: 'susun' }, teks('p', 'Memuat daftar grup.'));
+  const wadah = el('div', { className: 'susun' }, rangka());
   const pilih = bisa.length > 1 && isian('pilih-bot', 'Bot', { tag: 'select', onchange: (event) => { grupBot = event.target.value; void muat(); } });
   if (pilih) {
     const select = pilih.querySelector('select');
@@ -378,7 +384,7 @@ function akun() {
 }
 
 async function admin() {
-  const wadah = el('div', { className: 'susun' }, teks('p', 'Memuat.'));
+  const wadah = el('div', { className: 'susun' }, rangka());
   halaman('Halaman owner', wadah);
   const kirim = (button, nama, body, sukses) => jalankan(button, async () => {
     gambar(await api(`admin/${nama}`, body));
@@ -412,7 +418,9 @@ async function admin() {
 // ---------- Navigasi ----------
 const HALAMAN = { beranda, bot, buat, grup, tagihan, perintah, akun, admin };
 
-function buka() {
+const buka = () => denganTransisi(gantiHalaman);
+
+function gantiHalaman() {
   const nama = location.hash.replace(/^#\/?/, '');
   perbarui = null;
   $('dialog').close();
@@ -438,7 +446,15 @@ function buka() {
   else if (nama === 'masuk') {
     if (data) location.replace('#/beranda');
     else isi(halamanMasuk((baru) => { terima(baru); location.hash = '#/beranda'; }));
-  } else isi(halamanDepan(Boolean(data)));
+  } else {
+    isi(halamanDepan(Boolean(data)));
+    hidupkanDepan($('isi'));
+  }
+  // Animasi masuk hanya saat halaman dibuka, bukan setiap data diperbarui.
+  $('isi').classList.add('baru');
+  clearTimeout(baruTimer);
+  baruTimer = setTimeout(() => $('isi').classList.remove('baru'), 1200);
+  if (dalam) hidupkanDalam($('isi'));
   if (nama === 'fitur') $('fitur').scrollIntoView();
   else window.scrollTo(0, 0);
 }

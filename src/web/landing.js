@@ -1,6 +1,7 @@
 /* global document */
 /** Halaman depan dan halaman masuk. */
-import { $, INFO, api, contohMenu, el, isian, jalankan, panel, teks } from './alat.js';
+import { $, INFO, api, el, isian, jalankan, panel, teks } from './alat.js';
+import { obrolanHidup, pitaBerjalan } from './gerak.js';
 
 const TANYA = [
   ['Apakah nomor utama saya aman dipakai?', 'Sebaiknya pakai nomor cadangan. Bot tertaut seperti WhatsApp Web, jadi server bisa membaca dan mengirim pesan dari nomor itu. WhatsApp juga bisa memblokir nomor yang dipakai sebagai bot.'],
@@ -12,7 +13,6 @@ const TANYA = [
 
 export function halamanDepan(sudahMasuk) {
   const total = INFO.menu.reduce((sum, menu) => sum + menu.jumlah, 0);
-  const obrolan = el('div', { className: 'obrolan', 'aria-label': 'Contoh percakapan' }, contohMenu('Budi Bot', false));
   const rincian = el('div', { className: 'perintah' });
   let semua = null;
   const buka = async (button, nama) => {
@@ -37,9 +37,10 @@ export function halamanDepan(sudahMasuk) {
       el('div', { className: 'judul' }, teks('h1', 'Nomormu, jadi bot dengan namamu'),
         el('p', {}, `Tautkan WhatsApp ke ${INFO.nama}, beri nama sendiri, dan atur grup dari halaman ini. Gratis ${INFO.trialJam} jam pertama.`),
         el('div', { className: 'baris' }, el('a', { className: 'tombol', href: sudahMasuk ? '#/buat' : '#/masuk', textContent: 'Buat bot' }), el('a', { href: '#/fitur', textContent: 'Lihat fiturnya' }))),
-      obrolan,
+      obrolanHidup(),
       el('div', { className: 'gambar2', role: 'img', 'aria-label': `Gambar karakter ${INFO.nama}` })),
-    pita(false, 'fitur', teks('h2', `${total} perintah, siap dipakai`), teks('p', 'Tekan salah satu menu untuk melihat isinya.'), daftar, rincian),
+    pitaBerjalan(),
+    pita(false, 'fitur', el('h2', { data: { hitung: '' }, textContent: `${total} perintah, siap dipakai` }), teks('p', 'Tekan salah satu menu untuk melihat isinya.'), daftar, rincian),
     pita(true, 'cara', teks('h2', 'Empat langkah sampai bot menyala'), el('ol', { className: 'langkah' },
       [['Masuk', 'Bot mengirim kode ke WhatsApp nomormu.'], ['Beri nama', 'Pilih nama bot dan nomor yang dipakai.'], ['Pilih paket', 'Mulai dari trial, atau langsung paket.'], ['Tautkan', 'Masukkan kode 8 digit atau scan QR.']]
         .map(([judul, isi]) => el('li', {}, teks('h3', judul), teks('p', isi))))),
