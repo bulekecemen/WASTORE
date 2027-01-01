@@ -49,6 +49,7 @@ button:disabled{opacity:.55;cursor:default}
 .qr{width:min(260px,100%);border-radius:12px;background:#fff;padding:8px;display:block}
 .tanda{font-weight:700;font-size:14px;padding:4px 12px;border-radius:99px;background:#26307080;color:var(--soft)}
 .tanda.nyala{background:var(--aksi);color:#05212b}.tanda.perlu{background:var(--pink);color:#2c0529}
+a{color:var(--aksi)}
 ol{margin:0;padding-left:1.3em}
 #pesan{position:fixed;left:16px;right:16px;bottom:16px;z-index:9;margin:auto;width:fit-content;max-width:min(520px,calc(100% - 32px));padding:12px 18px;border-radius:12px;background:var(--ink);color:#10143a}
 #pesan.salah{background:#ffd7f8;color:#4d0a45}
@@ -106,10 +107,13 @@ function kartu(b){
   if(b.status==='aktif')isi.push(el('p',{},'Kirim ',el('b',{textContent:b.prefix+'menu'}),' ke nomor bot untuk mulai. Watermark: '+b.watermark));
   if(b.status==='dihentikan')isi.push(el('p',{textContent:'Hubungi owner untuk menyalakannya lagi.'}));
   if(b.tunggu>0)isi.push(el('p',{textContent:'Terlalu banyak percobaan. Coba lagi dalam '+Math.ceil(b.tunggu/60000)+' menit.'}));
-  if(b.order)isi.push(b.order.bukti?el('p',{textContent:'Bukti pembayaran '+b.order.paket+' ('+b.order.harga+') sedang diperiksa owner.'}):
+  if(b.order?.otomatis)isi.push(el('div',{},el('p',{},el('b',{textContent:'Bayar '+b.order.harga}),' untuk '+b.order.paket+' dengan QRIS. Nominal di aplikasi bisa ditambah biaya layanan. Paket aktif otomatis setelah pembayaran masuk.'),el('small',{textContent:'ID order: '+b.order.id})),
+    el('img',{className:'qr',alt:'QRIS untuk membayar '+b.order.paket,src:'/api/qris?nomor='+b.nomor+'&v='+b.order.id}),
+    b.order.link&&el('a',{href:b.order.link,target:'_blank',rel:'noopener noreferrer',textContent:'Buka halaman pembayaran'}));
+  else if(b.order)isi.push(b.order.bukti?el('p',{textContent:'Bukti pembayaran '+b.order.paket+' ('+b.order.harga+') sedang diperiksa owner.'}):
     el('div',{},el('p',{},el('b',{textContent:'Bayar '+b.order.harga}),' untuk '+b.order.paket+'. '+INFO.caraBayar),el('small',{textContent:'ID order: '+b.order.id})));
   const baris=[];
-  if(b.order&&!b.order.bukti)baris.push(tombol('Kirim foto bukti',()=>{buktiNomor=b.nomor;$('berkas').value='';$('berkas').click()},''));
+  if(b.order&&!b.order.otomatis&&!b.order.bukti)baris.push(tombol('Kirim foto bukti',()=>{buktiNomor=b.nomor;$('berkas').value='';$('berkas').click()},''));
   if(b.status==='menautkan'&&t?.mode!=='restore')baris.push(tombol('Batalkan',(k)=>ubah(k,'batal',{nomor:b.nomor},'Penautan dibatalkan.')));
   if(b.status==='belum-tertaut'&&!b.tunggu)baris.push(tombol('Tautkan dengan kode',(k)=>ubah(k,'mulai',{nomor:b.nomor,cara:'kode'}),''),tombol('Pakai QR',(k)=>ubah(k,'mulai',{nomor:b.nomor,cara:'qr'})));
   if(b.status==='pilih-paket'&&b.bolehTrial)baris.push(tombol('Mulai trial '+INFO.trialJam+' jam',(k)=>ubah(k,'mulai',{nomor:b.nomor,paket:'trial'}),''));
@@ -118,7 +122,7 @@ function kartu(b){
   baris.push(tombol('Ganti nama',()=>{namaNomor=b.nomor;$('nama2').value=b.nama;$('d-nama').showModal()}));
   if(b.status==='aktif'||b.status==='menyambung')baris.push(tombol('Hentikan',(k)=>confirm('Hentikan bot '+b.nama+'? Masa aktifnya tetap berjalan.')&&ubah(k,'hentikan',{nomor:b.nomor},'Bot dihentikan.')));
   isi.push(el('div',{className:'baris'},...baris));
-  return el('article',{className:'panel'},...isi)}
+  return el('article',{className:'panel'},...isi.filter(Boolean))}
 
 function hitung(){for(const b of data?.bot||[]){const n=$('sisa-'+b.nomor);if(n){const s=Math.max(0,Math.round((b.tautan.sampai-Date.now()-selisih)/1000));n.textContent=s?'Berlaku '+s+' detik lagi. Kode baru muncul otomatis.':'Membuat kode baru.'}}}
 
@@ -130,7 +134,7 @@ function terima(baru){
   if(tanda!==terakhir){terakhir=tanda;$('daftar').replaceChildren(...baru.bot.map(kartu));$('kosong').hidden=baru.bot.length>0}
   for(const b of baru.bot)if(b.status==='aktif'&&['menautkan','pilih-paket'].includes(lama.get(b.nomor)))pesan(b.nama+' sudah menyala.');
   hitung();atur()}
-function atur(){clearTimeout(jeda);if(data)jeda=setTimeout(segarkan,data.bot.some((b)=>['menautkan','menyambung'].includes(b.status))?2500:15000)}
+function atur(){clearTimeout(jeda);if(data)jeda=setTimeout(segarkan,data.bot.some((b)=>['menautkan','menyambung'].includes(b.status))?2500:data.bot.some((b)=>b.order?.otomatis)?5000:15000)}
 async function segarkan(){
   if(document.hidden)return atur();
   try{terima(await api('bot'))}catch(e){if(e.status===401){keluar();pesan('Silakan masuk lagi.',true)}else atur()}}
@@ -143,7 +147,7 @@ $('ganti').onclick=()=>{$('form-kode').hidden=true;$('form-nomor').hidden=false}
 $('keluar').onclick=(e)=>aksi(e.currentTarget,async()=>{await api('keluar',{});keluar()});
 $('buat').onsubmit=async(e)=>{e.preventDefault();const f=e.target;if(await ubah(e.submitter,'mulai',{nomor:$('nomor-bot').value,nama:$('nama').value,paket:pilihan(f,'paket'),cara:pilihan(f,'cara')}))$('daftar').scrollIntoView({block:'start'})};
 $('buat').oninput=contoh;
-$('form-bayar').onsubmit=(e)=>{if(e.submitter?.value==='ya'){const paket=pilihan(e.target,'beli');ubah(null,'pesan',{nomor:bayarNomor,paket},'Tagihan dibuat. Bayar, lalu kirim fotonya.')}};
+$('form-bayar').onsubmit=(e)=>{if(e.submitter?.value==='ya'){const paket=pilihan(e.target,'beli');metode=pilihan(e.target,'metode')||'manual';ubah(null,'pesan',{nomor:bayarNomor,paket,metode},metode==='auto'?'Tagihan QRIS dibuat.':'Tagihan dibuat. Bayar, lalu kirim fotonya.')}};
 $('form-nama').onsubmit=(e)=>{if(e.submitter?.value==='ya')ubah(null,'nama',{nomor:namaNomor,nama:$('nama2').value},'Nama bot diganti.')};
 $('berkas').onchange=(e)=>{const f=e.target.files[0];if(!f)return;if(f.size>5242880)return pesan('Foto paling besar 5 MB.',true);pesan('Mengirim bukti.');ubah(null,'bukti?nomor='+encodeURIComponent(buktiNomor),f,'Bukti terkirim. Tunggu konfirmasi owner.')};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&data)segarkan()});
@@ -187,7 +191,7 @@ export function renderPage(info, nonce) {
 </main>
 <footer class="lebar"><small>${escapeHtml(info.footer)}</small></footer>
 <dialog id="d-nama"><form id="form-nama" method="dialog"><h2>Ganti nama bot</h2><div><label for="nama2">Nama baru</label><input id="nama2" type="text" maxlength="30" autocomplete="off"></div><small>Selama trial, watermark tetap ${name}.</small><div class="baris"><button value="ya">Simpan</button><button class="dua2" value="batal" formnovalidate>Batal</button></div></form></dialog>
-<dialog id="d-bayar"><form id="form-bayar" method="dialog"><h2>Pilih paket</h2><p class="soft" id="bayar-nama"></p><div class="pilih">${plans('beli', true)}</div><div class="baris"><button value="ya">Buat tagihan</button><button class="dua2" value="batal">Batal</button></div></form></dialog>
+<dialog id="d-bayar"><form id="form-bayar" method="dialog"><h2>Pilih paket</h2><p class="soft" id="bayar-nama"></p><div class="pilih">${plans('beli', true)}</div>${info.otomatis ? `<fieldset><legend>Cara bayar</legend><div class="pilih">${option('metode', 'auto', 'QRIS', 'Aktif otomatis', true)}${option('metode', 'manual', 'Transfer', 'Dicek owner')}</div></fieldset>` : ''}<div class="baris"><button value="ya">Buat tagihan</button><button class="dua2" value="batal">Batal</button></div></form></dialog>
 <input id="berkas" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Foto bukti pembayaran" hidden>
 <div id="pesan" role="status" hidden></div>
 <script nonce="${nonce}">const INFO=${JSON.stringify(info).replace(/</g, '\\u003c')};${SCRIPT}</script>

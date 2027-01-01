@@ -15,7 +15,7 @@ import { renderQrPng } from '../qrImage.js';
 import { PROOF_MAX_BYTES, saveProof, sendProofToOwners, sniffProof } from './bukti.js';
 import { SELF_STOP, keyFromJid } from './manager.js';
 import { brandFor, cleanBotName, isTrialRecord, setBotName } from './merekBot.js';
-import { createJbOrder, findJbPlan, isValidJbNumber, jbPlans } from './payment.js';
+import { autoPaymentReady, createJbOrder, findJbPlan, isValidJbNumber, jbPlans } from './payment.js';
 import { renderPage } from './webHalaman.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -78,6 +78,8 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
   const otpTotal = createLimiter(30, 10 * MINUTE);
   const loginPerIp = createLimiter(30, 10 * MINUTE);
   const startPerNumber = createLimiter(12, 60 * MINUTE);
+  const invoicePerNumber = createLimiter(10, 60 * MINUTE);
+  const qrCache = new Map(); // id order -> gambar QRIS
   const changePerNumber = createLimiter(60, 10 * MINUTE);
 
   function clientIp(req) {
@@ -163,8 +165,32 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     return record;
   }
 
-  const pendingOrder = (record) =>
-    db.listJbOrders().filter((order) => order.number === (record.number || record.key) && order.type === 'bot' && order.method === 'manual' && order.status === 'PENDING').pop();
+  // Tagihan yang ditampilkan: bukti yang sedang diperiksa lebih dulu, lalu yang terbaru.
+  const pendingOrder = (record) => {
+    const open = db
+      .listJbOrders()
+      .filter((item) => item.number === (record.number || record.key) && item.type === 'bot' && item.status === 'PENDING' && item.gatewayVia !== 'instance' && (item.method === 'manual' || item.invoice));
+    return open.findLast((item) => item.proofPath) || open.at(-1);
+  };
+
+  const safeLink = (value) => (/^https:\/\//.test(value || '') ? value : '');
+
+  /** Gambar QRIS. Diambil server supaya halaman tidak perlu memuat apa pun dari situs lain. */
+  async function paymentQr(item) {
+    const cached = qrCache.get(item.id);
+    if (cached) return cached;
+    const { qrLink, paymentLink } = item.invoice;
+    let image = null;
+    if (safeLink(qrLink)) {
+      const res = await fetch(qrLink, { signal: AbortSignal.timeout(10_000) });
+      if (res.ok && Number(res.headers.get('content-length') || 0) <= PROOF_MAX_BYTES) image = Buffer.from(await res.arrayBuffer());
+      if (!image || !sniffProof(image)) throw new WebError('QRIS gagal dimuat. Buka halaman pembayaran atau coba lagi.', 502);
+    } else if (paymentLink) image = renderQrPng(paymentLink, { width: 512 });
+    if (!image) throw new WebError('QRIS tidak tersedia.', 404);
+    if (qrCache.size >= 50) qrCache.delete(qrCache.keys().next().value);
+    qrCache.set(item.id, image);
+    return image;
+  }
 
   function describe(record) {
     const number = record.number || record.key;
@@ -203,7 +229,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       tautan: linking,
       tunggu: Math.max(0, Number(record.cooldownUntil || 0) - now()),
       bolehTrial: !active && manager.trialEligibleFor(record.ownerJid || number, number),
-      order: order ? { id: order.id, paket: findJbPlan(order.paket)?.nama || order.paket, harga: formatRupiah(order.harga), bukti: Boolean(order.proofPath) } : null
+      order: order ? { id: order.id, paket: findJbPlan(order.paket)?.nama || order.paket, harga: formatRupiah(order.harga), otomatis: order.method === 'auto', link: safeLink(order.invoice?.paymentLink), bukti: Boolean(order.proofPath) } : null
     };
   }
 
@@ -249,21 +275,25 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     if (!result.ok) throw new WebError(result.error);
   };
 
-  async function order(record, { paket }) {
+  async function order(record, { paket, metode }) {
+    const method = metode === 'auto' ? 'auto' : 'manual';
     const plan = findJbPlan(paket);
     if (!plan) throw new WebError('Paket tidak tersedia.');
     const open = pendingOrder(record);
     if (open?.proofPath) throw new WebError('Bukti pembayaran sebelumnya masih diperiksa owner.');
-    if (open && open.paket === plan.id && Number(open.harga) === Number(plan.harga)) return;
-    if (open) db.updateJbOrder(open.id, { status: 'CANCELED', canceledAt: now() });
-    check(await createJbOrder({ ownerJid: record.ownerJid || `${record.key}@s.whatsapp.net`, number: record.number || record.key, planId: plan.id, method: 'manual' }));
+    const fresh = method === 'manual' || now() - Number(open?.createdAt || 0) < 10 * MINUTE;
+    if (open && fresh && open.method === method && open.paket === plan.id && Number(open.harga) === Number(plan.harga)) return;
+    if (method === 'auto' && !invoicePerNumber(ownerOf(record), now())) throw new WebError('Terlalu banyak tagihan dibuat. Coba lagi dalam satu jam.', 429);
+    // Tagihan QRIS tidak dibatalkan: bila terlanjur dibayar, paketnya tetap harus aktif.
+    if (open?.method === 'manual') db.updateJbOrder(open.id, { status: 'CANCELED', canceledAt: now() });
+    check(await createJbOrder({ ownerJid: record.ownerJid || `${record.key}@s.whatsapp.net`, number: record.number || record.key, planId: plan.id, method }));
     flushDatabase();
   }
 
   async function uploadProof(number, req, url) {
     const record = ownBot(number, url.searchParams.get('nomor'));
     const open = pendingOrder(record);
-    if (!open) throw new WebError('Tidak ada tagihan yang menunggu pembayaran.');
+    if (open?.method !== 'manual') throw new WebError('Tidak ada tagihan yang menunggu pembayaran.');
     const buffer = await readBody(req, PROOF_MAX_BYTES);
     const mimetype = sniffProof(buffer);
     if (!mimetype) throw new WebError('Kirim foto JPG, PNG, atau WEBP.');
@@ -300,6 +330,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
   const info = () => ({
     nama: config.bot.name,
     footer: brandFor(null).footer,
+    otomatis: autoPaymentReady(),
     trialJam: config.jadibot.trialHours,
     paket: jbPlans().map((plan) => ({ id: plan.id, nama: plan.nama.replace(/\s*\(.*\)$/, ''), harga: formatRupiah(plan.harga) })),
     // Teks bawaan ditulis untuk chat; di web buktinya dikirim lewat tombol.
@@ -337,6 +368,12 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
         const inst = manager.sockets.get(ownBot(number, url.searchParams.get('nomor')).key);
         if (!inst?.qr.last || inst.ready || inst.mode !== 'qr') throw new WebError('QR belum tersedia.', 404);
         return send(200, renderQrPng(inst.qr.last, { width: 512 }), 'image/png');
+      }
+      if (req.method === 'GET' && route === '/api/qris' && number) {
+        const open = pendingOrder(ownBot(number, url.searchParams.get('nomor')));
+        if (open?.method !== 'auto') throw new WebError('Tidak ada tagihan QRIS.', 404);
+        const image = await paymentQr(open);
+        return send(200, image, sniffProof(image));
       }
       if (req.method !== 'POST' || !route.startsWith('/api/')) throw new WebError('Halaman tidak ditemukan.', 404);
       // Header khusus tidak bisa dikirim situs lain tanpa izin CORS, yang tidak pernah diberikan.

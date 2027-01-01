@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import config from '../../config.js';
 import db from '../db.js';
 import { unwrapData } from '../sekalipay.js';
-import { decryptGatewayWebhookSecret } from './jadibot/gatewayVault.js';
 
 /**
  * Abstraksi payment gateway agar mudah diganti (SekaliPay saldo, Midtrans, Xendit, Duitku, dll).
@@ -136,15 +135,6 @@ function eventFromPayload(body) {
  * Proses webhook pembayaran: verifikasi signature, idempotency per event ID,
  * lalu lanjutkan order jika lunas. Aman dipanggil berulang (retry).
  */
-function jadibotWebhookSecret(refId) {
-  const order = db.findJbOrderByRef(refId);
-  // Secret instance hanya dipakai untuk order yang invoicenya dibuat lewat gateway instance.
-  // Order yang jatuh ke gateway owner diverifikasi dengan secret global owner.
-  if (!order || order.gatewayVia !== 'instance') return '';
-  const record = db.getJbInstance(order.instance_number || order.number) || db.findJbInstanceByNumber(order.instance_number || order.number);
-  return decryptGatewayWebhookSecret(record?.gateway);
-}
-
 export async function handleWebhook({ payload, signature, api, sock = null, logger = null } = {}) {
   const gateway = getPaymentGateway(api);
   const body = parsePayload(payload);
@@ -153,19 +143,7 @@ export async function handleWebhook({ payload, signature, api, sock = null, logg
   const event = eventFromPayload(body);
   if (!event.eventId || !event.refId) return { ok: false, error: 'INVALID_EVENT' };
 
-  // Verifikasi signature: secret global owner, atau secret instance jadibot bila ada (F17).
-  let verified = gateway.verifyWebhook(payload, signature);
-  let jbOrder = null;
-  if (!verified) {
-    const instanceSecret = jadibotWebhookSecret(event.refId);
-    if (instanceSecret) {
-      verified = verifyWebhookSignature(payload, signature, instanceSecret);
-      jbOrder = db.findJbOrderByRef(event.refId);
-    }
-  }
-  if (!verified) {
-    return { ok: false, error: 'INVALID_SIGNATURE' };
-  }
+  if (!gateway.verifyWebhook(payload, signature)) return { ok: false, error: 'INVALID_SIGNATURE' };
 
   if (db.hasWebhookEvent(event.eventId)) {
     return { ok: true, duplicate: true, eventId: event.eventId, refId: event.refId };
@@ -174,8 +152,8 @@ export async function handleWebhook({ payload, signature, api, sock = null, logg
 
   const record = db.getPendingPurchase(event.refId);
   if (!record) {
-    // Coba order jadibot (pembayaran otomatis instance bot).
-    jbOrder = jbOrder || db.findJbOrderByRef(event.refId);
+    // Coba order jadibot (pembayaran otomatis paket).
+    const jbOrder = db.findJbOrderByRef(event.refId);
     if (jbOrder) {
       const jadibotPayment = await import('./jadibot/payment.js');
       const result = await jadibotPayment.handleJadibotWebhook({ event, api, logger, payload, signature });

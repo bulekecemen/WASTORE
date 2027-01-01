@@ -18,11 +18,7 @@ import {
   confirmManualOrder,
   rejectManualOrder,
   jbPlans,
-  jbStoreAddon,
-  testAndSaveInstanceGateway,
-  setInstanceGatewayEnabled,
-  resetInstanceGateway,
-  gatewayInfo
+  jbStoreAddon
 } from './payment.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -213,26 +209,6 @@ export function createJadibotAdminHandler({ manager, config: cfg = config, now =
       const orders = db.listJbOrders().slice(-50).reverse();
       const plans = jbPlans();
       const addon = jbStoreAddon();
-      const gatewayCell = (record) => {
-        const gw = gatewayInfo(record);
-        const key = escapeHtml(record.key);
-        const statusText = gw.configured
-          ? `${gw.provider} <code>${escapeHtml(gw.masked)}</code> (${gw.enabled ? 'aktif' : 'nonaktif'})${gw.hasWebhookSecret ? ' • webhook secret: ada' : ''}`
-          : 'Anda belum mengatur API key';
-        // Hanya tombol nonaktif/aktif, reset, dan form set manual. Tidak ada tombol lihat key.
-        const toggle = gw.configured
-          ? `<form method="POST" action="/gateway">${csrfField}<input type="hidden" name="number" value="${key}"><input type="hidden" name="action" value="${gw.enabled ? 'off' : 'on'}"><button>${gw.enabled ? 'Nonaktifkan' : 'Aktifkan'}</button></form>` +
-            `<form method="POST" action="/gateway">${csrfField}<input type="hidden" name="number" value="${key}"><input type="hidden" name="action" value="reset"><button>Reset</button></form>`
-          : '';
-        const setForm =
-          `<form method="POST" action="/gateway">${csrfField}<input type="hidden" name="number" value="${key}"><input type="hidden" name="action" value="set">` +
-          `<input name="provider" value="sekalipay" size="8" placeholder="provider">` +
-          `<input name="baseUrl" placeholder="https://.../api" size="18">` +
-          `<input name="apiKey" type="password" placeholder="api key" autocomplete="off" size="14">` +
-          `<input name="webhookSecret" type="password" placeholder="webhook secret (opsional)" autocomplete="off" size="14">` +
-          `<button>Set Key</button></form>`;
-        return `<td>${statusText}<br>${toggle}${setForm}</td>`;
-      };
       const rows = instances
         .map((record) => {
           const left = Math.max(0, Number(record.expiresAt || 0) - at);
@@ -241,7 +217,7 @@ export function createJadibotAdminHandler({ manager, config: cfg = config, now =
             record.stopReason ? `<br><small>${escapeHtml(record.stopReason)}</small>` : ''
           }</td><td>${escapeHtml(record.plan || '-')}</td><td>${days} hari</td><td>${escapeHtml(
             record.storeActive && Number(record.storeExpiresAt || 0) > at ? 'aktif' : 'nonaktif'
-          )}</td>${gatewayCell(record)}<td><form method="POST" action="/stop">${csrfField}<input type="hidden" name="number" value="${escapeHtml(
+          )}</td><td><form method="POST" action="/stop">${csrfField}<input type="hidden" name="number" value="${escapeHtml(
             record.key
           )}"><button>Stop</button></form></td></tr>`;
         })
@@ -285,8 +261,8 @@ export function createJadibotAdminHandler({ manager, config: cfg = config, now =
 ${flash ? `<p id="result"><strong>${escapeHtml(flash)}</strong></p>` : '<p id="result"></p>'}
 <h2>Instance</h2>
 <form method="POST" action="/stop-all">${csrfField}<button>Stop Semua</button></form>
-<table border="1" cellpadding="4"><tr><th>Nomor</th><th>Status</th><th>Paket</th><th>Sisa</th><th>Store</th><th>Gateway</th><th>Aksi</th></tr>${
-          rows || '<tr><td colspan="7">Belum ada instance</td></tr>'
+<table border="1" cellpadding="4"><tr><th>Nomor</th><th>Status</th><th>Paket</th><th>Sisa</th><th>Store</th><th>Aksi</th></tr>${
+          rows || '<tr><td colspan="6">Belum ada instance</td></tr>'
         }</table>
 <h2>Order</h2><table border="1" cellpadding="4"><tr><th>ID</th><th>Tipe</th><th>Nomor</th><th>Paket</th><th>Harga</th><th>Status</th><th>Metode</th><th>Bukti</th><th>Aksi</th></tr>${
           orderRows || '<tr><td colspan="9">Belum ada order</td></tr>'
@@ -368,34 +344,6 @@ ${flash ? `<p id="result"><strong>${escapeHtml(flash)}</strong></p>` : '<p id="r
             reason: 'Ditolak dari panel admin'
           });
           finish(result.ok, result.ok ? `Order ${body.get('id') || ''} ditolak.` : result.error || 'Gagal.');
-          return;
-        }
-        if (url.pathname === '/gateway') {
-          const action = String(body.get('action') || '').toLowerCase();
-          const number = body.get('number') || '';
-          if (action === 'set') {
-            const result = await testAndSaveInstanceGateway({
-              number,
-              provider: body.get('provider') || 'sekalipay',
-              baseUrl: body.get('baseUrl') || '',
-              apiKey: body.get('apiKey') || '',
-              webhookSecret: body.get('webhookSecret') || '',
-              now: now()
-            });
-            finish(result.ok, result.ok ? `Key gateway ${result.number} tersimpan (${result.masked}).` : result.error || 'Gagal menyimpan key.');
-            return;
-          }
-          if (action === 'on' || action === 'off') {
-            const result = setInstanceGatewayEnabled(number, action === 'on', now());
-            finish(result.ok, result.ok ? `Gateway ${number} ${action === 'on' ? 'diaktifkan' : 'dinonaktifkan'}.` : result.error || 'Gagal.');
-            return;
-          }
-          if (action === 'reset') {
-            const result = resetInstanceGateway(number, now());
-            finish(result.ok, result.ok ? `Key gateway ${number} dihapus.` : result.error || 'Gagal.');
-            return;
-          }
-          finish(false, 'Aksi gateway tidak dikenal.');
           return;
         }
         if (url.pathname === '/prices') {

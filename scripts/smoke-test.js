@@ -2003,7 +2003,7 @@ await test('group menu shows group section and accepts prefixes . ! # $ /', asyn
   assert.match(groupHelp, /\.close/);
   // Menu grup hanya memuat perintah grup.
   for (const cmd of ['warn', 'addnote', 'absen']) assert.ok(groupHelp.includes(`.${cmd}`), `menu grup memuat .${cmd}`);
-  for (const cmd of ['calc', 'sticker', 'kuis', 'donatur', 'jadibotkey', 'admin', 'jpm', 'mode', 'ai', 'play']) {
+  for (const cmd of ['calc', 'sticker', 'kuis', 'donatur', 'setnamajadibot', 'admin', 'jpm', 'mode', 'ai', 'play']) {
     assert.doesNotMatch(groupHelp, new RegExp(`\\.${cmd}(\\s|$)`), `menu grup tidak memuat .${cmd}`);
   }
   assert.match(buildMenuText({ isGroup: false }), /!menugroup/);
@@ -4354,23 +4354,6 @@ const jbMainSock = {
     return {};
   }
 };
-const JB_TEST_GATEWAY_KEY = 'inst_live_SMOKEKEY1234';
-// API key gateway wajib untuk order otomatis. Helper ini memasang gateway tes
-// pada nomor bot target (record dibuat PENDING bila belum ada).
-async function ensureJbGateway(number) {
-  if (!db.getJbInstance(number)) {
-    db.setJbInstance(number, { key: number, number, status: 'PENDING' });
-  }
-  const saved = await jbPayment.testAndSaveInstanceGateway({
-    number,
-    provider: 'sekalipay',
-    baseUrl: 'https://gw-smoke.test/api',
-    apiKey: JB_TEST_GATEWAY_KEY
-  });
-  if (!saved.ok) throw new Error(`gagal memasang gateway tes untuk ${number}: ${saved.error}`);
-  return saved;
-}
-
 function makeFakeJbFactory() {
   const created = [];
   const factory = async ({ number, sessionDir }) => {
@@ -4573,7 +4556,6 @@ await test('jadibot 4: webhook otomatis aktifkan paket, idempoten, nominal/order
   };
   try {
     const ownerJid = '6287700000206@s.whatsapp.net';
-    await ensureJbGateway('6287700000206');
     const created = await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: '6287700000206', planId: 'mingguan', method: 'auto', api });
     assert.equal(created.ok, true, created.error || '');
     const order = created.order;
@@ -4807,8 +4789,6 @@ await test('jadibot 7: add-on store (belum bayar ditolak, PAID jalan, expired no
   assert.ok(/Daftar Produk/.test(clickOut), `tombol Daftar Produk: ${clickOut}`);
   clickOut = await clickList('inst:orderlist', freshA);
   assert.ok(/Order Toko/.test(clickOut), `tombol Order Toko: ${clickOut}`);
-  clickOut = await clickList('inst:key', freshA);
-  assert.ok(/API Key Payment Gateway/.test(clickOut), `tombol Gateway: ${clickOut}`);
 
   // Isolasi: produk instance A tidak terlihat oleh instance B.
   const recB = makeReplyRecorder();
@@ -5021,7 +5001,6 @@ await test('jadibot 11: webhook asli tanpa price cek gateway, nominal kurang dit
   try {
     // 1) Webhook tanpa price, amount = harga + fee. Gateway mengonfirmasi paid + price = harga.
     const ownerJidA = '6287700000230@s.whatsapp.net';
-    await ensureJbGateway('6287700000230');
     const orderA = (await jbPayment.createJbOrder({ type: 'bot', ownerJid: ownerJidA, number: '6287700000230', planId: 'mingguan', method: 'auto', api })).order;
     const topupA = mock.topups.get(orderA.payment_ref);
     assert.ok(topupA, 'invoice dibuat di gateway');
@@ -5033,7 +5012,6 @@ await test('jadibot 11: webhook asli tanpa price cek gateway, nominal kurang dit
 
     // 2) Nominal kurang (tanpa price) ditolak dan event tidak dikunci.
     const ownerJidB = '6287700000231@s.whatsapp.net';
-    await ensureJbGateway('6287700000231');
     const orderB = (await jbPayment.createJbOrder({ type: 'bot', ownerJid: ownerJidB, number: '6287700000231', planId: 'mingguan', method: 'auto', api })).order;
     const topupB = mock.topups.get(orderB.payment_ref);
     topupB.data.status = 'paid';
@@ -5048,7 +5026,6 @@ await test('jadibot 11: webhook asli tanpa price cek gateway, nominal kurang dit
 
     // 3) Webhook tidak masuk: polling gateway mengaktifkan order otomatis.
     const ownerJidC = '6287700000232@s.whatsapp.net';
-    await ensureJbGateway('6287700000232');
     const orderC = (await jbPayment.createJbOrder({ type: 'bot', ownerJid: ownerJidC, number: '6287700000232', planId: 'bulanan', method: 'auto', api })).order;
     const topupC = mock.topups.get(orderC.payment_ref);
     assert.equal(topupC.data.status, 'pending');
@@ -5065,7 +5042,6 @@ await test('jadibot 11: webhook asli tanpa price cek gateway, nominal kurang dit
     // 4) Respons invoice hilang: ref tetap sama dan tagihan dipulihkan dari gateway.
     mock.loseNextTopupResponse = true;
     const ownerJidD = '6287700000233@s.whatsapp.net';
-    await ensureJbGateway('6287700000233');
     const createdD = await jbPayment.createJbOrder({ type: 'bot', ownerJid: ownerJidD, number: '6287700000233', planId: 'mingguan', method: 'auto', api });
     assert.equal(createdD.ok, true, `recover invoice: ${createdD.error || ''}`);
     assert.equal(createdD.invoice.recovered, true);
@@ -5223,7 +5199,6 @@ await test('jadibot 13: order paket terikat nomor bot target, aktivasi tidak men
   });
   const expA = db.getJbInstance(botA).expiresAt;
   const orderA = (await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: botA, botNumber: botA, planId: 'mingguan', method: 'manual', api })).order;
-  await ensureJbGateway(botB);
   const orderB = (await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: botB, botNumber: botB, planId: 'bulanan', method: 'auto', api })).order;
   assert.equal(orderA.number, botA, 'order A memakai nomor bot A');
   assert.equal(orderB.number, botB, 'order B memakai nomor bot B');
@@ -5324,7 +5299,6 @@ await test('jadibot 15: flush DB setelah PAID bertahan, order PENDING lewat 24 j
   const { manager } = newJbManager();
   const ownerJid = '6287700000700@s.whatsapp.net';
   const bot = '6287700000701';
-  await ensureJbGateway(bot);
   const created = await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: bot, planId: 'mingguan', method: 'auto', api });
   assert.equal(created.ok, true, created.error || '');
   const dbFile = process.env.DATABASE_FILE || 'data/smoke-db.json';
@@ -5343,7 +5317,6 @@ await test('jadibot 15: flush DB setelah PAID bertahan, order PENDING lewat 24 j
   const oldManual = (await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: '6287700000702', planId: 'mingguan', method: 'manual', api })).order;
   db.updateJbOrder(oldManual.id, { createdAt: Date.now() - 25 * 3_600_000 });
   // Order otomatis PENDING lewat 24 jam -> EXPIRED dan tidak dipolling lagi.
-  await ensureJbGateway('6287700000703');
   const oldAuto = (await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: '6287700000703', planId: 'mingguan', method: 'auto', api })).order;
   db.updateJbOrder(oldAuto.id, { createdAt: Date.now() - 25 * 3_600_000 });
   jbMainSent.length = 0;
@@ -5690,615 +5663,65 @@ await test('jadibot 18: panel admin (token via form/header, tanpa query, CSRF, r
   }
 });
 
-await test('jadibot 19: F17 key gateway divalidasi, disimpan terenkripsi, masked, rate limit, perintah owner', async () => {
-  const vault = await import('../src/services/jadibot/gatewayVault.js');
+await test('jadibot 19: pembayaran otomatis masuk ke gateway bot utama, bukan kunci pembeli', async () => {
   const { manager } = newJbManager();
   jbRuntime.setJadibotRuntime({ manager, api, logger, getSock: () => jbMainSock });
+  const realKey = config.sekalipay.apiKey;
+  const realSecret = config.payment.webhook.secret;
+  const bot = '6287700001101';
+  const ownerJid = `${bot}@s.whatsapp.net`;
   try {
-    const owner = '6287700001100';
-    const ownerJid = `${owner}@s.whatsapp.net`;
-    const bot = '6287700001101';
-    db.setJbInstance(bot, {
-      ownerJid,
-      ownerNumber: owner,
-      number: bot,
-      status: 'ACTIVE',
-      plan: 'bulanan',
-      trialUsed: true,
-      expiresAt: Date.now() + 30 * 86_400_000
-    });
-    const fullKey = 'sk_live_ABCDEFGH1234';
-    const ctx = makeCtx(ownerJid);
-
-    // Panduan tidak memuat key dan menyebut API key wajib.
-    sent.length = 0;
-    await jbPlugin.onMessage(ctx, { text: '!jadibotkey', message: ctx.message });
-    assert.ok(/API Key Payment Gateway/.test(lastBody()) && /sekalipay/.test(lastBody()), 'panduan tampil');
-    assert.ok(/rahasia/i.test(lastBody()));
-    assert.ok(/wajib/i.test(lastBody()), 'panduan menyebut API key wajib');
-
-    // Sebelum key diatur, status menampilkan pesan jelas.
-    sent.length = 0;
-    await jbPlugin.onMessage(ctx, { text: '!jadibotkey status', message: ctx.message });
-    assert.ok(/Anda belum mengatur API key/.test(lastBody()), `status tanpa key: ${lastBody()}`);
-
-    // Set key valid: tersimpan ciphertext, balasan hanya masked.
-    sent.length = 0;
-    await jbPlugin.onMessage(ctx, { text: `!jadibotkey set sekalipay https://gw-user.test/api ${fullKey}`, message: ctx.message });
-    const okReply = lastBody();
-    assert.ok(/tersimpan/.test(okReply) && okReply.includes('sk_live_••••1234'), `balasan masked: ${okReply}`);
-    assert.ok(!okReply.includes(fullKey), 'key penuh tidak pernah muncul di balasan');
-    const rec = db.getJbInstance(bot);
-    assert.equal(rec.gateway.enabled, true);
-    assert.ok(rec.gateway.apiKeyCipher && rec.gateway.apiKeyCipher !== fullKey, 'key disimpan sebagai ciphertext');
-    assert.ok(!JSON.stringify(rec.gateway).includes(fullKey), 'tidak ada plaintext di record');
-    assert.equal(vault.decryptGatewayApiKey(rec.gateway), fullKey, 'ciphertext bisa didekripsi');
-    const disk = JSON.parse(fs.readFileSync(process.env.DATABASE_FILE || 'data/smoke-db.json', 'utf8'));
-    assert.ok(!JSON.stringify(disk.jbInstances[bot]).includes(fullKey), 'tidak ada plaintext di file DB');
-    const balanceReq = mock.requests[mock.requests.length - 1];
-    assert.equal(balanceReq.method, 'GET');
-    assert.equal(balanceReq.path, '/v1/balance');
-    assert.equal(balanceReq.apiKey, fullKey, 'uji koneksi memakai key user');
-
-    // Status menampilkan masked + saldo, tanpa key penuh.
-    sent.length = 0;
-    await jbPlugin.onMessage(ctx, { text: '!jadibotkey status', message: ctx.message });
-    const statusReply = lastBody();
-    assert.ok(statusReply.includes('sk_live_••••1234') && /aktif/.test(statusReply) && /saldo/i.test(statusReply), `status: ${statusReply}`);
-    assert.ok(!statusReply.includes(fullKey));
-
-    // Key invalid ditolak, DB tidak berubah.
-    const cipherBefore = rec.gateway.apiKeyCipher;
-    const badKey = 'bad_key_INVALID9999';
-    sent.length = 0;
-    await jbPlugin.onMessage(ctx, { text: `!jadibotkey set sekalipay https://gw-user.test/api ${badKey}`, message: ctx.message });
-    assert.ok(/gagal diuji/.test(lastBody()), `key invalid ditolak: ${lastBody()}`);
-    assert.ok(!lastBody().includes(badKey), 'key invalid tidak di-echo');
-    assert.ok(!/INVALID_API_KEY|invalid key/.test(lastBody()), 'body error gateway tidak bocor ke chat');
-    assert.equal(db.getJbInstance(bot).gateway.apiKeyCipher, cipherBefore, 'DB tidak berubah saat key gagal');
-
-    // Format key salah ditolak.
-    sent.length = 0;
-    await jbPlugin.onMessage(ctx, { text: '!jadibotkey set sekalipay https://gw-user.test/api abc', message: ctx.message });
-    assert.ok(/Format API key tidak valid/.test(lastBody()));
-
-    // Rate limit: total 5 percobaan, percobaan ke-6 ditolak.
-    for (let i = 0; i < 2; i += 1) {
-      await jbPlugin.onMessage(ctx, { text: `!jadibotkey set sekalipay https://gw-user.test/api ${badKey}`, message: ctx.message });
-    }
-    sent.length = 0;
-    await jbPlugin.onMessage(ctx, { text: `!jadibotkey set sekalipay https://gw-user.test/api ${fullKey}`, message: ctx.message });
-    assert.ok(/Terlalu banyak percobaan/.test(lastBody()), 'percobaan set key dibatasi');
-
-    // Owner bisa on/off/reset key instance milik user lain, tanpa melihat key.
-    const ownerCtx = makeCtx('6281234567890@s.whatsapp.net');
-    sent.length = 0;
-    await jbPlugin.onMessage(ownerCtx, { text: `!jadibotkey ${bot} off`, message: ownerCtx.message });
-    assert.ok(/dinonaktifkan/.test(lastBody()));
-    assert.equal(db.getJbInstance(bot).gateway.enabled, false);
-    sent.length = 0;
-    await jbPlugin.onMessage(ownerCtx, { text: `!jadibotkey ${bot} on`, message: ownerCtx.message });
-    assert.ok(/diaktifkan/.test(lastBody()) && lastBody().includes('sk_live_••••1234'));
-    assert.equal(db.getJbInstance(bot).gateway.enabled, true);
-    sent.length = 0;
-    await jbPlugin.onMessage(ownerCtx, { text: '!listjadibot', message: ownerCtx.message });
-    assert.ok(/gateway: sendiri/.test(lastBody()), 'listjadibot menampilkan gateway sendiri');
-    // Non-owner ditolak untuk perintah owner.
-    sent.length = 0;
-    await jbPlugin.onMessage(ctx, { text: `!jadibotkey ${bot} off`, message: ctx.message });
-    assert.ok(/khusus owner/.test(lastBody()));
-    sent.length = 0;
-    await jbPlugin.onMessage(ownerCtx, { text: `!jadibotkey ${bot} reset`, message: ownerCtx.message });
-    assert.ok(/dihapus/.test(lastBody()));
-    const reset = db.getJbInstance(bot).gateway;
-    assert.equal(reset.apiKeyCipher, '');
-    assert.equal(reset.masked, '');
-    assert.equal(reset.enabled, false);
-  } finally {
-    jbRuntime.setJadibotRuntime(jbOriginalRuntime);
-  }
-});
-
-await test('jadibot 20: F17 invoice pakai client instance; tanpa/off/reset/rusak key ditolak "Anda belum mengatur API key"; paidVia dan komisi', async () => {
-  const { manager } = newJbManager();
-  jbRuntime.setJadibotRuntime({ manager, api, logger, getSock: () => jbMainSock });
-  const prevCommission = config.jadibot.commissionPercent;
-  const prevSecret = config.payment.webhook.secret;
-  const owner = '6287700001200';
-  const ownerJid = `${owner}@s.whatsapp.net`;
-  const bot = '6287700001201';
-  const key20 = 'inst_live_KEY20ABCD';
-  const secret20 = 'whsec-inst-20-secret';
-  const globalSecret = 'global-secret-20';
-  db.setJbInstance(bot, {
-    ownerJid,
-    ownerNumber: owner,
-    number: bot,
-    status: 'ACTIVE',
-    plan: 'bulanan',
-    trialUsed: true,
-    expiresAt: Date.now() + 30 * 86_400_000
-  });
-  try {
-    // Tanpa API key: order otomatis ditolak dengan pesan jelas, tanpa order/tagihan.
-    const topupsBefore = mock.topups.size;
-    const noKey = await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: bot, botNumber: bot, planId: 'mingguan', method: 'auto', api });
-    assert.equal(noKey.ok, false);
-    assert.ok(/Anda belum mengatur API key/.test(noKey.error), `pesan tanpa key: ${noKey.error}`);
-    assert.equal(mock.topups.size, topupsBefore, 'tidak ada tagihan dibuat tanpa API key');
-
-    const saved = await jbPayment.testAndSaveInstanceGateway({
-      number: bot,
-      provider: 'sekalipay',
-      baseUrl: 'https://gw20.test/api',
-      apiKey: key20,
-      webhookSecret: secret20
-    });
-    assert.equal(saved.ok, true, saved.error || '');
-    assert.equal(saved.masked, 'inst_live_••••ABCD');
-
-    // Invoice otomatis memakai client instance (baseUrl + key instance).
-    const created = await jbPayment.createJbOrder({
-      type: 'bot',
-      ownerJid,
-      number: bot,
-      botNumber: bot,
-      planId: 'mingguan',
-      method: 'auto',
-      api
-    });
+    config.sekalipay.apiKey = 'kunci-owner';
+    // Kunci lama milik pembeli diabaikan.
+    db.setJbInstance(bot, { ownerJid, number: bot, status: 'PENDING', gateway: { enabled: true, baseUrl: 'https://gw-pembeli.test/api', apiKeyCipher: 'x' } });
+    const before = mock.requests.length;
+    const created = await jbPayment.createJbOrder({ ownerJid, number: bot, planId: 'mingguan', method: 'auto', api: null });
     assert.equal(created.ok, true, created.error || '');
-    assert.equal(created.order.gatewayVia, 'instance');
-    assert.equal(created.order.instance_number, bot, 'metadata order memuat instance_number');
-    const instanceInvoiceReq = mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/balance').pop();
-    assert.equal(instanceInvoiceReq.apiKey, key20, 'invoice dibuat dengan key instance');
-
-    // Bayar lewat webhook bersignature secret instance; komisi 10% dicatat.
-    config.jadibot.commissionPercent = 10;
-    config.payment.webhook.secret = globalSecret;
-    const topup = mock.topups.get(created.order.payment_ref);
-    topup.data.status = 'paid';
-    const signWith = (secret, payload) => crypto.createHmac('sha256', secret).update(payload).digest('hex');
-    const payload = JSON.stringify({ id: 'evt-gw-20', data: { ref_id: created.order.payment_ref, status: 'paid', price: 15000, amount: 16000 } });
-    const paid = await handleWebhook({ payload, signature: signWith(secret20, payload), api });
-    assert.equal(paid.ok, true, JSON.stringify(paid));
-    const paidOrder = db.getJbOrder(created.order.id);
-    assert.equal(paidOrder.status, 'PAID');
-    assert.equal(paidOrder.paidVia, 'instance');
-    assert.equal(paidOrder.commissionPercent, 10);
-    assert.equal(paidOrder.commissionAmount, 1500);
-
-    // Off: order otomatis ditolak; tidak kembali ke gateway bot utama.
-    const ctx = makeCtx(ownerJid);
-    sent.length = 0;
-    await jbPlugin.onMessage(ctx, { text: '!jadibotkey off', message: ctx.message });
-    assert.ok(/dinonaktifkan/.test(lastBody()) && /API key/.test(lastBody()), 'balasan off menjelaskan order otomatis ditolak');
-    const topupsBeforeOff = mock.topups.size;
-    const createdOff = await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: bot, botNumber: bot, planId: 'mingguan', method: 'auto', api });
-    assert.equal(createdOff.ok, false);
-    assert.ok(/Anda belum mengatur API key/.test(createdOff.error), `off ditolak: ${createdOff.error}`);
-    assert.equal(mock.topups.size, topupsBeforeOff, 'tidak ada tagihan saat gateway nonaktif');
-
-    // Reset: ciphertext dihapus, order otomatis ditolak sampai key diatur lagi.
-    await jbPlugin.onMessage(ctx, { text: '!jadibotkey reset', message: ctx.message });
-    const resetRec = db.getJbInstance(bot).gateway;
-    assert.equal(resetRec.apiKeyCipher, '');
-    assert.equal(resetRec.webhookSecretCipher || '', '');
-    const createdReset = await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: bot, botNumber: bot, planId: 'mingguan', method: 'auto', api });
-    assert.equal(createdReset.ok, false);
-    assert.ok(/Anda belum mengatur API key/.test(createdReset.error), `reset ditolak: ${createdReset.error}`);
-
-    // Key rusak (ciphertext korup): error ramah, bukan crash dan bukan fallback owner.
-    db.setJbInstance(bot, {
-      gateway: {
-        enabled: true,
-        provider: 'sekalipay',
-        baseUrl: 'https://gw20.test/api',
-        apiKeyCipher: 'rusak-sekali',
-        apiKeyIv: 'rusak',
-        apiKeyTag: 'rusak',
-        masked: 'rusak',
-        updatedAt: Date.now()
-      }
-    });
-    const createdBroken = await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: bot, botNumber: bot, planId: 'mingguan', method: 'auto', api });
-    assert.equal(createdBroken.ok, false);
-    assert.ok(/Anda belum mengatur API key/.test(createdBroken.error), `key rusak ditolak: ${createdBroken.error}`);
-    assert.equal(mock.requests.filter((r) => r.method === 'POST' && r.path === '/v1/balance').pop().apiKey, key20, 'tidak ada tagihan baru lewat gateway owner');
-  } finally {
-    config.jadibot.commissionPercent = prevCommission;
-    config.payment.webhook.secret = prevSecret;
-    jbRuntime.setJadibotRuntime(jbOriginalRuntime);
-  }
-});
-
-await test('jadibot 21: F17 webhook secret instance diverifikasi; signature salah ditolak tanpa mengunci event', async () => {
-  const { manager } = newJbManager();
-  jbRuntime.setJadibotRuntime({ manager, api, logger, getSock: () => jbMainSock });
-  const prevSecret = config.payment.webhook.secret;
-  const owner = '6287700001300';
-  const ownerJid = `${owner}@s.whatsapp.net`;
-  const bot = '6287700001301';
-  const bot2 = '6287700001311';
-  const key21 = 'inst_live_KEY21WXYZ';
-  const instSecret = 'secret-inst-21-abcdef';
-  const globalSecret = 'global-secret-21';
-  config.payment.webhook.secret = globalSecret;
-  for (const b of [bot, bot2]) {
-    db.setJbInstance(b, {
-      ownerJid,
-      ownerNumber: owner,
-      number: b,
-      status: 'ACTIVE',
-      plan: 'bulanan',
-      trialUsed: true,
-      expiresAt: Date.now() + 30 * 86_400_000
-    });
-  }
-  try {
-    const saved = await jbPayment.testAndSaveInstanceGateway({
-      number: bot,
-      provider: 'sekalipay',
-      baseUrl: 'https://gw21.test/api',
-      apiKey: key21,
-      webhookSecret: instSecret
-    });
-    assert.equal(saved.ok, true, saved.error || '');
-    const rawGateway = JSON.stringify(db.getJbInstance(bot).gateway);
-    assert.ok(!rawGateway.includes(instSecret), 'webhook secret tidak tersimpan polos');
-
-    const signWith = (secret, payload) => crypto.createHmac('sha256', secret).update(payload).digest('hex');
-    // Signature secret instance diterima walau berbeda dari secret global.
-    const order1 = (await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: bot, botNumber: bot, planId: 'mingguan', method: 'auto', api })).order;
-    mock.topups.get(order1.payment_ref).data.status = 'paid';
-    const payload1 = JSON.stringify({ id: 'evt-wh-21', data: { ref_id: order1.payment_ref, status: 'paid', price: 15000, amount: 16000 } });
-    const res1 = await handleWebhook({ payload: payload1, signature: signWith(instSecret, payload1), api });
-    assert.equal(res1.ok, true, JSON.stringify(res1));
-    assert.equal(db.getJbOrder(order1.id).status, 'PAID');
-    assert.equal(db.getJbOrder(order1.id).paidVia, 'instance');
-
-    // Signature salah (secret global) ditolak dan event tidak ditandai selesai.
-    const order2 = (await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: bot, botNumber: bot, planId: 'mingguan', method: 'auto', api })).order;
-    mock.topups.get(order2.payment_ref).data.status = 'paid';
-    const payload2 = JSON.stringify({ id: 'evt-wh-21-bad', data: { ref_id: order2.payment_ref, status: 'paid', price: 15000, amount: 16000 } });
-    const res2 = await handleWebhook({ payload: payload2, signature: signWith(globalSecret, payload2), api });
-    assert.equal(res2.ok, false);
-    assert.equal(res2.error, 'INVALID_SIGNATURE');
-    assert.equal(db.getJbOrder(order2.id).status, 'PENDING');
-    assert.equal(db.hasWebhookEvent('evt-wh-21-bad'), false, 'event gagal tidak dikunci');
-    // Retry dengan signature benar (event ID sama) tetap bisa diproses.
-    const res2b = await handleWebhook({ payload: payload2, signature: signWith(instSecret, payload2), api });
-    assert.equal(res2b.ok, true, JSON.stringify(res2b));
-    assert.equal(db.getJbOrder(order2.id).status, 'PAID');
-    // Panggilan langsung handleJadibotWebhook dengan signature salah juga ditolak.
-    const directBad = await jbPayment.handleJadibotWebhook({
-      event: { refId: order2.payment_ref, status: 'paid', price: 15000, amount: 16000 },
-      api,
-      manager,
-      payload: payload2,
-      signature: 'deadbeef'
-    });
-    assert.equal(directBad.ok, false);
-    assert.equal(directBad.error, 'INVALID_SIGNATURE');
-
-    // Instance dengan key aktif tanpa webhook secret memakai secret global owner.
-    const saved2 = await jbPayment.testAndSaveInstanceGateway({
-      number: bot2,
-      provider: 'sekalipay',
-      baseUrl: 'https://gw21.test/api',
-      apiKey: 'inst_live_KEY21B222'
-    });
-    assert.equal(saved2.ok, true);
-    const order3 = (await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: bot2, botNumber: bot2, planId: 'mingguan', method: 'auto', api })).order;
-    assert.equal(order3.gatewayVia, 'instance');
-    mock.topups.get(order3.payment_ref).data.status = 'paid';
-    const payload3 = JSON.stringify({ id: 'evt-wh-21-global', data: { ref_id: order3.payment_ref, status: 'paid', price: 15000, amount: 16000 } });
-    const res3 = await handleWebhook({ payload: payload3, signature: signWith(globalSecret, payload3), api });
-    assert.equal(res3.ok, true, JSON.stringify(res3));
-    assert.equal(db.getJbOrder(order3.id).status, 'PAID');
-    assert.equal(db.getJbOrder(order3.id).paidVia, 'instance');
-  } finally {
-    config.payment.webhook.secret = prevSecret;
-    jbRuntime.setJadibotRuntime(jbOriginalRuntime);
-  }
-});
-
-await test('jadibot 22: F17 panel admin gateway (masked, set manual, reset) dan stop hapus sesi menghapus key serta menolak order otomatis', async () => {
-  const http = await import('node:http');
-  const vault = await import('../src/services/jadibot/gatewayVault.js');
-  const { createJadibotAdminHandler } = await import('../src/services/jadibot/adminPanel.js');
-  const { manager } = newJbManager();
-  const adminToken = 'smoke-admin-token-gw';
-  const cfg = { ...config, jadibot: { ...config.jadibot, adminToken, adminHost: '127.0.0.1' } };
-  const handler = createJadibotAdminHandler({ manager, config: cfg, logger });
-  const server = http.createServer(handler);
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const port = server.address().port;
-  const request = (method, path, { headers = {}, body = null } = {}) =>
-    new Promise((resolve, reject) => {
-      const req = http.request({ host: '127.0.0.1', port, method, path, headers }, (res) => {
-        const chunks = [];
-        res.on('data', (chunk) => chunks.push(chunk));
-        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
-      });
-      req.on('error', reject);
-      if (body !== null) req.write(body);
-      req.end();
-    });
-  const owner = '6287700001400';
-  const ownerJid = `${owner}@s.whatsapp.net`;
-  const bot = '6287700001401';
-  const fullKey = 'sk_live_PANELKEY9999';
-  const webhookSecret = 'panel-webhook-secret-22';
-  for (const record of db.listJbInstances()) {
-    if (record.key !== bot) db.setJbInstance(record.key, { status: 'STOPPED_OWNER' });
-  }
-  db.setJbInstance(bot, {
-    ownerJid,
-    ownerNumber: owner,
-    number: bot,
-    status: 'ACTIVE',
-    plan: 'bulanan',
-    trialUsed: true,
-    expiresAt: Date.now() + 20 * 86_400_000
-  });
-  try {
-    const saved = await jbPayment.testAndSaveInstanceGateway({
-      number: bot,
-      provider: 'sekalipay',
-      baseUrl: 'https://gw22.test/api',
-      apiKey: fullKey,
-      webhookSecret
-    });
-    assert.equal(saved.ok, true, saved.error || '');
-
-    const login = await request('POST', '/login', {
-      body: `token=${adminToken}`,
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
-    });
-    const cookie = String(login.headers['set-cookie'] || '').split(';')[0];
-    const formHeaders = { Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' };
-    let res = await request('GET', '/', { headers: { Cookie: cookie } });
-    const page = res.body.toString();
-    assert.ok(page.includes('sk_live_••••9999'), 'panel menampilkan key masked');
-    assert.ok(page.includes('webhook secret: ada'));
-    assert.ok(!page.includes(fullKey), 'panel tidak pernah memuat key penuh');
-    assert.ok(!page.includes(db.getJbInstance(bot).gateway.apiKeyCipher), 'ciphertext tidak ditampilkan');
-    assert.ok(!page.includes(webhookSecret), 'webhook secret tidak ditampilkan');
-    assert.ok(!/lihat key/i.test(page), 'tidak ada tombol lihat key');
-    const csrf = (page.match(/name="_csrf" value="([a-f0-9]+)"/) || [])[1];
-    assert.ok(csrf);
-
-    // Reset lewat panel.
-    res = await request('POST', '/gateway', {
-      headers: formHeaders,
-      body: `_csrf=${csrf}&number=${bot}&action=reset`
-    });
-    assert.equal(res.status, 303);
-    res = await request('GET', '/', { headers: { Cookie: cookie } });
-    assert.ok(/Key gateway .* dihapus/.test(res.body.toString()), 'pesan hasil reset tampil');
-    assert.equal(db.getJbInstance(bot).gateway.apiKeyCipher, '');
-    assert.equal(db.getJbInstance(bot).gateway.enabled, false);
-
-    // Set manual lewat panel: tersimpan terenkripsi, balasan hanya masked.
-    res = await request('POST', '/gateway', {
-      headers: formHeaders,
-      body:
-        `_csrf=${csrf}&number=${bot}&action=set&provider=sekalipay&baseUrl=${encodeURIComponent('https://gw22.test/api')}` +
-        `&apiKey=${encodeURIComponent(fullKey)}&webhookSecret=${encodeURIComponent(webhookSecret)}`
-    });
-    assert.equal(res.status, 303);
-    res = await request('GET', '/', { headers: { Cookie: cookie } });
-    const flashPage = res.body.toString();
-    assert.ok(/Key gateway .* tersimpan/.test(flashPage) && flashPage.includes('sk_live_••••9999'));
-    assert.ok(!flashPage.includes(fullKey), 'pesan hasil tidak memuat key penuh');
-    const rec = db.getJbInstance(bot);
-    assert.equal(rec.gateway.enabled, true);
-    assert.equal(vault.decryptGatewayApiKey(rec.gateway), fullKey);
-    assert.equal(vault.decryptGatewayWebhookSecret(rec.gateway), webhookSecret);
-
-    // Set manual dengan key invalid: ditolak, DB tidak berubah.
-    const cipherBefore = rec.gateway.apiKeyCipher;
-    res = await request('POST', '/gateway', {
-      headers: formHeaders,
-      body: `_csrf=${csrf}&number=${bot}&action=set&provider=sekalipay&baseUrl=${encodeURIComponent('https://gw22.test/api')}&apiKey=bad_key_PANEL0000`
-    });
-    assert.equal(res.status, 303);
-    assert.equal(db.getJbInstance(bot).gateway.apiKeyCipher, cipherBefore);
-
-    // Aksi on/off.
-    await request('POST', '/gateway', { headers: formHeaders, body: `_csrf=${csrf}&number=${bot}&action=off` });
-    assert.equal(db.getJbInstance(bot).gateway.enabled, false);
-    await request('POST', '/gateway', { headers: formHeaders, body: `_csrf=${csrf}&number=${bot}&action=on` });
-    assert.equal(db.getJbInstance(bot).gateway.enabled, true);
-
-    // stopInstance dengan removeSession menghapus key dari record.
-    await manager.stopInstance(bot, { removeSession: true, reason: 'uji hapus sesi' });
-    const stopped = db.getJbInstance(bot).gateway;
-    assert.equal(stopped.apiKeyCipher, '');
-    assert.equal(stopped.webhookSecretCipher || '', '');
-    assert.equal(stopped.enabled, false);
-    assert.ok(!JSON.stringify(db.getJbInstance(bot)).includes(fullKey));
-    // Order baru setelah key dihapus ditolak: API key wajib diatur ulang.
-    const topupsBeforeStop = mock.topups.size;
-    const afterStop = await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: bot, botNumber: bot, planId: 'mingguan', method: 'auto', api });
-    assert.equal(afterStop.ok, false);
-    assert.ok(/Anda belum mengatur API key/.test(afterStop.error), `setelah stop: ${afterStop.error}`);
-    assert.equal(mock.topups.size, topupsBeforeStop, 'tidak ada tagihan memakai gateway owner');
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-    await manager.closeAll();
-  }
-});
-
-await test('jadibot 23: perintah !jadibotkey di chat bot instance (pemilik saja, validasi & simpan terenkripsi, tetap jalan saat Store nonaktif)', async () => {
-  const vault = await import('../src/services/jadibot/gatewayVault.js');
-  const owner = '6287700001600';
-  const ownerJid = `${owner}@s.whatsapp.net`;
-  const bot = '6287700001601';
-  db.setJbInstance(bot, {
-    ownerJid,
-    ownerNumber: owner,
-    number: bot,
-    status: 'ACTIVE',
-    plan: 'bulanan',
-    trialUsed: true,
-    storeActive: false,
-    expiresAt: Date.now() + 30 * 86_400_000
-  });
-  const replies = [];
-  const reply = (payload) => replies.push(typeof payload === 'string' ? payload : payload.text || payload.caption || '');
-  const sendFrom = async (text, { jid = ownerJid, fromMe = false } = {}) => {
-    replies.length = 0;
-    await handleInstanceCommand({
-      record: db.getJbInstance(bot),
-      message: { key: { remoteJid: jid, fromMe }, message: { conversation: text } },
-      reply,
-      isOwnerDevice: fromMe
-    });
-    return replies.join('\n');
-  };
-  const fullKey = 'sk_live_INSTANCEKEY7777';
-  const badKey = 'bad_key_INVALID9999';
-
-  // Non-pemilik ditolak, termasuk saat Store belum aktif.
-  let out = await sendFrom('!jadibotkey', { jid: '6287700009999@s.whatsapp.net' });
-  assert.ok(/khusus pemilik bot/.test(out) && !/API Key Payment Gateway/.test(out), `non-pemilik ditolak: ${out}`);
-  // Perintah toko tetap ditolak saat Store nonaktif.
-  out = await sendFrom('!tambahproduk Kaos | 50000 | 5 | Baju');
-  assert.ok(/belum aktif/.test(out), 'perintah toko tetap menunggu add-on Store');
-
-  // Panduan tampil untuk pemilik tanpa memuat key.
-  out = await sendFrom('!jadibotkey');
-  assert.ok(/API Key Payment Gateway/.test(out) && /sekalipay/.test(out) && /wajib/i.test(out), `panduan: ${out}`);
-  // Status sebelum key diatur.
-  out = await sendFrom('!jadibotkey status');
-  assert.ok(/Anda belum mengatur API key/.test(out), `status tanpa key: ${out}`);
-  // Argumen kurang ditolak.
-  out = await sendFrom('!jadibotkey set sekalipay https://gw-inst.test/api');
-  assert.ok(/Gunakan:/.test(out), `format perintah: ${out}`);
-  // Key invalid ditolak, DB tidak berubah, key tidak di-echo.
-  out = await sendFrom(`!jadibotkey set sekalipay https://gw-inst.test/api ${badKey}`);
-  assert.ok(/gagal diuji/.test(out), `key invalid ditolak: ${out}`);
-  assert.ok(!out.includes(badKey) && !/INVALID_API_KEY|invalid key/.test(out), 'key dan error gateway tidak bocor');
-  assert.equal(db.getJbInstance(bot).gateway?.apiKeyCipher || '', '', 'DB tidak berubah saat key gagal');
-  // Format key salah ditolak.
-  out = await sendFrom('!jadibotkey set sekalipay https://gw-inst.test/api abc');
-  assert.ok(/Format API key tidak valid/.test(out), `format key: ${out}`);
-
-  // Set key valid: tersimpan terenkripsi, balasan hanya masked, tetap saat Store nonaktif.
-  out = await sendFrom(`!jadibotkey set sekalipay https://gw-inst.test/api ${fullKey}`);
-  assert.ok(/tersimpan/.test(out) && out.includes('sk_live_••••7777'), `balasan set: ${out}`);
-  assert.ok(!out.includes(fullKey), 'key penuh tidak pernah muncul di balasan');
-  const rec = db.getJbInstance(bot);
-  assert.equal(rec.storeActive, false, 'Store tetap nonaktif');
-  assert.equal(rec.gateway.enabled, true);
-  assert.ok(rec.gateway.apiKeyCipher && rec.gateway.apiKeyCipher !== fullKey, 'key disimpan sebagai ciphertext');
-  assert.ok(!JSON.stringify(rec).includes(fullKey), 'tidak ada plaintext di record');
-  assert.equal(vault.decryptGatewayApiKey(rec.gateway), fullKey, 'ciphertext bisa didekripsi');
-  assert.equal(rec.gateway.masked, 'sk_live_••••7777');
-  const disk = JSON.parse(fs.readFileSync(process.env.DATABASE_FILE || 'data/smoke-db.json', 'utf8'));
-  assert.ok(!JSON.stringify(disk.jbInstances[bot]).includes(fullKey), 'tidak ada plaintext di file DB');
-  const balanceReq = mock.requests[mock.requests.length - 1];
-  assert.equal(balanceReq.method, 'GET');
-  assert.equal(balanceReq.path, '/v1/balance');
-  assert.equal(balanceReq.apiKey, fullKey, 'uji koneksi memakai key yang diatur');
-
-  // Status menampilkan masked + saldo tanpa key penuh.
-  out = await sendFrom('!jadibotkey status');
-  assert.ok(out.includes('sk_live_••••7777') && /aktif/.test(out) && /saldo/i.test(out), `status: ${out}`);
-  assert.ok(!out.includes(fullKey));
-
-  // off menonaktifkan; on mengaktifkan lagi.
-  out = await sendFrom('!jadibotkey off');
-  assert.ok(/dinonaktifkan/.test(out), `off: ${out}`);
-  assert.equal(db.getJbInstance(bot).gateway.enabled, false);
-  out = await sendFrom('!jadibotkey status');
-  assert.ok(/nonaktif/.test(out) && out.includes('sk_live_••••7777'), `status nonaktif: ${out}`);
-  out = await sendFrom('!jadibotkey on');
-  assert.ok(/diaktifkan/.test(out) && out.includes('sk_live_••••7777'), `on: ${out}`);
-  assert.equal(db.getJbInstance(bot).gateway.enabled, true);
-
-  // Pesan fromMe dari akun bot juga dianggap pemilik.
-  out = await sendFrom('!jadibotkey status', { jid: '6287700009998@s.whatsapp.net', fromMe: true });
-  assert.ok(out.includes('sk_live_••••7777') && /aktif/.test(out), `fromMe pemilik: ${out}`);
-
-  // Subperintah tak dikenal dibalas panduan.
-  out = await sendFrom('!jadibotkey hapus');
-  assert.ok(/Subperintah tidak dikenal/.test(out) && /API Key Payment Gateway/.test(out));
-
-  // reset menghapus key; order otomatis berikutnya ditolak dengan pesan wajib API key.
-  out = await sendFrom('!jadibotkey reset');
-  assert.ok(/dihapus/.test(out), `reset: ${out}`);
-  const reset = db.getJbInstance(bot).gateway;
-  assert.equal(reset.apiKeyCipher, '');
-  assert.equal(reset.masked, '');
-  assert.equal(reset.enabled, false);
-  out = await sendFrom('!jadibotkey status');
-  assert.ok(/Anda belum mengatur API key/.test(out));
-  const topupsBefore = mock.topups.size;
-  const rejected = await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: bot, botNumber: bot, planId: 'mingguan', method: 'auto', api });
-  assert.equal(rejected.ok, false);
-  assert.ok(/Anda belum mengatur API key/.test(rejected.error), `order tanpa key: ${rejected.error}`);
-  assert.equal(mock.topups.size, topupsBefore, 'tidak ada tagihan tanpa API key');
-
-  // Rate limit: percobaan set sebelumnya (bad key, format salah, valid) = 3; dua lagi lalu percobaan ke-6 ditolak.
-  for (let i = 0; i < 2; i += 1) {
-    await sendFrom(`!jadibotkey set sekalipay https://gw-inst.test/api ${badKey}`);
-  }
-  out = await sendFrom(`!jadibotkey set sekalipay https://gw-inst.test/api ${fullKey}`);
-  assert.ok(/Terlalu banyak percobaan/.test(out), `rate limit: ${out}`);
-
-  // Menu dan bantuan singkat menyebut perintah gateway.
-  out = await sendFrom('!menu');
-  assert.ok(out.includes('jadibotkey'), 'menu menyebut jadibotkey');
-  out = await sendFrom('!perintahtidakada');
-  assert.ok(/Perintah pemilik/.test(out) && out.includes('jadibotkey'), 'bantuan menyebut jadibotkey');
-});
-
-await test('jadibot 24: polling order gateway instance jalan tanpa api owner; mask key pendek tidak membocorkan prefix', async () => {
-  const { manager } = newJbManager();
-  jbRuntime.setJadibotRuntime({ manager, api: null, logger, getSock: () => jbMainSock });
-  const vault = await import('../src/services/jadibot/gatewayVault.js');
-  const owner = '6287700001700';
-  const ownerJid = `${owner}@s.whatsapp.net`;
-  const bot = '6287700001701';
-  const key24 = 'inst_live_KEY24WXYZ';
-  db.setJbInstance(bot, {
-    ownerJid,
-    ownerNumber: owner,
-    number: bot,
-    status: 'ACTIVE',
-    plan: 'bulanan',
-    trialUsed: true,
-    expiresAt: Date.now() + 30 * 86_400_000
-  });
-  try {
-    const saved = await jbPayment.testAndSaveInstanceGateway({
-      number: bot,
-      provider: 'sekalipay',
-      baseUrl: 'https://gw24.test/api',
-      apiKey: key24
-    });
-    assert.equal(saved.ok, true, saved.error || '');
-    const created = await jbPayment.createJbOrder({ type: 'bot', ownerJid, number: bot, botNumber: bot, planId: 'mingguan', method: 'auto' });
-    assert.equal(created.ok, true, created.error || '');
-    assert.equal(created.order.gatewayVia, 'instance');
-    const topup = mock.topups.get(created.order.payment_ref);
-    topup.data.status = 'paid';
-    // api owner null: polling tetap memakai client gateway instance.
-    const polled = await jbPayment.pollPendingJbOrders({ api: null, manager });
-    assert.ok(polled.checked >= 1, `polling memeriksa order: ${JSON.stringify(polled)}`);
+    assert.equal(mock.requests.slice(before).find((item) => item.method === 'POST' && item.path === '/v1/balance').apiKey, api.apiKey);
+    mock.topups.get(created.order.payment_ref).data.status = 'paid';
+    await jbPayment.pollPendingJbOrders({ api, manager });
     assert.equal(db.getJbOrder(created.order.id).status, 'PAID');
-    assert.equal(db.getJbOrder(created.order.id).paidVia, 'instance');
-    // Key pendek: hanya 4 karakter terakhir yang tampil.
-    const shortMask = vault.maskGatewayKey('ab_cd_123');
-    assert.equal(shortMask, '••••_123');
-    assert.ok(!shortMask.includes('ab_cd'), 'prefix tidak ikut terbuka untuk key pendek');
-    assert.equal(vault.maskGatewayKey('sk_live_ABCDEFGH1234'), 'sk_live_••••1234');
+    assert.equal(db.getJbInstance(bot).status, 'ACTIVE');
+
+    // Tagihan lama di gateway pembeli tidak pernah mengaktifkan paket.
+    const old = db.addJbOrder({ id: 'JB-LAMA', type: 'bot', ownerJid, number: bot, paket: 'bulanan', harga: 1000, days: 30, method: 'auto', payment_ref: created.order.payment_ref, gatewayVia: 'instance' });
+    await jbPayment.pollPendingJbOrders({ api, manager });
+    config.payment.webhook.secret = 'rahasia-owner';
+    const payload = JSON.stringify({ id: 'evt-lama', data: { ref_id: 'JB-LAMA', status: 'paid', price: 1000 } });
+    const sign = (secret) => crypto.createHmac('sha256', secret).update(payload).digest('hex');
+    assert.equal((await handleWebhook({ payload, signature: sign('rahasia-pembeli'), api })).error, 'INVALID_SIGNATURE');
+    assert.equal((await handleWebhook({ payload, signature: sign('rahasia-owner'), api })).ok, false);
+    assert.equal(db.getJbOrder(old.id).status, 'PENDING');
+
+    // Chat mengirim gambar QRIS asli dari gateway.
+    const ctx = makeCtx(ownerJid);
+    sent.length = 0;
+    await jbPlugin.onButton?.(ctx, { id: `jb:buy:mingguan:auto:${bot}` });
+    if (!sent.length) await jbPlugin.onMessage({ ...ctx, message: { message: { buttonsResponseMessage: { selectedButtonId: `jb:buy:mingguan:auto:${bot}` } } } }, { text: '' });
+    assert.ok(JSON.stringify(sent).includes('https://pay.test/qr/1.png'), 'gambar QRIS dikirim apa adanya');
+
+    config.sekalipay.apiKey = '';
+    const none = await jbPayment.createJbOrder({ ownerJid, number: bot, planId: 'mingguan', method: 'auto', api });
+    assert.match(none.error, /transfer manual/);
+    sent.length = 0;
+    await jbPlugin.onButton?.(ctx, { id: 'jb:plan:mingguan' });
+    assert.ok(!JSON.stringify(sent).includes('Bayar Otomatis'), 'tombol otomatis disembunyikan tanpa gateway');
   } finally {
+    config.sekalipay.apiKey = realKey;
+    config.payment.webhook.secret = realSecret;
     jbRuntime.setJadibotRuntime(jbOriginalRuntime);
     await manager.closeAll();
+  }
+});
+
+await test('jadibot 20: harga paket dari panel berlaku juga di chat jadibot', async () => {
+  const { runInScope } = await import('../src/services/scope.js');
+  const before = db.getSetting('jadibot.prices');
+  db.setSetting('jadibot.prices', { mingguan: 17777 });
+  try {
+    assert.equal(runInScope({ key: '6287700001101' }, () => jbPayment.findJbPlan('mingguan').harga), 17777);
+  } finally {
+    db.setSetting('jadibot.prices', before);
   }
 });
 
@@ -7010,20 +6433,6 @@ await test('review 46: notifier yang gagal kirim tidak menimpa status sehingga u
   assert.ok(delivered.some((item) => item.to === jid && /Update Pesanan/.test(item.text)));
 });
 
-await test('review 47: base URL gateway jadibot hanya https ke host publik', async () => {
-  const { isValidBaseUrl } = await import('../src/services/jadibot/gatewayVault.js');
-  assert.equal(isValidBaseUrl('https://gw.example.com/api'), true);
-  assert.equal(isValidBaseUrl('http://gw.example.com/api'), false, 'http polos ditolak');
-  assert.equal(isValidBaseUrl('https://localhost/api'), false, 'localhost ditolak');
-  assert.equal(isValidBaseUrl('https://127.0.0.1/api'), false, 'loopback ditolak');
-  assert.equal(isValidBaseUrl('https://10.0.0.5/api'), false, 'jaringan privat ditolak');
-  assert.equal(isValidBaseUrl('https://192.168.1.10/api'), false, 'jaringan privat ditolak');
-  assert.equal(isValidBaseUrl('https://172.16.0.1/api'), false, 'jaringan privat ditolak');
-  assert.equal(isValidBaseUrl('https://169.254.169.254/latest'), false, 'metadata cloud ditolak');
-  assert.equal(isValidBaseUrl('https://[::1]/api'), false, 'IPv6 loopback ditolak');
-  assert.equal(isValidBaseUrl('https://user:pass@gw.example.com/api'), false, 'kredensial di URL ditolak');
-});
-
 await test('review 48: refund manual kedua untuk ref yang sama tidak mencatat mutasi dobel', async () => {
   const ownerCtx = makeCtx('6281234567890@s.whatsapp.net');
   const ref = 'TP-REVIEW47';
@@ -7106,7 +6515,7 @@ await test('review 51: menu jadibot mengikuti semua baris menu bot utama', async
     allRows.push(...rows);
   }
   const rowIds = allRows.map((row) => row.id);
-  assert.ok(rowIds.includes('inst:store') && rowIds.includes('inst:stok') && rowIds.includes('inst:key'));
+  assert.ok(rowIds.includes('inst:store') && rowIds.includes('inst:stok') && !rowIds.includes('inst:key'));
   for (const id of buildMenuItems({ owner: true }).map((item) => item.id)) {
     assert.ok(rowIds.includes(id), `baris bot utama ${id} ikut di menu instance`);
   }
@@ -7121,7 +6530,7 @@ await test('review 51: menu jadibot mengikuti semua baris menu bot utama', async
   assert.match(text, /B O T  I N F O/);
   assert.match(text, /B O T  I N S T A N C E/);
   assert.match(text, /Halaman : 1\//);
-  assert.match(text, /jadibotkey/);
+  assert.doesNotMatch(text, /jadibotkey/);
   // Baris menu bot utama yang didukung langsung menjalankan aksi instance.
   const replies = [];
   handleInstanceCommand({
@@ -7698,14 +7107,6 @@ await test('review 62: approve manual ganda bersamaan hanya membuat satu order',
     .filter((r) => r.method === 'POST' && r.path === '/v1/trx' && r.body?.ref_id === refId);
   assert.equal(creates.length, 1, 'order gateway hanya dibuat sekali');
   assert.equal(db.getManualOrder(refId).status, 'approved');
-});
-
-await test('review 63: URL gateway menolak IPv4-mapped IPv6 loopback dan privat', async () => {
-  const { isValidBaseUrl } = await import('../src/services/jadibot/gatewayVault.js');
-  assert.equal(isValidBaseUrl('https://[::ffff:127.0.0.1]/api'), false, 'mapped loopback ditolak');
-  assert.equal(isValidBaseUrl('https://[::ffff:10.0.0.5]/api'), false, 'mapped private ditolak');
-  assert.equal(isValidBaseUrl('https://[::ffff:7f00:1]/api'), false, 'mapped hex loopback ditolak');
-  assert.equal(isValidBaseUrl('https://api.sekalipay.test/api'), true, 'host publik https tetap diterima');
 });
 
 await test('review 64: penyimpanan plugin migrasi ditulis atomik dengan izin 0600', async () => {
@@ -9287,7 +8688,7 @@ await test('web jadibot 2: trial dari web, watermark asli, lalu paket memakai na
     res = await call(`/api/bukti?nomor=${number}`, png);
     assert.equal(res.json.bot[0].order.bukti, true);
     assert.equal(db.getJbOrder(orderId).proofMime, 'image/png');
-    assert.equal((await call('/api/pesan', { nomor: number, paket: 'bulanan' })).status, 400);
+    assert.equal((await call('/api/pesan', { nomor: number, paket: 'bulanan' })).status, 400, 'bukti masih diperiksa');
     assert.equal((await jbPayment.confirmManualOrder(orderId, { manager: web.manager })).ok, true);
     const brand = brandFor(db.getJbInstance(number));
     assert.deepEqual([brand.footer, brand.watermark, brand.watermarkAuthor], ['© Toko <b>Budi', 'Toko <b>Budi', 'Toko <b>Budi']);
@@ -9296,6 +8697,40 @@ await test('web jadibot 2: trial dari web, watermark asli, lalu paket memakai na
     assert.equal((await call('/api/nama', { nomor: number, nama: '\u202e' })).status, 400);
   } finally {
     await web.manager.closeAll();
+    await web.close();
+  }
+});
+
+await test('web jadibot 5: QRIS otomatis dari web mengaktifkan paket', async () => {
+  freeJbSlots();
+  const web = await openJbWeb();
+  jbRuntime.setJadibotRuntime({ manager: web.manager, api, logger });
+  const realKey = config.sekalipay.apiKey;
+  config.sekalipay.apiKey = 'kunci-owner';
+  const number = '6287700001041';
+  const mocked = globalThis.fetch;
+  const png = (await import('../src/services/qrImage.js')).renderQrPng('qris', { width: 64 });
+  globalThis.fetch = (url, options) => (String(url).startsWith('https://pay.test/qr/') ? Promise.resolve(new Response(png)) : mocked(url, options));
+  try {
+    const call = web.client('10.0.0.41');
+    await call.login(number);
+    db.setJbInstance(number, { number, ownerJid: `${number}@s.whatsapp.net`, status: 'EXPIRED', plan: 'trial', expiresAt: 1 });
+    const res = await call('/api/pesan', { nomor: number, paket: 'mingguan', metode: 'auto' });
+    const first = res.json.bot[0].order;
+    assert.equal(first.otomatis, true, JSON.stringify(res.json));
+    assert.deepEqual((await call(`/api/qris?nomor=${number}`)).raw, png);
+    assert.equal((await call(`/api/bukti?nomor=${number}`, png)).status, 400);
+    // Pindah ke transfer manual tidak membatalkan QRIS yang mungkin sudah dibayar.
+    assert.equal((await call('/api/pesan', { nomor: number, paket: 'bulanan', metode: 'manual' })).json.bot[0].order.otomatis, false);
+    mock.topups.get(db.getJbOrder(first.id).payment_ref).data.status = 'paid';
+    await jbPayment.pollPendingJbOrders({ api, manager: web.manager });
+    const bot = (await call('/api/bot')).json.bot[0];
+    assert.equal(bot.status, 'belum-tertaut');
+    assert.equal(bot.trial, false);
+  } finally {
+    globalThis.fetch = mocked;
+    config.sekalipay.apiKey = realKey;
+    jbRuntime.setJadibotRuntime(jbOriginalRuntime);
     await web.close();
   }
 });

@@ -15,9 +15,8 @@ import { renderQrPng } from '../qrImage.js';
 import { createSessionStore } from './sessionStore.js';
 import { handleInstanceCommand } from './instanceHandler.js';
 import { runInstanceGroupParticipants } from './instancePipeline.js';
-import { findJbPlan, jbPlans, normalizeJbNumber, isValidJbNumber } from './payment.js';
+import { autoPaymentReady, findJbPlan, jbPlans, normalizeJbNumber, isValidJbNumber } from './payment.js';
 import { createBaileysSocket } from './baileysFactory.js';
-import { emptyGateway } from './gatewayVault.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../../..');
@@ -384,7 +383,7 @@ export function createJadibotManager({
             body,
             footer: footerText(),
             buttons: [
-              { id: `jb:buy:${plan.id}:auto:${inst.number}`, text: '💳 Bayar Otomatis' },
+              ...(autoPaymentReady() ? [{ id: `jb:buy:${plan.id}:auto:${inst.number}`, text: '💳 Bayar Otomatis' }] : []),
               { id: `jb:buy:${plan.id}:manual:${inst.number}`, text: '🏦 Transfer Manual' }
             ]
           },
@@ -969,8 +968,8 @@ export function createJadibotManager({
       stoppedAt: at,
       stoppedBy: byOwner ? 'owner' : 'system',
       stopReason: reason || '',
-      // Hapus key/secret gateway saat sesi dihapus permanen (F17).
-      ...(removeSession ? { gateway: emptyGateway() } : {})
+      // Kunci gateway dari versi lama ikut dihapus.
+      ...(removeSession ? { gateway: null } : {})
     });
     flushDatabase();
     writeLog(

@@ -497,7 +497,6 @@ export const FEATURE_GROUPS = [
     menu: ['menujadibot'],
     commands: [
       { cmd: 'jadibot', desc: 'Menu jadi bot: pairing/QR, paket, add-on store' },
-      { cmd: 'jadibotkey', desc: 'Atur API key gateway bot jadibot' },
       { cmd: 'jadibotplan', desc: 'Daftar paket jadibot: !jadibotplan' },
       { cmd: 'stopjadibot', desc: 'Hentikan bot sendiri: !stopjadibot' },
       { cmd: 'startjadibot', desc: 'Nyalakan lagi bot sendiri: !startjadibot' },
@@ -1050,7 +1049,7 @@ export function buildMenuText({
           `┃ └ ◦ Masa aktif : ${instance.expiresAt} WIB`,
           '┃',
           '┃ *╭─ 乂 P E R I N T A H*',
-          ...wrapMenuCommands(['store', 'checkout', 'stok', 'bantuan', 'jadibotkey'].map((name) => `${prefix}${name}`)).map((line) => `┃ ${line}`),
+          ...wrapMenuCommands(['store', 'checkout', 'stok', 'bantuan'].map((name) => `${prefix}${name}`)).map((line) => `┃ ${line}`),
           '┃'
         ]
       : []),

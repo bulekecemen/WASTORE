@@ -1,24 +1,15 @@
 /**
  * Masa aktif, trial, paket, dan pembayaran jadibot.
- * Pembayaran otomatis memakai gateway milik instance jadibot (API key wajib
- * diatur pemiliknya sendiri). Pembayaran manual dikonfirmasi owner lewat chat
+ * Pembayaran otomatis masuk ke gateway bot utama (PAYMENT_API_KEY). Pembayaran manual dikonfirmasi owner lewat chat
  * atau panel admin. Aktivasi selalu idempoten.
  */
 import config from '../../../config.js';
 import db, { flushDatabase } from '../../db.js';
 import { formatRupiah, makeRefId } from '../../helpers.js';
 import { getJadibotRuntime } from './runtime.js';
-import { SekaliPayClient, unwrapData } from '../../sekalipay.js';
+import { runInScope } from '../scope.js';
+import { unwrapData } from '../../sekalipay.js';
 import { verifyWebhookSignature } from '../paymentGateway.js';
-import {
-  encryptSecret,
-  emptyGateway,
-  isValidBaseUrl,
-  isValidGatewayKey,
-  maskGatewayKey,
-  decryptGatewayApiKey,
-  decryptGatewayWebhookSecret
-} from './gatewayVault.js';
 
 export const DAY_MS = 86_400_000;
 const PENDING_ORDER_TTL_MS = 24 * 3_600_000;
@@ -27,8 +18,13 @@ const FAILED_STATUSES = new Set(['failed', 'canceled', 'cancelled', 'refunded', 
 
 const FLOW_HARI = new Set([3, 1]);
 
-export const GATEWAY_KEY_MISSING_ERROR =
-  'Anda belum mengatur API key. Atur lewat *!jadibotkey set <provider> <baseUrl> <apiKey>* di chat bot utama atau chat bot jadibot, atau pilih pembayaran manual.';
+export const AUTO_UNAVAILABLE_ERROR = 'Pembayaran otomatis belum tersedia. Pilih transfer manual.';
+
+/** Pembayaran otomatis hanya ditawarkan bila gateway bot utama sudah diatur. */
+export const autoPaymentReady = () => Boolean(config.sekalipay.apiKey);
+
+// Harga diatur bot utama, jadi dibaca tanpa scope walau dipanggil dari chat jadibot.
+const mainSetting = (key) => runInScope(null, () => db.getSetting(key));
 
 export function normalizeJbNumber(value = '') {
   let digits = String(value || '').replace(/\D/g, '');
@@ -42,7 +38,7 @@ export function isValidJbNumber(value = '') {
 }
 
 export function jbPlans() {
-  const override = db.getSetting('jadibot.prices');
+  const override = mainSetting('jadibot.prices');
   const base = Array.isArray(config.jadibot?.plans) ? config.jadibot.plans : [];
   return base.map((plan) => {
     const price = Number(override?.[plan.id]);
@@ -56,7 +52,7 @@ export function findJbPlan(id = '') {
 }
 
 export function jbStoreAddon() {
-  const override = db.getSetting('jadibot.storeAddon');
+  const override = mainSetting('jadibot.storeAddon');
   const price = Number(override?.harga);
   const days = Number(override?.hari);
   const base = config.jadibot?.storeAddon || { harga: 20000, hari: 30 };
@@ -95,150 +91,7 @@ function keyFromJidLocal(jid = '') {
   return String(jid || '').replace(/@.*/, '').replace(/\D/g, '');
 }
 
-/**
- * Pilih client gateway milik instance jadibot (F17).
- * API key wajib diatur pemilik jadibot sendiri; tidak ada fallback ke gateway
- * bot utama. Bila key kosong/nonaktif/rusak hasilnya client null.
- */
-export function resolveGatewayForRecord(record) {
-  const gateway = record?.gateway || null;
-  const empty = { client: null, via: 'none', gateway };
-  if (!gateway?.enabled) return empty;
-  const apiKey = decryptGatewayApiKey(gateway);
-  if (!apiKey) return empty;
-  try {
-    const client = new SekaliPayClient({
-      baseUrl: gateway.baseUrl || config.sekalipay.baseUrl,
-      apiKey,
-      logger: null,
-      cacheFile: null,
-      timeoutMs: Math.min(10000, Number(config.sekalipay.timeoutMs) || 10000)
-    });
-    return { client, via: 'instance', gateway };
-  } catch {
-    return empty;
-  }
-}
-
-/** Uji koneksi gateway dengan timeout pendek; error mentah tidak dikembalikan ke chat. */
-export async function testGatewayConnection({ baseUrl, apiKey, timeoutMs = 5000 } = {}) {
-  try {
-    const client = new SekaliPayClient({ baseUrl, apiKey, logger: null, cacheFile: null, timeoutMs });
-    const response = await client.balance();
-    const data = unwrapData(response);
-    const balance = Number(data.balance ?? data.saldo ?? data.amount);
-    return { ok: true, balance: Number.isFinite(balance) ? balance : null };
-  } catch {
-    return { ok: false, error: 'GATEWAY_TEST_FAILED' };
-  }
-}
-
-/** Informasi gateway yang aman ditampilkan (tanpa key/secret). */
-export function gatewayInfo(record) {
-  const gw = record?.gateway || {};
-  return {
-    configured: Boolean(gw.apiKeyCipher),
-    enabled: Boolean(gw.enabled),
-    provider: gw.provider || 'sekalipay',
-    masked: gw.masked || '',
-    baseUrl: gw.baseUrl || '',
-    hasWebhookSecret: Boolean(gw.webhookSecretCipher),
-    updatedAt: Number(gw.updatedAt || 0)
-  };
-}
-
-/** Status gateway instance termasuk uji saldo bila aktif (key tidak pernah ditampilkan). */
-export async function instanceGatewayStatus(record) {
-  const info = gatewayInfo(record);
-  const result = { ...info, decryptOk: false, testOk: false, balance: null };
-  if (!info.configured) return result;
-  const key = decryptGatewayApiKey(record.gateway);
-  if (!key) return result;
-  result.decryptOk = true;
-  if (info.enabled) {
-    const test = await testGatewayConnection({ baseUrl: info.baseUrl || config.sekalipay.baseUrl, apiKey: key });
-    if (test.ok) {
-      result.testOk = true;
-      result.balance = test.balance;
-    }
-  }
-  return result;
-}
-
-/** Uji key lalu simpan terenkripsi ke record instance (dipakai chat dan panel admin). */
-export async function testAndSaveInstanceGateway({
-  number,
-  provider = 'sekalipay',
-  baseUrl = '',
-  apiKey = '',
-  webhookSecret = '',
-  now = Date.now()
-} = {}) {
-  const record = findInstanceRecordByNumber(number);
-  if (!record) return { ok: false, error: 'Instance tidak ditemukan.' };
-  const providerName = String(provider || 'sekalipay').trim().toLowerCase();
-  if (providerName !== 'sekalipay') return { ok: false, error: 'Provider belum didukung. Gunakan sekalipay.' };
-  const url = String(baseUrl || '').trim();
-  if (!isValidBaseUrl(url)) return { ok: false, error: 'Base URL tidak valid. Gunakan URL https:// publik, bukan http atau alamat internal.' };
-  const key = String(apiKey || '').trim();
-  if (!isValidGatewayKey(key)) return { ok: false, error: 'Format API key tidak valid.' };
-  const test = await testGatewayConnection({ baseUrl: url, apiKey: key });
-  if (!test.ok) return { ok: false, error: 'Key gateway gagal diuji. Cek provider, base URL, dan key lalu coba lagi.' };
-
-  const old = record.gateway || {};
-  const encryptedKey = encryptSecret(key);
-  const gateway = {
-    ...emptyGateway(),
-    ...old,
-    enabled: true,
-    provider: providerName,
-    baseUrl: url,
-    apiKeyCipher: encryptedKey.cipher,
-    apiKeyIv: encryptedKey.iv,
-    apiKeyTag: encryptedKey.tag,
-    masked: maskGatewayKey(key),
-    updatedAt: now
-  };
-  if (webhookSecret) {
-    const encryptedSecret = encryptSecret(String(webhookSecret));
-    gateway.webhookSecretCipher = encryptedSecret.cipher;
-    gateway.webhookSecretIv = encryptedSecret.iv;
-    gateway.webhookSecretTag = encryptedSecret.tag;
-  }
-  db.setJbInstance(record.key, { gateway });
-  flushDatabase();
-  return { ok: true, gateway, masked: gateway.masked, provider: providerName, balance: test.balance, number: record.number || record.key };
-}
-
-/** Nyalakan/nonaktifkan key instance tanpa menghapus ciphertext. */
-export function setInstanceGatewayEnabled(number, enabled, now = Date.now()) {
-  const record = findInstanceRecordByNumber(number);
-  if (!record) return { ok: false, error: 'Instance tidak ditemukan.' };
-  const gateway = { ...emptyGateway(), ...(record.gateway || {}) };
-  if (enabled && !gateway.apiKeyCipher) return { ok: false, error: 'Belum ada key gateway tersimpan. Set key dulu.' };
-  gateway.enabled = Boolean(enabled);
-  gateway.updatedAt = now;
-  db.setJbInstance(record.key, { gateway });
-  flushDatabase();
-  return { ok: true, gateway, masked: gateway.masked || '', number: record.number || record.key };
-}
-
-/** Hapus key dan secret gateway instance; order otomatis berikutnya ditolak sampai key diatur lagi. */
-export function resetInstanceGateway(number, now = Date.now()) {
-  const record = findInstanceRecordByNumber(number);
-  if (!record) return { ok: false, error: 'Instance tidak ditemukan.' };
-  const gateway = { ...emptyGateway(), updatedAt: now };
-  db.setJbInstance(record.key, { gateway });
-  flushDatabase();
-  return { ok: true, gateway, masked: '', number: record.number || record.key };
-}
-
-async function createAutoInvoice(order, resolved = {}) {
-  const api = resolved.client;
-  const via = resolved.via;
-  if (!api || typeof api.topupBalance !== 'function') {
-    return { ok: false, via, error: GATEWAY_KEY_MISSING_ERROR };
-  }
+async function createAutoInvoice(order, api) {
   // Ref deterministik: sama dengan ID order. Jika respons hilang, ref tetap
   // tersimpan sehingga polling dan cek transaksi bisa memulihkan tagihan yang sama.
   const refId = order.payment_ref || order.id;
@@ -257,10 +110,9 @@ async function createAutoInvoice(order, resolved = {}) {
     db.updateJbOrder(order.id, {
       payment_ref: paymentRef,
       invoice: { qrLink, paymentLink, invoice: data.invoice || null },
-      invoiceError: '',
-      gatewayVia: via
+      invoiceError: ''
     });
-    return { ok: true, paymentRef, qrLink, paymentLink, via };
+    return { ok: true, paymentRef, qrLink, paymentLink, data };
   } catch (error) {
     const code = String(error?.code || '');
     if (
@@ -276,17 +128,16 @@ async function createAutoInvoice(order, resolved = {}) {
           db.updateJbOrder(order.id, {
             payment_ref: data.ref_id || refId,
             invoice: { qrLink, paymentLink, invoice: data.invoice || null },
-            invoiceError: '',
-            gatewayVia: via
+            invoiceError: ''
           });
-          return { ok: true, paymentRef: data.ref_id || refId, qrLink, paymentLink, recovered: true, via };
+          return { ok: true, paymentRef: data.ref_id || refId, qrLink, paymentLink, data, recovered: true };
         }
       } catch {
         // Tagihan belum terbentuk; biarkan user mencoba lagi.
       }
     }
-    db.updateJbOrder(order.id, { payment_ref: refId, invoiceError: safeError(), gatewayVia: via });
-    return { ok: false, via, error: safeError() };
+    db.updateJbOrder(order.id, { payment_ref: refId, invoiceError: safeError() });
+    return { ok: false, error: safeError() };
   }
 }
 
@@ -325,6 +176,7 @@ export async function createJbOrder({
   botNumber = '',
   planId = '',
   method = 'auto',
+  api = getJadibotRuntime()?.api,
   now = Date.now()
 } = {}) {
   const ownerNumber = String(ownerJid || '').replace(/@.*/, '').replace(/\D/g, '');
@@ -338,10 +190,10 @@ export async function createJbOrder({
     return { ok: false, error: 'Nomor bot ini milik akun lain.' };
   }
   const orderMethod = method === 'manual' ? 'manual' : 'auto';
-  const resolvedGateway = orderMethod === 'auto' ? resolveGatewayForRecord(targetRecord) : null;
-  // API key wajib untuk order otomatis; tanpa key pesan jelas dan tidak ada order.
-  if (orderMethod === 'auto' && !resolvedGateway.client) {
-    return { ok: false, error: GATEWAY_KEY_MISSING_ERROR };
+  // Di chat jadibot, ctx.api kosong; gateway bot utama diambil dari runtime.
+  const gateway = api || getJadibotRuntime()?.api;
+  if (orderMethod === 'auto' && (!autoPaymentReady() || typeof gateway?.topupBalance !== 'function')) {
+    return { ok: false, error: AUTO_UNAVAILABLE_ERROR };
   }
 
   let paket;
@@ -375,15 +227,14 @@ export async function createJbOrder({
     payment_ref: id,
     bukti: '',
     waktu: now,
-    // Metadata instance target untuk memilih client gateway yang sama saat webhook/polling.
     instance_number: target,
-    gatewayVia: orderMethod === 'auto' ? 'instance' : 'owner'
+    gatewayVia: 'owner'
   });
   // Order baru langsung ditulis sinkron agar aman bila proses mati.
   flushDatabase();
 
   if (order.method === 'auto') {
-    const invoice = await createAutoInvoice(order, resolvedGateway);
+    const invoice = await createAutoInvoice(order, gateway);
     if (!invoice.ok) {
       flushDatabase();
       return { ok: false, error: invoice.error, order: db.getJbOrder(id) };
@@ -401,16 +252,7 @@ export async function applyPaidOrder(order, { manager, now = Date.now() } = {}) 
   if (['REJECTED', 'CANCELED', 'EXPIRED'].includes(order.status)) {
     return { ok: false, error: 'ORDER_NOT_PENDING' };
   }
-  // Catat jalur pembayaran (instance/owner) dan komisi owner bila diaktifkan.
-  const paidVia = order.gatewayVia === 'instance' ? 'instance' : 'owner';
-  const paidPatch = { status: 'PAID', paidAt: now, updatedAt: now, paidVia };
-  const commissionPercent = Math.min(100, Math.max(0, Number(config.jadibot.commissionPercent) || 0));
-  if (paidVia === 'instance' && commissionPercent > 0) {
-    // Hanya catatan laporan; tidak memotong saldo otomatis.
-    paidPatch.commissionPercent = commissionPercent;
-    paidPatch.commissionAmount = Math.round((Number(order.harga || 0) * commissionPercent) / 100);
-  }
-  db.updateJbOrder(order.id, paidPatch);
+  db.updateJbOrder(order.id, { status: 'PAID', paidAt: now, updatedAt: now });
   // Tulis DB sinkron tepat setelah status PAID agar tidak hilang bila proses mati.
   flushDatabase();
   const days = Number(order.days) || 0;
@@ -452,6 +294,9 @@ export async function applyPaidOrder(order, { manager, now = Date.now() } = {}) 
   return { ok: true, order: db.getJbOrder(order.id) };
 }
 
+/** Tagihan lama dibuat di gateway pembeli sendiri, jadi lunasnya bukan pembayaran ke owner. */
+const isLegacyInstanceOrder = (order) => order.method === 'auto' && order.gatewayVia === 'instance';
+
 /** Tangani webhook pembayaran khusus order jadibot. */
 export async function handleJadibotWebhook({ event, api, manager, now = Date.now(), payload, signature } = {}) {
   manager = manager || getJadibotRuntime()?.manager;
@@ -459,20 +304,11 @@ export async function handleJadibotWebhook({ event, api, manager, now = Date.now
   const order = db.findJbOrderByRef(event.refId);
   if (!order) return { ok: false, error: 'ORDER_NOT_FOUND' };
 
-  // Buka record instance: verifikasi signature memakai secret instance bila ada,
-  // selain itu secret global owner. Signature salah ditolak tanpa menandai event selesai.
-  const instanceRecord = findInstanceRecordByNumber(order.instance_number || order.number);
+  if (isLegacyInstanceOrder(order)) return { ok: false, error: 'ORDER_NOT_PENDING', order };
   if (payload !== undefined && signature !== undefined) {
-    // Secret instance hanya untuk order yang memakai gateway instance; fallback owner memakai secret global.
-    const instanceSecret = order.gatewayVia === 'instance' ? decryptGatewayWebhookSecret(instanceRecord?.gateway) : '';
-    const secret = instanceSecret || config.payment.webhook.secret || '';
-    if (!secret || !verifyWebhookSignature(payload, signature, secret)) {
-      return { ok: false, error: 'INVALID_SIGNATURE', order };
-    }
+    const secret = config.payment.webhook.secret || '';
+    if (!secret || !verifyWebhookSignature(payload, signature, secret)) return { ok: false, error: 'INVALID_SIGNATURE', order };
   }
-  // Samakan client verifikasi nominal dengan gateway pembuat invoice. Order lama
-  // yang dibuat lewat gateway owner tetap diverifikasi dengan client owner.
-  const client = order.gatewayVia === 'owner' ? api : resolveGatewayForRecord(instanceRecord).client;
 
   const status = String(event.status || '').toLowerCase();
   if (FAILED_STATUSES.has(status)) {
@@ -485,7 +321,7 @@ export async function handleJadibotWebhook({ event, api, manager, now = Date.now
   if (!PAID_STATUSES.has(status)) return { ok: true, handled: 'pending' };
 
   // Validasi nominal: harga harus sama dengan nominal bayar (price) atau amount.
-  const amountOk = await verifyPaidAmount(event, order, client);
+  const amountOk = await verifyPaidAmount(event, order, api);
   if (!amountOk) {
     return { ok: false, error: 'AMOUNT_MISMATCH', order };
   }
@@ -590,15 +426,13 @@ export async function pollPendingJbOrders({ api, manager, logger, now = Date.now
   let checked = 0;
   let paid = 0;
   for (const order of db.listJbOrders()) {
-    if (order.status !== 'PENDING' || order.method !== 'auto' || !order.payment_ref) continue;
+    if (order.status !== 'PENDING' || order.method !== 'auto' || !order.payment_ref || isLegacyInstanceOrder(order)) continue;
     // Order lewat 24 jam tidak dipolling lagi (ditandai EXPIRED oleh checkJadibotExpiry).
     if (now - Number(order.createdAt || 0) > PENDING_ORDER_TTL_MS) continue;
-    const instanceRecord = findInstanceRecordByNumber(order.instance_number || order.number);
-    const client = order.gatewayVia === 'owner' ? api : resolveGatewayForRecord(instanceRecord).client;
-    if (!client || typeof client.transaction !== 'function') continue;
+    if (typeof api?.transaction !== 'function') break;
     checked += 1;
     try {
-      const response = await client.transaction(order.payment_ref);
+      const response = await api.transaction(order.payment_ref);
       const data = unwrapData(response);
       const status = String(data.status || '').toLowerCase();
       if (!PAID_STATUSES.has(status)) continue;
