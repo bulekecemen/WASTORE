@@ -8327,7 +8327,7 @@ await test('review 85: tidak ada perintah aktif yang hanya mengirim kartu HTML',
   const { FEATURE_GROUPS } = await import('../src/plugins/menu.js');
   const shown = FEATURE_GROUPS.flatMap((group) => group.commands.map((item) => item.cmd));
   for (const name of ['dino', 'tetris', 'catur', 'play2']) assert.ok(!shown.includes(name), `${name} tidak tampil di menu`);
-  for (const [command, pattern] of [['ping', /STATUS BOT[\s\S]*Bot aktif/], ['pingstatus', /STATUS BOT/], ['speed', /STATUS BOT/], ['yumprofile', /Level: \*1\*/]]) {
+  for (const [command, pattern] of [['ping', /Respons/], ['pingstatus', /Respons/], ['speed', /Respons/], ['yumprofile', /Level: \*1\*/]]) {
     // Pengirim berbeda agar tidak terkena jeda antarpemakaian.
     const sender = `62811222${command.length}${command.charCodeAt(0)}@s.whatsapp.net`;
     const chat = makeMigrasiCtx({ sender, userJid: sender });
@@ -8335,6 +8335,29 @@ await test('review 85: tidak ada perintah aktif yang hanya mengirim kartu HTML',
     assert.match(chat.output(), pattern, command);
     assert.doesNotMatch(chat.output(), /undefined|NaN/, command);
   }
+});
+
+await test('review 86: ping memakai kartu canvas dengan cadangan teks', async () => {
+  const { handler } = await import('../src/migrasi/plugins/info/pinglive.js');
+  const { renderStatusCard } = await import('../src/services/statusCard.js');
+  const hasCanvas = await import('@napi-rs/canvas').then(() => true, () => false);
+  const run = async (fail) => {
+    const images = [];
+    const texts = [];
+    const sendMessage = async (jid, payload) => {
+      if (fail) throw new Error('putus');
+      images.push(payload);
+    };
+    await handler({ chat: 'a@s.whatsapp.net', react: async () => null, reply: async (text) => texts.push(text) }, { sock: { sendMessage } });
+    return { images, texts };
+  };
+  const normal = await run(false);
+  assert.equal(normal.images.length + normal.texts.length, 1, 'hanya satu balasan');
+  if (hasCanvas) assert.equal(normal.images[0].image.subarray(1, 4).toString(), 'PNG');
+  assert.match((await run(true)).texts.join(), /STATUS BOT[\s\S]*Bot aktif/, 'gambar gagal: teks dikirim');
+  // Data yang tidak terbaca di Android tidak boleh membuat kartu gagal.
+  const card = await renderStatusCard({ botName: '🔥', speed: 1, botUptime: '-', serverUptime: '-', usage: [{ label: 'CPU', percent: null, detail: '' }], system: '' });
+  assert.equal(Boolean(card), hasCanvas);
 });
 
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);

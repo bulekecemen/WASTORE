@@ -1,5 +1,7 @@
 import os from 'os';
 import { execFileSync } from 'child_process';
+import botConfig from '../../../../config.js';
+import { renderStatusCard } from '../../../services/statusCard.js';
 
 const pluginConfig = {
   name: "pinglive",
@@ -48,6 +50,10 @@ function collect() {
   return {
     cpu: cores && load ? Math.min(99.9, (load / cores) * 100).toFixed(1) : null,
     ram: (((totalMem - os.freemem()) / totalMem) * 100).toFixed(1),
+    ramUsed: formatSize(totalMem - os.freemem()),
+    ramTotal: formatSize(totalMem),
+    diskUsed: disk ? formatSize(disk.used) : '',
+    diskTotal: disk ? formatSize(disk.total) : '',
     disk: disk ? disk.percent : null,
     cores,
     rss: formatSize(process.memoryUsage().rss),
@@ -67,14 +73,34 @@ function formatUptime(seconds) {
     left %= size;
     if (value) out.push(`${value} ${label}`);
   }
-  return out.join(' ') || `${left} detik`;
+  return out.slice(0, 2).join(' ') || `${left} detik`;
 }
 
-async function handler(m) {
+async function handler(m, { sock } = {}) {
   const start = process.hrtime.bigint();
   await m.react('📡');
   const speed = Number(process.hrtime.bigint() - start) / 1e6;
   const d = collect();
+  try {
+    const image = await renderStatusCard({
+      botName: botConfig.bot.name,
+      speed,
+      botUptime: formatUptime(d.botUpSec),
+      serverUptime: formatUptime(d.sysUpSec),
+      usage: [
+        { label: 'CPU', percent: d.cpu === null ? null : Number(d.cpu), detail: `${d.cores} core` },
+        { label: 'RAM', percent: Number(d.ram), detail: `${d.ramUsed} dari ${d.ramTotal}` },
+        { label: 'Penyimpanan', percent: d.disk, detail: `${d.diskUsed} dari ${d.diskTotal}` }
+      ],
+      system: `${d.osType.split(' ')[0]} ${d.arch}, Node.js ${process.version}, RAM bot ${d.rss}`
+    });
+    if (image) {
+      await sock.sendMessage(m.chat, { image, caption: `📡 Respons *${speed.toFixed(0)} ms*` }, { quoted: m });
+      return;
+    }
+  } catch (error) {
+    console.error('[PING] kartu gagal, kirim teks:', error.message);
+  }
   await m.reply(
     [
       '📡 *STATUS BOT*',
