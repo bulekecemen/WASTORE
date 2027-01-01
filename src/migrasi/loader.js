@@ -18,48 +18,84 @@ const failed = [];
 const skipped = [];
 let loadPromise = null;
 
-// Kategori migrasi dipetakan ke grup menu bot ini. Tidak membuat baris menu
-// baru agar menu utama tetap ringkas.
+// Kategori plugin -> kategori menu (key di FEATURE_GROUPS).
+// Perintah khusus owner selalu masuk menu owner, apa pun kategorinya.
 const GROUP_BY_CATEGORY = {
+  ai: 'ai',
+  download: 'download',
+  downloader: 'download',
+  search: 'search',
+  stalker: 'stalk',
+  sticker: 'sticker',
+  maker: 'sticker',
+  canvas: 'sticker',
+  tts: 'audio',
+  media: 'audio',
+  musik: 'audio',
   tools: 'tools',
-  utility: 'tools',
-  other: 'tools',
-  info: 'tools',
-  information: 'tools',
-  download: 'media',
-  downloader: 'media',
-  search: 'media',
-  stalker: 'media',
-  berita: 'media',
-  ai: 'media',
-  anime: 'media',
-  canvas: 'media',
-  maker: 'media',
-  sticker: 'media',
-  media: 'media',
-  image: 'media',
-  convert: 'media',
-  converter: 'media',
-  tts: 'media',
-  musik: 'media',
+  image: 'tools',
+  converter: 'tools',
+  info: 'info',
+  information: 'info',
+  berita: 'info',
+  main: 'info',
+  other: 'info',
+  religi: 'info',
+  anime: 'anime',
+  random: 'anime',
+  cecan: 'anime',
+  game: 'game',
+  games: 'game',
+  rpg: 'rpg',
+  economy: 'rpg',
+  clan: 'rpg',
   fun: 'fun',
-  cek: 'fun',
-  game: 'fun',
-  games: 'fun',
-  rpg: 'fun',
-  economy: 'fun',
-  clan: 'fun',
-  entertainment: 'fun',
-  random: 'fun',
-  cecan: 'fun',
-  islamic: 'fun',
-  religi: 'fun',
-  user: 'fun',
-  main: 'tools',
-  group: 'group',
-  store: 'owner',
-  owner: 'owner',
-  jpm: 'jpm'
+  cek: 'cek',
+  user: 'user',
+  group: 'group'
+};
+
+// Plugin yang kategori sumbernya tidak sesuai fungsinya.
+const GROUP_BY_COMMAND = {
+  imgtoprompt: 'ai',
+  videotranscribe: 'ai',
+  play3: 'download',
+  play4: 'download',
+  play5: 'download',
+  play6: 'download',
+  playvid: 'download',
+  playtiktok: 'download',
+  getpaste: 'download',
+  'npmsearch-dl': 'download',
+  'npmsearch-get': 'search',
+  baileys: 'search',
+  stalkig: 'stalk',
+  stickerly: 'sticker',
+  sertifikat2: 'sticker',
+  fakemsg: 'sticker',
+  lottie: 'sticker',
+  stikertele: 'sticker',
+  reverse: 'tools',
+  volume: 'tools',
+  lirik: 'audio',
+  searchthatsong: 'audio',
+  spotify: 'audio',
+  splaych: 'audio',
+  piano: 'audio',
+  pap: 'anime',
+  papayang: 'anime',
+  cekpolusi: 'info',
+  ceksuhu: 'info',
+  weather2: 'info',
+  cekpacar: 'cek',
+  soulmatch: 'cek',
+  ngising: 'cek',
+  toprole: 'user',
+  donasi: 'donate',
+  payment: 'donate',
+  cekidgc2: 'group',
+  colongsw: 'group',
+  ptvch: 'tools'
 };
 
 function normalize(module) {
@@ -90,14 +126,14 @@ function addPlugin(plugin, commands, category) {
 }
 
 function registerGroup(category, entry) {
-  const key = GROUP_BY_CATEGORY[category] || 'tools';
+  const { name, isOwner } = entry.config;
+  const key = isOwner ? 'owner' : GROUP_BY_COMMAND[name] || GROUP_BY_CATEGORY[category] || 'tools';
   const group = FEATURE_GROUPS.find((item) => item.key === key);
   if (!group) return;
   const command = {
     cmd: entry.config.name,
     desc: entry.config.description || `Perintah ${entry.config.name}`
   };
-  if (entry.config.isOwner) command.ownerOnly = true;
   if (group.commands.some((item) => item.cmd === command.cmd)) return;
   if (COMMAND_CATALOG.some((item) => item.cmd === command.cmd)) return;
   group.commands.push(command);

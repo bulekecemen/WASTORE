@@ -1950,7 +1950,7 @@ await test('menu sections use premium layout and owner admin row', () => {
     return all;
   };
   const normalRows = collect({});
-  for (const id of ['menu:catalog', 'menu:favorites', 'menu:history', 'menu:topup', 'menu:help', 'menu:grouphelp', 'menu:features:tools:0', 'menu:features:media:0', 'menu:features:fun:0', 'menu:features:donate:0', 'menu:features:jadibot:0', 'menu:features:channel:0']) {
+  for (const id of ['menu:catalog', 'menu:favorites', 'menu:history', 'menu:topup', 'menu:help', 'menu:grouphelp', 'menu:features:tools:0', 'menu:features:ai:0', 'menu:features:download:0', 'menu:features:sticker:0', 'menu:features:fun:0', 'menu:features:donate:0', 'menu:features:jadibot:0']) {
     assert.ok(normalRows.some((row) => row.id === id), `baris ${id} ada di list menu`);
   }
   assert.ok(!normalRows.some((row) => row.id === 'menu:balance'), 'Cek Saldo hanya untuk owner');
@@ -1961,11 +1961,13 @@ await test('menu sections use premium layout and owner admin row', () => {
   assert.ok(ownerRows.some((row) => row.id === 'menu:ownerhelp'), 'Fitur Owner tampil di menu owner');
   assert.ok(ownerRows.some((row) => row.id === 'menu:features:jpm:0'), 'JPM tampil di menu owner');
   assert.ok(menuPageCount({ owner: true }) >= 2, 'menu owner berhalaman');
-  assert.ok(!normalRows.some((row) => row.id === 'menu:ownerhelp'), 'Fitur Owner tidak tampil untuk non-owner');
+  for (const id of ['menu:ownerhelp', 'menu:features:channel:0', 'menu:features:jpm:0', 'admin:open']) {
+    assert.ok(!normalRows.some((row) => row.id === id), `${id} tidak tampil untuk non-owner`);
+  }
   const ownerHelp = ownerMenuText();
-  assert.match(ownerHelp, /chinfo/);
+  assert.match(ownerHelp, /chfollow/);
   assert.match(ownerHelp, /jpmtag/);
-  assert.match(ownerHelp, /mode \[public\|self\]/);
+  assert.match(ownerHelp, /mode public\|self/);
   assert.match(ownerHelp, /Prefix yang didukung: \. \* \? ! \$ # \//);
   assert.match(maskOwnerNumber('6281234567890'), /^6281••••890$/);
   // Label nomor owner (Bot Info) dan status owner (User Info) harus berbeda.
@@ -1974,12 +1976,10 @@ await test('menu sections use premium layout and owner admin row', () => {
   assert.match(normalText, /◦ Owner : 6281••••890/);
   assert.match(normalText, /◦ Status Owner : ❌/);
   assert.match(ownerText, /◦ Status Owner : ✅/);
-  assert.match(ownerText, /📢 Channel\n/);
-  assert.match(ownerText, /\.chinfo/);
-  assert.match(ownerText, /📣 JPM/);
-  assert.match(ownerText, /\.jpm /);
-  assert.match(ownerText, /👑 Fitur Owner/);
-  assert.match(ownerText, /\.mode/);
+  for (const name of ['menuowner', 'menuchannel', 'menujpm', 'menuadmin']) {
+    assert.ok(ownerText.includes(`!${name}`), `${name} tampil untuk owner`);
+    assert.ok(!normalText.includes(`!${name}`), `${name} tidak tampil untuk non-owner`);
+  }
   assert.match(ownerText, /© aksz[^\n]*AKSZYN STORE/);
   assert.equal((normalText.match(/◦ Owner :/g) || []).length, 1);
 });
@@ -1994,28 +1994,19 @@ await test('group menu shows group section and accepts prefixes . * ? ! $ #', as
   assert.ok(rows.length > 10, 'semua fitur tersebar di beberapa halaman list');
   const text = buildMenuText({ isGroup: true, groupName: 'Grup Tes' });
   assert.match(text, /Chat : 👥 Grup/);
-  assert.match(text, /G R U P  M E N U/);
-  assert.match(text, /Prefix : \. \* \? ! \$ #/);
+  assert.match(text, /M E N U  F I T U R/);
   assert.match(text, /Grup Tes/);
   const groupHelp = groupMenuText();
   assert.match(groupHelp, /\.kick/);
   assert.match(groupHelp, /\.tagall/);
   assert.match(groupHelp, /\.open/);
   assert.match(groupHelp, /\.close/);
-  assert.match(groupHelp, /channel/i);
-  assert.match(groupHelp, /\.jpm/);
-  // Menu grup memuat semua fitur dari menu utama, termasuk yang owner-only.
-  for (const cmd of ['calc', 'sticker', 'kuis', 'donatur', 'jadibotkey', 'admin', 'warn', 'addnote']) {
-    assert.ok(groupHelp.includes(`.${cmd}`), `menu grup memuat .${cmd}`);
+  // Menu grup hanya memuat perintah grup.
+  for (const cmd of ['warn', 'addnote', 'absen']) assert.ok(groupHelp.includes(`.${cmd}`), `menu grup memuat .${cmd}`);
+  for (const cmd of ['calc', 'sticker', 'kuis', 'donatur', 'jadibotkey', 'admin', 'jpm', 'mode', 'ai', 'play']) {
+    assert.doesNotMatch(groupHelp, new RegExp(`\\.${cmd}(\\s|$)`), `menu grup tidak memuat .${cmd}`);
   }
-  const privateText = buildMenuText({ isGroup: false });
-  assert.match(privateText, /G R U P  M E N U/, 'menu fitur grup/channel/jpm tampil di chat pribadi');
-  assert.match(privateText, /📢 Channel/);
-  assert.match(privateText, /\.chinfo/);
-  assert.match(privateText, /📣 JPM/);
-  assert.match(privateText, /\.jpm /);
-  assert.match(privateText, /👑 Fitur Owner/);
-  assert.match(privateText, /\.mode/);
+  assert.match(buildMenuText({ isGroup: false }), /!menugroup/);
 });
 
 await test('channel response normalization supports all API shapes', () => {
@@ -3171,16 +3162,17 @@ await test('menu interaktif menampilkan semua fitur di chat pribadi', async () =
   const interactive = msg.payload.interactive;
   const select = interactive.nativeFlow.buttons.find((b) => b.type === 'single_select');
   assert.ok(select, 'menu harus memakai list single_select');
-  const rows = [...select.sections, ...lastSections].flatMap((section) => section.rows);
+  const middle = Array.from({ length: lastPage }, (_, page) => buildMenuSections({ owner: true, page })).flat();
+  const rows = [...select.sections, ...middle, ...lastSections].flatMap((section) => section.rows);
   assert.ok(select.sections.flatMap((section) => section.rows).length <= 10, 'baris menu maksimal 10 per halaman');
   assert.ok(rows.some((row) => row.id === 'menu:grouphelp'), 'menu fitur grup/channel/jpm tampil di chat pribadi');
   assert.ok(rows.some((row) => row.id === 'menu:ownerhelp'), 'menu owner tools tampil untuk owner');
   // Teks menu lengkap (body) memuat semua fitur; body list WhatsApp dipotong 1024.
   const text = body || interactive.body || '';
-  assert.match(text, /G R U P  M E N U/);
-  assert.match(text, /Channel/);
-  assert.match(text, /JPM/);
-  assert.match(text, /Owner/);
+  assert.match(text, /M E N U  F I T U R/);
+  assert.match(text, /!menuchannel/);
+  assert.match(text, /!menujpm/);
+  assert.match(text, /!menuowner/);
   assert.match(interactive.body || '', /B O T  I N F O/);
   assert.ok(!sent.some((entry) => entry.payload?.rich), 'kartu rich tidak dipakai lagi');
 });
@@ -3580,8 +3572,6 @@ await test('command stats and owner topcmd/errorlog', async () => {
 
   assert.match(ownerMenuText(), /topcmd/);
   assert.match(ownerMenuText(), /errorlog/);
-  assert.match(groupMenuText(), /🧰 Tools/);
-  assert.match(groupMenuText(), /\.calc/);
 });
 
 console.log('\n▶ Keamanan grup');
@@ -7074,7 +7064,7 @@ await test('review 49: cancelManualOrder hanya membatalkan order milik jid yang 
 
 await test('review 50: semua fitur tampil di list menu berhalaman, bukan hanya tombol', async () => {
   const ids = buildMenuItems({ owner: true }).map((item) => item.id);
-  for (const key of ['tools', 'media', 'fun', 'donate', 'jadibot', 'channel', 'jpm']) {
+  for (const key of ['ai', 'download', 'sticker', 'tools', 'game', 'fun', 'donate', 'jadibot', 'channel', 'jpm']) {
     assert.ok(ids.includes(`menu:features:${key}:0`), `row fitur ${key} ada di list`);
   }
   assert.ok(ids.includes('menu:grouphelp') && ids.includes('menu:ownerhelp') && ids.includes('admin:open'));
@@ -7488,13 +7478,13 @@ await test('review 56: perintah hasil migrasi penuh jalan dengan prefix dan data
 
 await test('review 57: menu dengan semua perintah migrasi tetap di batas WhatsApp', async () => {
   const { default: migrasiPlugin } = await import('../src/plugins/migrasi.js');
-  const { buildMenuText, groupMenuText, featureMenuText, buildMenuSections } = await import('../src/plugins/menu.js');
+  const { buildMenuText, groupMenuText, ownerMenuText, buildMenuSections } = await import('../src/plugins/menu.js');
   await migrasiPlugin.init();
   const menuBody = buildMenuText({ owner: true, isGroup: false, pushName: 'Tes', senderNumber: '628111' });
   const groupBody = groupMenuText();
-  const featureBody = featureMenuText({ all: true, compact: true, prefix: config.bot.prefix });
+  assert.ok(menuBody.length <= 1024, `kartu menu tidak terpotong batas list (${menuBody.length})`);
   // Batas pesan teks WhatsApp 65.536 karakter.
-  for (const [label, body] of [['menu utama', menuBody], ['menu grup', groupBody], ['daftar fitur', featureBody]]) {
+  for (const [label, body] of [['menu utama', menuBody], ['menu grup', groupBody], ['menu owner', ownerMenuText()]]) {
     assert.ok(Buffer.byteLength(body, 'utf8') <= 65536, `${label} maksimal 65.536 byte`);
   }
   sent.length = 0;
@@ -7953,6 +7943,78 @@ await test('review 76: auto-restart tidak menyala sendiri saat plugin dimuat', a
   const { default: migrasiPlugin } = await import('../src/plugins/migrasi.js');
   await migrasiPlugin.init();
   assert.equal(Boolean(global._autoRestartState?.timerId), false);
+});
+
+await test('review 77: setiap kategori menu terpisah dan menu owner hanya untuk owner', async () => {
+  const { FEATURE_GROUPS, findMenuGroup, buildFeatureListSections } = await import('../src/plugins/menu.js');
+  const { default: migrasiPlugin } = await import('../src/plugins/migrasi.js');
+  const { getMigrasiPlugins } = await import('../src/migrasi/loader.js');
+  await migrasiPlugin.init();
+  const home = new Map();
+  for (const group of FEATURE_GROUPS) {
+    assert.ok(group.commands.length, `${group.key} tidak kosong`);
+    assert.ok(group.title.length <= 24, `${group.key} judul muat di list`);
+    for (const { cmd } of group.commands) {
+      assert.ok(!home.has(cmd), `${cmd} ada di ${home.get(cmd)?.key} dan ${group.key}`);
+      home.set(cmd, group);
+    }
+  }
+  for (const { config: item } of getMigrasiPlugins()) {
+    assert.equal(home.get(item.name).key === 'owner', Boolean(item.isOwner), `${item.name}: menu owner hanya perintah owner`);
+  }
+  const expected = { gpt5: 'ai', deepseek: 'ai', spotifydl: 'download', play5: 'download', stalkig: 'stalk', ttp: 'sticker', hidetag2: 'group', tebakgambar: 'game', mining: 'rpg' };
+  for (const [cmd, key] of Object.entries(expected)) assert.equal(home.get(cmd).key, key, `${cmd} di menu ${key}`);
+
+  assert.equal(findMenuGroup('ai').key, 'ai');
+  assert.equal(findMenuGroup('menugrup').key, 'group');
+  assert.equal(findMenuGroup('tidakada'), null);
+
+  const open = async (text, isOwner = false) => {
+    const out = [];
+    const ctx = {
+      isOwner,
+      isGroup: false,
+      sendText: async (value) => out.push(value),
+      sendList: async (value) => out.push(value.body),
+      sendMenu: async () => out.push('MENU UTAMA')
+    };
+    const handled = text.startsWith('menu:')
+      ? await plugins.menu.onButton(ctx, { id: text })
+      : await plugins.menu.onMessage(ctx, { text });
+    return { handled, text: out.join('\n') };
+  };
+  for (const text of ['!menuai', '.menu ai', '!MenuAI']) {
+    const result = await open(text);
+    assert.equal(result.handled, true, `${text} dikenali`);
+    assert.match(result.text, /!gpt5/);
+    assert.doesNotMatch(result.text, /!play|!kick|!mode/);
+  }
+  const groupMenu = await open('!menugroup');
+  for (const { cmd } of FEATURE_GROUPS.find((group) => group.key === 'group').commands) {
+    assert.ok(groupMenu.text.includes(`!${cmd}`), `menu grup tidak terpotong: ${cmd}`);
+  }
+  for (const text of ['!menuowner', '!menujpm', 'menu:ownerhelp', 'menu:features:admin:0', 'menu:features:owner:1']) {
+    assert.equal((await open(text)).text, '❌ Menu ini khusus owner.', `${text} ditolak untuk non-owner`);
+  }
+  assert.match((await open('!menuowner', true)).text, /!mode/);
+  assert.equal(buildFeatureListSections('owner', { owner: false }).group, null);
+  assert.equal((await open('!menutidakada')).handled, false);
+
+  // Bot jadibot memakai kategori yang sama.
+  const { handleInstanceCommand } = await import('../src/services/jadibot/instanceHandler.js');
+  const instance = async (text) => {
+    const out = [];
+    await handleInstanceCommand({
+      record: { number: '628111111111', key: '628111111111', ownerJid: '628999999999@s.whatsapp.net', status: 'TRIAL', expiresAt: Date.now() + 86_400_000, prefix: '!' },
+      message: { key: { remoteJid: '628222222222@s.whatsapp.net', fromMe: false }, message: { conversation: text } },
+      reply: async (value) => out.push(String(value)),
+      sendList: async (value) => out.push(value.body)
+    });
+    return out.join('\n');
+  };
+  for (const text of ['!menuai', '!menu ai']) assert.match(await instance(text), /!gpt5/, `${text} jalan di jadibot`);
+  assert.match(await instance('!menuowner'), /khusus pemilik/);
+  assert.equal((await open('menuai apa')).handled, false);
 });
 
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);

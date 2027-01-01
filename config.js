@@ -299,8 +299,7 @@ const config = {
       {
         title: 'Bantuan',
         rows: [
-          { id: 'menu:help', title: 'Bantuan', description: 'Cara order dan kontak admin' },
-          { id: 'menu:ownerhelp', title: 'Fitur Owner', description: 'Channel, JPM, mode, bio, plugin', ownerOnly: true }
+          { id: 'menu:help', title: 'Bantuan', description: 'Cara order dan kontak admin' }
         ]
       }
     ]

@@ -45,8 +45,16 @@ export default {
       return true;
     }
 
+    // Menu per kategori: !menuai, !menu ai, !menugroup, !menuowner, dst.
+    const category = command.match(/^([^a-z0-9\s])menu\s*([a-z]+)$/);
+    const group = category && groupCommandPrefixes(prefix).includes(category[1]) ? findMenuGroup(category[2]) : null;
+    if (group) {
+      await sendFeatureList(ctx, group.key, 0);
+      return true;
+    }
+
     if (HELP_COMMANDS(prefix, ctx.isGroup).includes(command)) {
-      await ctx.sendText(helpText());
+      await ctx.sendText(helpText({ owner: Boolean(ctx.isOwner) }));
       return true;
     }
 
@@ -73,12 +81,12 @@ export default {
     }
 
     if (id === 'menu:help') {
-      await ctx.sendText(helpText());
+      await ctx.sendText(helpText({ owner: Boolean(ctx.isOwner) }));
       return true;
     }
 
     if (id === 'menu:grouphelp') {
-      await ctx.sendText(groupMenuText({ owner: Boolean(ctx.isOwner) }));
+      await sendFeatureList(ctx, 'group', 0);
       return true;
     }
 
@@ -134,13 +142,68 @@ export default {
   }
 };
 
-// Daftar fitur dipakai menu bot utama DAN menu jadibot. Perubahan di sini
-// otomatis diikuti menu jadibot.
+// Kategori menu, dipakai menu bot utama DAN menu jadibot. Satu perintah hanya
+// boleh ada di satu kategori; perintah owner hanya di kategori `ownerOnly`.
+// `menu` = perintah pembuka kategori (mis. !menuai atau !menu ai).
+// Perintah migrasi ditambahkan oleh src/migrasi/loader.js.
 export const FEATURE_GROUPS = [
   {
+    key: 'ai',
+    title: '🤖 Menu AI',
+    description: 'Tanya AI, buat dan edit gambar dengan AI',
+    menu: ['menuai'],
+    commands: [
+      { cmd: 'ai', desc: 'Tanya AI: !ai pertanyaan' }
+    ]
+  },
+  {
+    key: 'download',
+    title: '⬇️ Menu Download',
+    description: 'Unduh dari YouTube, TikTok, Spotify, dll.',
+    menu: ['menudownload', 'menudl'],
+    commands: [
+      { cmd: 'play', desc: 'Audio YouTube: !play judul lagu' },
+      { cmd: 'tiktok', desc: 'Video/foto TikTok: !tiktok link' }
+    ]
+  },
+  {
+    key: 'search',
+    title: '🔎 Menu Pencarian',
+    description: 'Cari video, gambar, artikel, dan data',
+    menu: ['menusearch', 'menucari'],
+    commands: []
+  },
+  {
+    key: 'stalk',
+    title: '🕵️ Menu Stalk',
+    description: 'Lihat profil akun game dan media sosial',
+    menu: ['menustalk'],
+    commands: []
+  },
+  {
+    key: 'sticker',
+    title: '🎨 Menu Sticker & Maker',
+    description: 'Buat stiker, kartu, logo, dan edit gambar',
+    menu: ['menusticker', 'menustiker', 'menumaker'],
+    commands: [
+      { cmd: 'sticker', desc: 'Gambar/video jadi stiker (butuh ffmpeg)' },
+      { cmd: 'swm', desc: 'Sticker dengan watermark: !swm pack | author' },
+      { cmd: 'toimg', desc: 'Stiker jadi gambar' },
+      { cmd: 'tovideo', desc: 'Stiker animasi jadi video' }
+    ]
+  },
+  {
+    key: 'audio',
+    title: '🎵 Menu Musik & Suara',
+    description: 'Info lagu, lirik, chord, dan suara',
+    menu: ['menumusik', 'menuaudio'],
+    commands: []
+  },
+  {
     key: 'tools',
-    title: '🧰 Tools',
-    description: 'Kalkulator, QR, todo, pomodoro, zakat',
+    title: '🧰 Menu Tools',
+    description: 'Kalkulator, QR, todo, konverter, zakat',
+    menu: ['menutools'],
     commands: [
       { cmd: 'calc', desc: 'Kalkulator: !calc 12*3' },
       { cmd: 'base64', desc: 'Encode/decode Base64: !base64 encode teks' },
@@ -152,64 +215,80 @@ export const FEATURE_GROUPS = [
       { cmd: 'barcode', desc: 'Gambar Code128: !barcode teks' },
       { cmd: 'worldclock', desc: 'Jam dunia: !worldclock tokyo' },
       { cmd: 'pomodoro', desc: 'Timer fokus: !pomodoro 25 belajar' },
-      { cmd: 'todo', desc: 'Daftar tugas: !todo add beli galon' }
+      { cmd: 'todo', desc: 'Daftar tugas: !todo add beli galon' },
+      { cmd: 'rvo', desc: 'Buka media view once (reply pesan): !rvo' }
     ]
   },
   {
-    key: 'media',
-    title: '🎨 Sticker & AI',
-    description: 'Sticker, toimg, play, tiktok, ai',
+    key: 'info',
+    title: '📰 Menu Info',
+    description: 'Cuaca, gempa, berita, dan status bot',
+    menu: ['menuinfo'],
     commands: [
-      { cmd: 'sticker', desc: 'Gambar/video jadi stiker (butuh ffmpeg)' },
-      { cmd: 'swm', desc: 'Sticker dengan watermark: !swm pack | author' },
-      { cmd: 'toimg', desc: 'Stiker jadi gambar' },
-      { cmd: 'tovideo', desc: 'Stiker animasi jadi video' },
-      { cmd: 'play', desc: 'Audio YouTube: !play judul lagu' },
-      { cmd: 'tiktok', desc: 'Video/foto TikTok: !tiktok link' },
-      { cmd: 'ai', desc: 'Tanya AI: !ai pertanyaan' }
+      { cmd: 'chinfo', desc: 'Info saluran: !chinfo <link>' }
     ]
   },
   {
-    key: 'fun',
-    title: '🔮 Hiburan',
-    description: 'Quotes, gombalan, kerang ajaib, kuis',
+    key: 'anime',
+    title: '🌸 Menu Anime & Gambar',
+    description: 'Jadwal anime dan gambar acak',
+    menu: ['menuanime', 'menugambar'],
+    commands: []
+  },
+  {
+    key: 'game',
+    title: '🎮 Menu Game',
+    description: 'Tebak-tebakan, kuis, dan game interaktif',
+    menu: ['menugame'],
     commands: [
-      { cmd: 'kerangajaib', desc: 'Tanya kerang ajaib: !kerangajaib <pertanyaan>' },
-      { cmd: 'cekjodoh', desc: 'Cek kecocokan pasangan: !cekjodoh <nama1> <nama2>' },
-      { cmd: 'cekhodam', desc: 'Cek hodam: !cekhodam <nama>' },
-      { cmd: 'ramalan', desc: 'Ramalan harian: !ramalan' },
-      { cmd: 'kapal', desc: 'Cek kapal: !kapal <nama>' },
-      { cmd: 'ship', desc: 'Ship pasangan: !ship <nama1> <nama2>' },
-      { cmd: 'quotes', desc: 'Kata bijak: !quotes' },
-      { cmd: 'gombalan', desc: 'Gombalan: !gombalan' },
       { cmd: 'suit', desc: 'Main suit: !suit batu | kertas | gunting' },
       { cmd: 'tebaktebakan', desc: 'Tebak-tebakan: !tebaktebakan' },
       { cmd: 'kuis', desc: 'Kuis: !kuis' }
     ]
   },
   {
-    key: 'donate',
-    title: '❤️ Donasi & Sewa',
-    description: 'Info donatur dan sewa bot untuk grup',
+    key: 'rpg',
+    title: '⚔️ Menu RPG',
+    description: 'Petualangan, kerja, ekonomi, dan clan',
+    menu: ['menurpg'],
+    commands: []
+  },
+  {
+    key: 'fun',
+    title: '🔮 Menu Hiburan',
+    description: 'Quotes, gombalan, kerang ajaib, ramalan',
+    menu: ['menufun', 'menuhiburan'],
     commands: [
-      { cmd: 'donatur', desc: 'Info donasi: !donatur' },
-      { cmd: 'listdonatur', desc: 'Daftar donatur: !listdonatur' },
-      { cmd: 'sewabot', desc: 'Info sewa bot untuk grup: !sewabot' }
+      { cmd: 'kerangajaib', desc: 'Tanya kerang ajaib: !kerangajaib <pertanyaan>' },
+      { cmd: 'ramalan', desc: 'Ramalan harian: !ramalan' },
+      { cmd: 'kapal', desc: 'Cek kapal: !kapal <nama>' },
+      { cmd: 'ship', desc: 'Ship pasangan: !ship <nama1> <nama2>' },
+      { cmd: 'quotes', desc: 'Kata bijak: !quotes' },
+      { cmd: 'gombalan', desc: 'Gombalan: !gombalan' }
     ]
   },
   {
-    key: 'jadibot',
-    title: '🤖 Jadi Bot',
-    description: 'Pairing/QR, paket, add-on store',
+    key: 'cek',
+    title: '💯 Menu Cek',
+    description: 'Cek jodoh, khodam, dan cek seru lainnya',
+    menu: ['menucek'],
     commands: [
-      { cmd: 'jadibot', desc: 'Menu jadi bot: pairing/QR, paket, add-on store' },
-      { cmd: 'jadibotkey', desc: 'Atur API key gateway bot jadibot' }
+      { cmd: 'cekjodoh', desc: 'Cek kecocokan pasangan: !cekjodoh <nama1> <nama2>' },
+      { cmd: 'cekhodam', desc: 'Cek hodam: !cekhodam <nama>' }
     ]
+  },
+  {
+    key: 'user',
+    title: '👤 Menu Profil',
+    description: 'Daftar, level, koin, energi, ulang tahun',
+    menu: ['menuuser', 'menuprofil'],
+    commands: []
   },
   {
     key: 'group',
     title: '🧩 Menu Grup',
-    description: 'Perintah grup, channel, JPM, owner tools',
+    description: 'Kelola grup: member, keamanan, absen',
+    menu: ['menugroup', 'menugrup', 'menugc'],
     commands: [
       { cmd: 'kick', desc: 'Keluarkan member: !kick @user' },
       { cmd: 'add', desc: 'Tambah member: !add 628xxxx' },
@@ -288,37 +367,31 @@ export const FEATURE_GROUPS = [
     ]
   },
   {
-    key: 'channel',
-    title: '📢 Channel',
-    description: 'Info dan kelola saluran WhatsApp',
+    key: 'donate',
+    title: '❤️ Donasi & Sewa',
+    description: 'Info donatur dan sewa bot untuk grup',
+    menu: ['menudonasi', 'menusewa'],
     commands: [
-      { cmd: 'chinfo', desc: 'Info saluran: !chinfo <link>' },
-      { cmd: 'setch', desc: 'Simpan saluran tujuan: !setch <link|off>', ownerOnly: true },
-      { cmd: 'chfollow', desc: 'Ikuti saluran: !chfollow', ownerOnly: true },
-      { cmd: 'chunfollow', desc: 'Berhenti ikuti saluran: !chunfollow', ownerOnly: true },
-      { cmd: 'chmute', desc: 'Bisukan saluran: !chmute', ownerOnly: true },
-      { cmd: 'chunmute', desc: 'Aktifkan saluran: !chunmute', ownerOnly: true },
-      { cmd: 'chcreate', desc: 'Buat saluran: !chcreate <nama>', ownerOnly: true },
-      { cmd: 'chname', desc: 'Ganti nama saluran: !chname <nama>', ownerOnly: true },
-      { cmd: 'chdesc', desc: 'Ganti deskripsi saluran: !chdesc <teks>', ownerOnly: true }
+      { cmd: 'donatur', desc: 'Info donasi: !donatur' },
+      { cmd: 'listdonatur', desc: 'Daftar donatur: !listdonatur' },
+      { cmd: 'sewabot', desc: 'Info sewa bot untuk grup: !sewabot' }
     ]
   },
   {
-    key: 'jpm',
-    title: '📣 JPM',
-    description: 'Broadcast ke semua grup',
-    ownerOnly: true,
+    key: 'jadibot',
+    title: '📱 Jadi Bot',
+    description: 'Pairing/QR, paket, add-on store',
+    menu: ['menujadibot'],
     commands: [
-      { cmd: 'jpm', desc: 'Kirim ke semua grup: !jpm <teks>' },
-      { cmd: 'jpmtag', desc: 'Kirim sambil tag member: !jpmtag <teks>' },
-      { cmd: 'jpmlist', desc: 'Daftar grup dan jeda: !jpmlist' },
-      { cmd: 'jpmstop', desc: 'Hentikan JPM: !jpmstop' }
+      { cmd: 'jadibot', desc: 'Menu jadi bot: pairing/QR, paket, add-on store' },
+      { cmd: 'jadibotkey', desc: 'Atur API key gateway bot jadibot' }
     ]
   },
   {
     key: 'owner',
-    title: '👑 Fitur Owner',
-    description: 'Channel, JPM, mode, bio, plugin, sewa',
+    title: '👑 Menu Owner',
+    description: 'Mode, bio, plugin, sewa, data user',
+    menu: ['menuowner'],
     ownerOnly: true,
     commands: [
       { cmd: 'mode', desc: 'Mode layanan bot: !mode public|self' },
@@ -342,9 +415,40 @@ export const FEATURE_GROUPS = [
     ]
   },
   {
+    key: 'channel',
+    title: '📢 Menu Channel',
+    description: 'Kelola saluran WhatsApp',
+    menu: ['menuchannel'],
+    ownerOnly: true,
+    commands: [
+      { cmd: 'setch', desc: 'Simpan saluran tujuan: !setch <link|off>' },
+      { cmd: 'chfollow', desc: 'Ikuti saluran: !chfollow' },
+      { cmd: 'chunfollow', desc: 'Berhenti ikuti saluran: !chunfollow' },
+      { cmd: 'chmute', desc: 'Bisukan saluran: !chmute' },
+      { cmd: 'chunmute', desc: 'Aktifkan saluran: !chunmute' },
+      { cmd: 'chcreate', desc: 'Buat saluran: !chcreate <nama>' },
+      { cmd: 'chname', desc: 'Ganti nama saluran: !chname <nama>' },
+      { cmd: 'chdesc', desc: 'Ganti deskripsi saluran: !chdesc <teks>' }
+    ]
+  },
+  {
+    key: 'jpm',
+    title: '📣 Menu JPM',
+    description: 'Broadcast ke semua grup',
+    menu: ['menujpm'],
+    ownerOnly: true,
+    commands: [
+      { cmd: 'jpm', desc: 'Kirim ke semua grup: !jpm <teks>' },
+      { cmd: 'jpmtag', desc: 'Kirim sambil tag member: !jpmtag <teks>' },
+      { cmd: 'jpmlist', desc: 'Daftar grup dan jeda: !jpmlist' },
+      { cmd: 'jpmstop', desc: 'Hentikan JPM: !jpmstop' }
+    ]
+  },
+  {
     key: 'admin',
-    title: '🛠️ Admin',
-    description: 'Panel owner: saldo, statistik, locks',
+    title: '🛠️ Panel Admin',
+    description: 'Saldo, statistik, locks, pengaturan',
+    menu: ['menuadmin'],
     ownerOnly: true,
     commands: [
       { cmd: 'admin', desc: 'Panel owner: !admin' },
@@ -361,26 +465,39 @@ export const FEATURE_GROUPS = [
   }
 ];
 
-/** Teks semua fitur dari FEATURE_GROUPS. Dipakai menu grup dan menu jadibot. */
-export function featureMenuText({ prefix = config.bot.prefix, all = false, owner = false, compact = false } = {}) {
-  const blocks = [];
-  for (const group of FEATURE_GROUPS) {
-    if (!all && group.ownerOnly && !owner) continue;
-    const commands = group.commands.filter((entry) => all || !entry.ownerOnly || owner);
-    if (!commands.length) continue;
-    const lines = [`*${group.title}*${group.ownerOnly && !owner ? ' _(khusus owner)_' : ''}`];
-    if (compact) {
-      for (const line of wrapMenuCommands(commands.map((entry) => `${prefix}${entry.cmd}`))) {
-        lines.push(`• ${line}`);
-      }
-    } else {
-      for (const entry of commands) {
-        lines.push(`• ${prefix}${entry.cmd} — ${entry.desc.replace(/!/g, prefix)}`);
-      }
-    }
-    blocks.push(lines.join('\n'));
-  }
-  return blocks.join('\n\n');
+/** Cari kategori dari nama menu, mis. "menuai", "menu ai", atau "ai". */
+export function findMenuGroup(name = '') {
+  const key = String(name).toLowerCase().replace(/\s+/g, '').replace(/^menu/, '');
+  if (!key) return null;
+  return FEATURE_GROUPS.find((group) => group.key === key || group.menu.includes(`menu${key}`)) || null;
+}
+
+const visibleGroups = ({ owner = false } = {}) =>
+  FEATURE_GROUPS.filter((group) => group.commands.length && (!group.ownerOnly || owner));
+
+const groupBlock = (group, { prefix, compact = true }) => {
+  const lines = compact
+    ? wrapMenuCommands(group.commands.map((entry) => `${prefix}${entry.cmd}`))
+    : group.commands.map((entry) => `${prefix}${entry.cmd} — ${entry.desc.replace(/!/g, prefix)}`);
+  return [`*${group.title}*`, ...lines.map((line) => `• ${line}`)].join('\n');
+};
+
+/** Teks satu kategori saja. */
+export function categoryMenuText(groupKey, { prefix = config.bot.prefix } = {}) {
+  const group = FEATURE_GROUPS.find((entry) => entry.key === groupKey);
+  return group ? `${groupBlock(group, { prefix })}\n\nTotal: ${group.commands.length} perintah` : '';
+}
+
+/** Daftar kategori beserta perintah pembukanya. Kategori owner hanya untuk owner. */
+export function categoryIndexText({ prefix = config.bot.prefix, owner = false } = {}) {
+  const line = (group) => `• ${group.title} — ketik *${prefix}${group.menu[0]}*`;
+  const groups = visibleGroups({ owner });
+  const ownerGroups = groups.filter((group) => group.ownerOnly);
+  return [
+    '*Daftar Menu*',
+    ...groups.filter((group) => !group.ownerOnly).map(line),
+    ...(ownerGroups.length ? ['', '*Khusus Owner*', ...ownerGroups.map(line)] : [])
+  ].join('\n');
 }
 
 const FEATURE_ROW_IDS = {
@@ -396,7 +513,8 @@ const menuRow = (row) => ({
 });
 
 function featureGroupRows({ owner = false } = {}) {
-  return FEATURE_GROUPS.filter((group) => !group.ownerOnly || owner).map((group) => ({
+  return visibleGroups({ owner }).map((group) => ({
+    section: group.ownerOnly ? 'Khusus Owner' : 'Fitur',
     id: FEATURE_ROW_IDS[group.key] || `menu:features:${group.key}:0`,
     title: truncate(group.title, 24),
     description: truncate(group.description, 72)
@@ -421,22 +539,13 @@ export function buildMenuItems({ owner = false } = {}) {
       else before.push(item);
     }
   }
-  const items = [...before];
-  for (const row of featureGroupRows({ owner })) {
-    if (seen.has(row.id)) continue;
-    seen.add(row.id);
-    items.push({ section: 'Fitur', ...row });
-  }
-  for (const item of bantuan) items.push(item);
-  if (owner && !seen.has('admin:open')) {
-    items.push({
-      section: bantuan[0]?.section || 'Fitur',
-      id: 'admin:open',
-      title: 'Admin',
-      description: 'Panel owner: saldo, statistik, locks'
-    });
-  }
-  return items;
+  const features = featureGroupRows({ owner }).filter((row) => !seen.has(row.id));
+  return [
+    ...before,
+    ...features.filter((row) => row.section === 'Fitur'),
+    ...bantuan,
+    ...features.filter((row) => row.section !== 'Fitur')
+  ];
 }
 
 /** Bagi baris menjadi halaman list (maks 10 baris per halaman, termasuk navigasi). */
@@ -483,9 +592,9 @@ export function buildMenuSections({ owner = false, isGroup = false, page = 0 } =
 /** Daftar perintah satu grup fitur sebagai list (dipaginasi, maks 10 baris). */
 export function buildFeatureListSections(groupKey, { owner = false, page = 0, pageId, cmdId, backId = 'menu:home' } = {}) {
   const group = FEATURE_GROUPS.find((entry) => entry.key === groupKey);
-  if (!group) return { page: 0, totalPages: 1, sections: [], group: null };
-  const commands = group.commands.filter((entry) => !entry.ownerOnly || owner);
-  const items = commands.map((entry) => ({
+  // Kategori owner tidak boleh terbuka untuk orang lain, termasuk lewat ID tombol.
+  if (!group || (group.ownerOnly && !owner)) return { page: 0, totalPages: 1, sections: [], group: null };
+  const items = group.commands.map((entry) => ({
     section: truncate(group.title, 24),
     id: cmdId ? cmdId(entry.cmd) : `menu:cmd:${entry.cmd}`,
     title: truncate(`⌘ ${entry.cmd}`, 24),
@@ -511,20 +620,42 @@ export function commandGuide(cmd, { prefix = config.bot.prefix } = {}) {
   return [`⌘ *${prefix}${name}*`, '', `Ketik *${prefix}${name}* untuk memakai perintah ini.`].join('\n');
 }
 
-// Tampilkan satu grup fitur sebagai list interaktif di bot utama.
+const LIST_BODY_MAX = 1024;
+
+/**
+ * Isi pesan satu kategori: `text` dikirim lebih dulu bila daftar perintahnya
+ * melebihi batas isi list WhatsApp, `body` untuk isi list.
+ */
+export function categoryMessage(result, { prefix = config.bot.prefix } = {}) {
+  const hint = `Halaman ${result.page + 1}/${result.totalPages}. Pilih perintah untuk lihat cara pakai.`;
+  const short = `*${result.group.title}*\n${result.group.description}\n\n${hint}`;
+  if (result.page > 0) return { text: '', body: short };
+  const full = categoryMenuText(result.group.key, { prefix });
+  const body = `${full}\n\n${hint}`;
+  return body.length <= LIST_BODY_MAX ? { text: '', body } : { text: full, body: short };
+}
+
+// Tampilkan satu kategori saja: semua perintahnya plus list untuk cara pakai.
 async function sendFeatureList(ctx, groupKey, page = 0) {
   const owner = Boolean(ctx.isOwner);
+  const target = FEATURE_GROUPS.find((entry) => entry.key === groupKey);
+  if (target?.ownerOnly && !owner) {
+    await ctx.sendText('❌ Menu ini khusus owner.');
+    return;
+  }
   const result = buildFeatureListSections(groupKey, { owner, page });
   if (!result.group) {
     await ctx.sendMenu();
     return;
   }
+  const { text, body } = categoryMessage(result);
+  if (text) await ctx.sendText(text);
   const rows = result.sections.flatMap((section) => section.rows);
   await ctx.sendList({
     title: truncate(`${result.group.title} — ${config.bot.name}`, 60),
-    body: `${result.group.title}\n${result.group.description}\n\nHalaman ${result.page + 1}/${result.totalPages}. Pilih fitur untuk lihat cara pakai.`,
+    body,
     footer: footerText(),
-    buttonText: 'Pilih Fitur',
+    buttonText: 'Pilih Perintah',
     sections: [{ title: truncate(result.group.title, 24), rows }]
   });
 }
@@ -538,12 +669,12 @@ export function maskOwnerNumber(number = '') {
   return text;
 }
 
-export function helpText() {
+export function helpText({ owner = false } = {}) {
   const p = config.bot.prefix;
   return [
     `*${config.bot.name} — Bantuan*`,
     '',
-    'Gunakan tombol menu untuk navigasi. Kamu juga bisa mengetik:',
+    '*Toko:*',
     `• ${p}menu — tampilkan menu`,
     `• ${p}katalog — lihat produk per kategori`,
     `• ${p}cari <kata> — cari produk`,
@@ -551,82 +682,12 @@ export function helpText() {
     `• ${p}topup — isi saldo reseller`,
     `• ${p}riwayat — riwayat pesanan`,
     `• ${p}trx <ref_id> — cek status transaksi`,
-    `• ${p}jadibot — jadi bot: pairing/QR, paket, add-on store`,
-    `• ${p}rvo — buka media view once (reply pesannya)`,
-    `• ${p}saldo — cek saldo reseller (admin)`,
-    `• ${p}admin — panel admin: saldo, mutasi, statistik (owner)`,
-    `• ${p}checkpayment <ref_id> — cek tagihan dan lanjutkan order (owner)`,
     `• ${p}stop — berhenti menerima broadcast`,
     `• ${p}owner — kontak owner`,
     '',
-    '*Buyer Tools (semua user):*',
-    `• ${p}calc <ekspresi> — kalkulator`,
-    `• ${p}base64 encode|decode <teks> — encode/decode Base64`,
-    `• ${p}terbilang <angka> — angka jadi kata`,
-    `• ${p}konversi <nilai> <dari> <ke> — konversi satuan`,
-    `• ${p}zakat maal|fitrah|penghasilan ... — kalkulator zakat`,
-    `• ${p}readmore <judul> | <isi> — teks baca selengkapnya`,
-    `• ${p}qrcode <teks> / ${p}barcode <teks> — gambar QR / Code128`,
-    `• ${p}worldclock <kota> — jam dunia`,
-    `• ${p}pomodoro <menit> [label] / ${p}pomodoro off — timer fokus`,
-    `• ${p}todo add|list|done|del|clear ... — daftar tugas pribadi`,
-    '',
-    '*Sticker, Media & AI:*',
-    `• ${p}sticker / ${p}swm <pack> | <author> — gambar/video jadi stiker (butuh ffmpeg)`,
-    `• ${p}toimg / ${p}tovideo — stiker jadi gambar/video`,
-    `• ${p}play <judul> — audio YouTube`,
-    `• ${p}tiktok <link> — video/foto TikTok`,
-    `• ${p}ai <pertanyaan> — tanya AI`,
-    '',
-    '*Hiburan:*',
-    `• ${p}kerangajaib ${p}cekjodoh ${p}cekhodam ${p}ramalan ${p}kapal ${p}ship`,
-    `• ${p}quotes ${p}gombalan ${p}suit ${p}tebaktebakan ${p}kuis`,
-    '',
-    '*Donasi & Sewa:*',
-    `• ${p}donatur / ${p}listdonatur — info dan daftar donatur`,
-    `• ${p}sewabot — info sewa bot untuk grup`,
+    categoryIndexText({ prefix: p, owner }),
     '',
     '_Semua perintah bisa memakai prefix . * ? ! $ # /_',
-    '',
-    '*Owner:*',
-    `• ${p}mode [public|self] — mode layanan bot`,
-    `• ${p}setbio <teks> — ubah bio bot`,
-    `• ${p}plugins — daftar plugin aktif`,
-    `• ${p}jpm <teks> / ${p}jpmtag <teks> / ${p}jpmstop / ${p}jpmlist — broadcast ke semua grup`,
-    `• ${p}chinfo <link> — info saluran WhatsApp`,
-    `• ${p}setch <link|off> / ${p}chfollow / ${p}chunfollow / ${p}chmute / ${p}chunmute`,
-    `• ${p}chcreate <nama> / ${p}chname <nama> / ${p}chdesc <deskripsi> — kelola saluran WhatsApp`,
-    '',
-    '*Fitur Grup (admin grup):*',
-    `• ${p}kick / ${p}add / ${p}promote / ${p}demote — kelola member`,
-    `• ${p}tagall / ${p}hidetag — tag semua member`,
-    `• ${p}groupinfo / ${p}listadmin / ${p}linkgc / ${p}resetlinkgc`,
-    `• ${p}open [durasi] / ${p}close [durasi] — buka/tutup, otomatis balik setelah durasi`,
-    `• ${p}setnamegc / ${p}setdeskgc / ${p}setppgc / ${p}getppgc`,
-    `• ${p}poll <tanya> | opsi1 | opsi2 — buat poll`,
-    `• ${p}antilink ${p}antitoxic ${p}antisticker ${p}antidocument ${p}antimedia on/off`,
-    `• ${p}warn ${p}listwarn ${p}resetwarn ${p}setmaxwarn — sistem warning`,
-    `• ${p}slowmode on 30 | onlycommand 30 | off`,
-    `• ${p}afk <alasan> — status AFK`,
-    `• ${p}antivirtex / ${p}antiraid on/off — proteksi pesan besar & join massal`,
-    `• ${p}captcha on/off / ${p}captcha timeout <detik> — verifikasi member baru`,
-    `• ${p}filterkata on/off / add|del|list <kata> — blokir kata terlarang`,
-    `• ${p}whitelistlink on/off / add|del|list <domain> — batasi link`,
-    `• ${p}trusted add|del|list @user — member tepercaya`,
-    `• ${p}listinaktif [hari] / ${p}kickinaktif <hari> confirm — kelola member pasif`,
-    `• ${p}temagc set <teks> / reset — tema/deskripsi grup`,
-    `• ${p}jadwalgc set open|close HH:MM / off — jadwal buka/tutup harian`,
-    `• ${p}rekapgrup [hari] — rekap aktivitas grup`,
-    `• ${p}welcome / ${p}goodbye on/off/set <teks> — sambutan member`,
-    `• ${p}setrulesgrup / ${p}rulesgrup / ${p}resetrulesgrup`,
-    `• ${p}addcmd <nama> <isi> / ${p}delcmd <nama> / ${p}listcmd — perintah buatan grup`,
-    `• ${p}addnote / ${p}note / ${p}delnote / ${p}listnote — catatan grup`,
-    `• ${p}mute / ${p}unmute / ${p}listmute — mute member`,
-    `• ${p}antidelete / ${p}antiedit on/off — notifikasi pesan dihapus/diedit`,
-    `• ${p}tagadmin / ${p}ephemeral / ${p}pin / ${p}unpin`,
-    `• ${p}listreq / ${p}acc / ${p}tolakreq — permintaan bergabung`,
-    `• ${p}giveaway / ${p}ikut / ${p}gapeserta / ${p}gaend / ${p}gabatal`,
-    `• ${p}absen / ${p}listabsen / ${p}resetabsen`,
     '',
     'Cara order: pilih produk, isi data sesuai form, lalu pilih pembayaran *Otomatis* atau *Manual*.',
     'Otomatis: bot membuat tagihan QRIS/e-wallet dulu. Setelah pembayaran terverifikasi, order diproses otomatis.',
@@ -635,8 +696,7 @@ export function helpText() {
   ].join('\n');
 }
 
-// Teks menu grup: hanya memakai featureMenuText agar tidak ada daftar ganda.
-// Prefix grup: . * ? ! $ #
+// Teks menu grup: hanya perintah grup.
 export function groupMenuText() {
   const p = '.';
   return [
@@ -645,58 +705,20 @@ export function groupMenuText() {
     'Prefix grup: . * ? ! $ # (dan /)',
     'Contoh: *.kick @user*, *!tagall Halo*, *#antilink on*',
     '',
-    featureMenuText({ prefix: p, all: true, compact: true })
+    categoryMenuText('group', { prefix: p })
   ].join('\n');
 }
 
-// Daftar perintah owner, channel, JPM, dan admin untuk tombol menu Fitur Owner.
-export function ownerMenuText() {
-  const p = config.bot.prefix;
+// Teks menu owner: hanya kategori khusus owner.
+export function ownerMenuText({ prefix = config.bot.prefix } = {}) {
   return [
-    `*${config.bot.name} — Fitur Owner*`,
+    `*${config.bot.name} — Menu Owner*`,
     '',
     '_Prefix yang didukung: . * ? ! $ # /_',
     '',
-    '*Owner tools:*',
-    `• ${p}mode [public|self] — mode layanan bot`,
-    `• ${p}setbio <teks> — ubah bio bot`,
-    `• ${p}plugins — daftar plugin aktif`,
-    `• ${p}topcmd [jumlah] — perintah paling sering dipakai`,
-    `• ${p}errorlog [jumlah|clear] — log error bot`,
-    `• ${p}carifitur <kata> — cari perintah bot`,
-    `• ${p}autobio [teks|off] — bio bot otomatis`,
-    `• ${p}autoread / ${p}autotyping / ${p}anticall [on|off]`,
-    `• ${p}backup — backup database ke folder backups/`,
-    `• ${p}owner — kontak owner`,
-    '',
-    '*Donasi & Sewa Bot:*',
-    `• ${p}donatur / ${p}listdonatur — info dan daftar donatur`,
-    `• ${p}listsewa — daftar sewa bot`,
-    `• ${p}addsewa <paket|durasi> [nama] — di grup, atau ${p}addsewa <id_grup@g.us> <paket|durasi>`,
-    `• ${p}delsewa — hapus sewa di grup ini atau ${p}delsewa <id_grup@g.us>`,
-    `• ${p}sewamode [on|off] — hanya layani grup yang menyewa`,
-    '_Paket sewa: harian, mingguan, bulanan, 3bulan, permanen (lihat !sewabot)._',
-    '',
-    '*Channel WhatsApp:*',
-    `• ${p}chinfo <link> — info saluran (semua user)`,
-    `• ${p}setch <link|off> — simpan/hapus saluran tujuan`,
-    `• ${p}chfollow / ${p}chunfollow — ikuti/berhenti ikuti saluran`,
-    `• ${p}chmute / ${p}chunmute — bisukan/aktifkan saluran`,
-    `• ${p}chcreate <nama> — buat saluran baru`,
-    `• ${p}chname [link] <nama> — ganti nama saluran`,
-    `• ${p}chdesc [link] <deskripsi> — ganti deskripsi saluran`,
-    '',
-    '*JPM (broadcast grup):*',
-    `• ${p}jpm <teks> — kirim ke semua grup (bisa reply media)`,
-    `• ${p}jpmtag <teks> — kirim sambil tag semua member`,
-    `• ${p}jpmlist — lihat grup dan jeda`,
-    `• ${p}jpmstop — hentikan JPM yang berjalan`,
-    '',
-    '*Admin:*',
-    `• ${p}admin — panel owner`,
-    `• ${p}saldo / ${p}mutasi / ${p}stats / ${p}locks / ${p}leaderboard`,
-    `• ${p}checkpayment <ref_id> / ${p}settings / ${p}broadcast confirm <pesan>`,
-    `• ${p}ip — IP publik untuk whitelist payment gateway`
+    FEATURE_GROUPS.filter((group) => group.ownerOnly)
+      .map((group) => groupBlock(group, { prefix, compact: false }))
+      .join('\n\n')
   ].join('\n');
 }
 
@@ -742,6 +764,10 @@ export function buildMenuText({
     config.catalog?.categoryLabels?.[key] || key
   ) || [];
   const categoryInfo = truncate(labels.join(', '), 50);
+  const menuNames = (ownerOnly) =>
+    wrapMenuCommands(
+      visibleGroups({ owner }).filter((group) => Boolean(group.ownerOnly) === ownerOnly).map((group) => `${prefix}${group.menu[0]}`)
+    ).map((line) => `┃   ${line}`);
 
   const lines = [
     `*╭─〔 🛍️ ${config.bot.name.toUpperCase()} 〕*`,
@@ -786,16 +812,9 @@ export function buildMenuText({
     `┃ └ ◦ 💳 Top Up — ketik ${prefix}topup`,
     `┃ └ ◦ 📜 Riwayat — ketik ${prefix}riwayat`,
     '┃',
-    '┃ *╭─ 乂 G R U P  M E N U*',
-    '┃ ◦ Prefix : . * ? ! $ #',
-    ...FEATURE_GROUPS.flatMap((group) => {
-      const lines = wrapMenuCommands(group.commands.map((entry) => `.${entry.cmd}`));
-      const ownerTag = group.ownerOnly ? ' (khusus owner)' : '';
-      return [
-        `┃ ◦ ${group.title}${ownerTag}`,
-        ...lines.map((line) => `┃   ${line}`)
-      ];
-    }),
+    '┃ *╭─ 乂 M E N U  F I T U R*',
+    ...menuNames(false),
+    ...(owner ? ['┃ *╭─ 乂 K H U S U S  O W N E R*', ...menuNames(true)] : []),
     '┃',
     footerText()
   ];

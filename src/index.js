@@ -767,9 +767,9 @@ function createContext(jid, message, senderIds, { isGroup = false, groupMetadata
         },
         message
       );
-      // Di grup, kirim juga teks menu lengkap agar semua fitur terbaca.
+      // Di grup, kirim juga menu khusus grup.
       if (isGroup) {
-        await activeSock.sendMessage(jid, { text: groupMenuText({ owner }) }, { quoted: message });
+        await activeSock.sendMessage(jid, { text: groupMenuText() }, { quoted: message });
       }
       return sent;
     }

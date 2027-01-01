@@ -12,7 +12,7 @@ Prinsip kerja: aditif dan non-destruktif. Perintah bot lama selalu menang saat n
 - Plugin yang nonaktif, butuh API key pihak ketiga, butuh paket yang tidak terpasang, atau bergantung pada server yang sudah mati telah dihapus. Kodenya masih ada di riwayat git.
 - `!play`, `!tiktok`, dan `!ai` sekarang alias dari `play5`, `aio`, dan `gpt5` yang tidak memakai API key.
 - Tidak ada dependency npm baru.
-- Menu: perintah digabung ke baris menu bot ini yang sudah ada (`tools`, `media`, `fun`, `group`, `owner`, `admin`, `jpm`).
+- Menu: tiap perintah masuk satu kategori menu sesuai fungsinya (`GROUP_BY_CATEGORY` dan `GROUP_BY_COMMAND` di `src/migrasi/loader.js`). Perintah khusus owner selalu masuk menu owner.
 - NSFW: tidak dimuat default, tidak tampil di menu publik, dan hanya untuk owner bila `MIGRASI_NSFW=true`.
 
 ## 2. Arsitektur

@@ -26,7 +26,7 @@ import {
 } from './payment.js';
 import { createKeyAttemptLimiter, gatewayStatusDetail, keyGuideText } from './gatewayCommands.js';
 import { runInstanceMessage } from './instancePipeline.js';
-import { buildMenuText, buildMenuItems, paginateMenuItems, buildFeatureListSections, commandGuide, featureMenuText } from '../../plugins/menu.js';
+import { buildMenuText, buildMenuItems, paginateMenuItems, buildFeatureListSections, categoryMessage, categoryIndexText, commandGuide, findMenuGroup } from '../../plugins/menu.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../../..');
@@ -99,7 +99,7 @@ function instanceHelpText(prefix) {
     `• ${prefix}jadibotkey — atur API key payment gateway (wajib untuk order otomatis)`,
     '',
     '*Fitur bot:*',
-    `• ${prefix}menu — buka semua fitur (tools, sticker, AI, hiburan, channel, fitur grup)`,
+    `• ${prefix}menu — daftar menu per kategori (menuai, menudownload, menugroup, dst.)`,
     'Fitur bot utama ikut aktif di bot ini: kalkulator, QR, sticker, AI, hiburan, dan fitur grup.'
   ].join('\n');
 }
@@ -268,11 +268,8 @@ async function sendInstanceMenu({ record, message, reply, sendList, now, owner, 
       buttonText: config.menu?.buttonText || 'Buka Menu',
       sections: menu.sections
     });
-    // Semua fitur juga dikirim sebagai teks agar terbaca tanpa membuka sublist.
-    await reply(
-      `*╭─〔 🛍️ ${config.bot.name.toUpperCase()} — SEMUA FITUR 〕*\n\n` +
-        featureMenuText({ prefix, all: true, compact: true })
-    );
+    // Daftar kategori juga dikirim sebagai teks agar bisa dibuka dengan mengetik.
+    await reply(categoryIndexText({ prefix, owner }));
     return sent;
   }
   // Fallback teks: tetap memuat kata "Perintah" agar tes lama tetap valid.
@@ -285,7 +282,7 @@ async function sendInstanceMenu({ record, message, reply, sendList, now, owner, 
   return true;
 }
 
-async function sendInstanceFeatureList({ groupKey, page = 0, owner = false, reply, sendList }) {
+async function sendInstanceFeatureList({ groupKey, page = 0, owner = false, reply, sendList, prefix }) {
   const result = buildFeatureListSections(groupKey, {
     owner,
     page,
@@ -293,15 +290,19 @@ async function sendInstanceFeatureList({ groupKey, page = 0, owner = false, repl
     cmdId: (cmd) => `inst:cmd:${cmd}`,
     backId: 'inst:menu'
   });
-  if (!result.group) return false;
+  if (!result.group) {
+    await reply('⛔ Menu ini tidak tersedia atau khusus pemilik bot.');
+    return true;
+  }
   const rows = result.sections.flatMap((section) => section.rows);
-  const body = `${result.group.title}\n${result.group.description}\n\nHalaman ${result.page + 1}/${result.totalPages}. Pilih fitur untuk lihat cara pakai.`;
+  const { text, body } = categoryMessage(result, { prefix });
+  if (text) await reply(text);
   if (typeof sendList === 'function') {
     await sendList({
       title: truncate(`${result.group.title} — ${config.bot.name}`, 60),
       body,
       footer: footerText(),
-      buttonText: 'Pilih Fitur',
+      buttonText: 'Pilih Perintah',
       sections: [{ title: truncate(result.group.title, 24), rows }]
     });
     return true;
@@ -424,13 +425,12 @@ export function handleInstanceCommand({ record, message, reply, sendList, now = 
       return Promise.resolve(sendInstanceMenu({ record, message, reply, sendList, now, owner: isOwner, page })).then(() => true);
     }
     if (id === 'menu:grouphelp') {
-      reply(featureMenuText({ prefix, all: true, compact: true }));
-      return true;
+      return sendInstanceFeatureList({ groupKey: 'group', owner: isOwner, reply, sendList, prefix });
     }
-    if (id === 'menu:ownerhelp') return sendInstanceFeatureList({ groupKey: 'owner', owner: isOwner, reply, sendList });
+    if (id === 'menu:ownerhelp') return sendInstanceFeatureList({ groupKey: 'owner', owner: isOwner, reply, sendList, prefix });
     if (id.startsWith('menu:features:')) {
       const [, , key, page] = id.split(':');
-      return sendInstanceFeatureList({ groupKey: key, page: Number(page) || 0, owner: isOwner, reply, sendList });
+      return sendInstanceFeatureList({ groupKey: key, page: Number(page) || 0, owner: isOwner, reply, sendList, prefix });
     }
     if (id.startsWith('menu:cmd:')) {
       const cmd = id.slice('menu:cmd:'.length);
@@ -467,7 +467,7 @@ export function handleInstanceCommand({ record, message, reply, sendList, now = 
     }
     if (choice.startsWith('fl:')) {
       const [, key, page] = choice.split(':');
-      return sendInstanceFeatureList({ groupKey: key, page: Number(page) || 0, owner: isOwner, reply, sendList });
+      return sendInstanceFeatureList({ groupKey: key, page: Number(page) || 0, owner: isOwner, reply, sendList, prefix });
     }
     if (choice.startsWith('cmd:')) {
       const cmd = choice.slice(4);
@@ -505,6 +505,12 @@ export function handleInstanceCommand({ record, message, reply, sendList, now = 
   const match = text.match(/^[.*?!$#/]([a-z0-9]+)(?:\s+([\s\S]*))?$/i);
   const cmd = match ? match[1].toLowerCase() : text.toLowerCase();
   const rest = match ? String(match[2] || '').trim() : '';
+
+  // Menu per kategori: !menuai atau !menu ai.
+  const category = match && cmd.startsWith('menu') ? findMenuGroup(cmd === 'menu' ? rest : cmd) : null;
+  if (category) {
+    return sendInstanceFeatureList({ groupKey: category.key, owner: isOwner, reply, sendList, prefix });
+  }
 
   if (MENU_COMMANDS.has(cmd)) {
     return Promise.resolve(sendInstanceMenu({ record, message, reply, sendList, now, owner: isOwner })).then(() => true);
