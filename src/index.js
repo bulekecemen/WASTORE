@@ -574,7 +574,7 @@ async function handleMessage(message, socket) {
   // agar karakter awal seperti . * atau angka tidak berubah jadi perintah.
   const text = hasActiveInputSession(userJid) ? rawText : normalizeCommandPrefix(rawText);
   const interaction = extractInteraction(message);
-  const hasMedia = Boolean(message.message?.imageMessage || message.message?.documentMessage);
+  const hasMedia = Boolean(message.message?.imageMessage || message.message?.documentMessage || message.message?.audioMessage);
   if (!text && !interaction && !hasMedia && !isGroup) return;
   if (!isGroup) {
     logger.info({ jid, text: rawText.slice(0, 80) }, 'Pesan pribadi masuk');

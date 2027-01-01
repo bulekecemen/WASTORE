@@ -66,7 +66,7 @@ async function convertToSticker(input, ext, { isVideo = false } = {}) {
     const inFile = path.join(dir, `in${ext}`);
     const outFile = path.join(dir, 'out.webp');
     await fs.writeFile(inFile, input);
-    const args = [
+    const argsFor = ([fps, quality]) => [
       '-y',
       '-hide_banner',
       '-loglevel',
@@ -75,7 +75,7 @@ async function convertToSticker(input, ext, { isVideo = false } = {}) {
       inFile,
       '-t',
       String(MAX_VIDEO_SECONDS),
-      ...(isVideo ? ['-r', '15'] : []),
+      ...(isVideo ? ['-r', String(fps)] : []),
       '-an',
       '-vf',
       STICKER_FILTER,
@@ -86,11 +86,17 @@ async function convertToSticker(input, ext, { isVideo = false } = {}) {
       '-loop',
       '0',
       '-q:v',
-      '60',
+      String(quality),
       outFile
     ];
-    await runFfmpeg(args);
-    const output = await fs.readFile(outFile);
+    // Video yang terlalu besar dicoba lagi dengan gambar per detik dan kualitas lebih rendah.
+    const attempts = isVideo ? [[15, 60], [10, 45], [8, 30], [6, 15]] : [[0, 60]];
+    let output;
+    for (const attempt of attempts) {
+      await runFfmpeg(argsFor(attempt));
+      output = await fs.readFile(outFile);
+      if (output.length <= MAX_STICKER_BYTES) break;
+    }
     if (!isWebp(output)) throw new Error('Hasil konversi bukan WebP yang valid.');
     if (output.length > MAX_STICKER_BYTES) {
       throw new Error('Sticker melebihi batas WhatsApp 1 MB. Pakai media lebih kecil atau durasi lebih pendek.');

@@ -8501,13 +8501,13 @@ await test('review 91: fitur V10 terdaftar di satu menu dan nama perintahnya tid
   const { getMigrasiPlugins } = await import('../src/migrasi/loader.js');
   const migrated = new Set(getMigrasiPlugins().flatMap(({ config: item }) => [item.name, ...[].concat(item.alias || [])]));
   const inMenu = FEATURE_GROUPS.flatMap((group) => group.commands.map((entry) => entry.cmd));
-  for (const name of ['miniGames', 'audioEffects', 'textSticker', 'profile', 'profileLookup', 'report', 'botAccess', 'groupExtra']) {
+  for (const name of ['miniGames', 'audioEffects', 'textSticker', 'soundSticker', 'profile', 'profileLookup', 'report', 'botAccess', 'groupExtra']) {
     assert.ok(plugins[name], `${name} dimuat`);
     for (const cmd of plugins[name].commands) {
       assert.equal(migrated.has(cmd), false, `${cmd} bentrok dengan plugin migrasi`);
       const count = inMenu.filter((item) => item === cmd).length;
       assert.ok(count <= 1, `${cmd} ada di dua menu`);
-      if (!['connect4', 'minesweeper', 'snake', 'mastermind'].includes(cmd)) {
+      if (!['connect4', 'minesweeper', 'snake', 'mastermind', 'stickeraudio', 'audiosticker'].includes(cmd)) {
         assert.equal(count, 1, `${cmd} ada di menu`);
         assert.ok(COMMAND_CATALOG.some((item) => item.cmd === cmd), `${cmd} ada di katalog`);
       }
@@ -8810,6 +8810,46 @@ await test('review 99: pemilik jadibot bisa menghentikan dan menyalakan botnya s
     config.jadibot.maxInstances = maxInstances;
     await manager.closeAll();
     jbRuntime.setJadibotRuntime(jbOriginalRuntime);
+  }
+});
+
+await test('review 100: stiker audio dari foto lalu voice note, dan langsung dari video', async () => {
+  const { runFfmpeg, withTempDir, isFfmpegAvailable } = await import('../src/services/ffmpeg.js');
+  const { generateWAMessageContent } = await import('baileys');
+  const make = (args, name) => withTempDir(async (dir) => {
+    await runFfmpeg(['-y', ...args, path.join(dir, name)]);
+    return fs.readFileSync(path.join(dir, name));
+  });
+  const base = makeCtx('628900000100@s.whatsapp.net');
+  const run = async (text, { message = {}, quoted = null, file = null, jid = base.jid } = {}) => {
+    const start = sent.length;
+    const ctx = { ...base, sender: jid, message: { key: {}, message }, quoted: quoted && { key: {}, message: quoted }, downloadMedia: async (source) => file[source.type] };
+    const handled = await plugins.soundSticker.onMessage(ctx, { text });
+    return { handled, sent: sent.slice(start).map((entry) => entry.payload) };
+  };
+  assert.match((await run('!stikeraudio')).sent[0].text, /Dari video/);
+  const audioMessage = { mimetype: 'audio/mpeg' };
+  assert.equal((await run('', { message: { audioMessage } })).handled, false, 'audio biasa tidak diambil');
+  if (!(await isFfmpegAvailable())) return;
+  const files = {
+    imageMessage: await make(['-f', 'lavfi', '-i', 'color=red:s=300x200', '-frames:v', '1'], 'a.png'),
+    audioMessage: await make(['-f', 'lavfi', '-i', 'sine=f=440:d=40'], 'a.mp3'),
+    videoMessage: await make(['-f', 'lavfi', '-i', 'testsrc=d=2:s=320x240', '-f', 'lavfi', '-i', 'sine=d=2', '-pix_fmt', 'yuv420p'], 'a.mp4')
+  };
+  const image = { imageMessage: { mimetype: 'image/png' } };
+  assert.match((await run('!stikeraudio', { quoted: image, file: files })).sent[0].text, /kirim \*voice note/);
+  assert.equal((await run('', { message: { audioMessage }, file: files, jid: 'lain@s.whatsapp.net' })).handled, false, 'audio orang lain diabaikan');
+  const fromPhoto = await run('', { message: { audioMessage }, file: files });
+  assert.equal((await run('', { message: { audioMessage }, file: files })).handled, false, 'sesi selesai');
+  const fromVideo = await run('!stikeraudio', { quoted: { videoMessage: { mimetype: 'video/mp4' } }, file: files });
+  const both = await run('!stikeraudio', { message: image, quoted: { audioMessage }, file: files });
+  for (const result of [fromPhoto, fromVideo, both]) {
+    assert.equal(result.sent.length, 1);
+    assert.ok(stickerLib.isWebp(result.sent[0].sticker));
+    // Baileys asli memeriksa format, ukuran, dan batas 30 detik.
+    const content = await generateWAMessageContent(result.sent[0], { upload: async () => ({ mediaUrl: 'https://x.test', directPath: '/x' }), jid: base.jid });
+    const sticker = content.audioStickerMessage?.message?.stickerMessage || content.stickerMessage;
+    assert.ok(sticker.audioMessage.seconds > 0 && sticker.audioMessage.seconds <= 30);
   }
 });
 

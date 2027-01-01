@@ -44,6 +44,7 @@ const INSTANCE_PLUGIN_FILES = [
   'miniGames',
   'audioEffects',
   'textSticker',
+  'soundSticker',
   'profile',
   'profileLookup',
   'report',

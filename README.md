@@ -73,6 +73,7 @@ Semua fitur penjaga dan welcome/goodbye nonaktif sampai admin grup mengaktifkann
 - **miniGames**: `!2048`, `!c4`, `!ranjau`, `!ular`, `!hangman`, `!tebakkode`, `!wordle`, `!anagram`, `!tebakemoji`. Hadiahnya koin, tanpa taruhan.
 - **audioEffects** (butuh ffmpeg): `!efekaudio` menampilkan semua efek; ada juga `!pitch` dan `!potongaudio`.
 - **textSticker** (butuh ffmpeg dan `@napi-rs/canvas`): `!brat`, `!brathitam`, `!brathijau`, `!bratvid`, `!attp`.
+- **soundSticker** (butuh ffmpeg): `!stikeraudio` membuat stiker bersuara dari foto, stiker, atau video (suara maksimal 29 detik).
 - **profile**: `!profil`, `!podium level/koin`, `!referral [kode]`. **profileLookup**: `!wastalk`, `!mcavatar`, `!stalkgd`. **report**: `!lapor`, `!runtime`, `!cekid`.
 
 **Antiban dan sewa**

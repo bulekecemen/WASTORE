@@ -178,6 +178,7 @@ const config = {
     miniGames: featureFlag('miniGames'),
     audioEffects: featureFlag('audioEffects'),
     textSticker: featureFlag('textSticker'),
+    soundSticker: featureFlag('soundSticker'),
     profile: featureFlag('profile'),
     profileLookup: featureFlag('profileLookup'),
     report: featureFlag('report'),

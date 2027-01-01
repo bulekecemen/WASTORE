@@ -312,6 +312,7 @@ export const FEATURE_GROUPS = [
     menu: ['menusticker', 'menustiker', 'menumaker'],
     commands: [
       { cmd: 'sticker', desc: 'Gambar/video jadi stiker (butuh ffmpeg)' },
+      { cmd: 'stikeraudio', desc: 'Stiker bersuara (reply foto/video): !stikeraudio' },
       { cmd: 'swm', desc: 'Sticker dengan watermark: !swm pack | author' },
       { cmd: 'toimg', desc: 'Stiker jadi gambar' },
       { cmd: 'tovideo', desc: 'Stiker animasi jadi video' },

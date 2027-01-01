@@ -124,6 +124,7 @@ export const COMMAND_CATALOG = [
   { cmd: 'wastalk', desc: 'Profil WhatsApp' },
   { cmd: 'mcavatar', desc: 'Skin Minecraft' },
   { cmd: 'stalkgd', desc: 'Profil Geometry Dash' },
+  { cmd: 'stikeraudio', desc: 'Stiker bersuara dari foto, stiker, atau video' },
   { cmd: 'brat', desc: 'Stiker teks brat' },
   { cmd: 'brathitam', desc: 'Brat latar hitam' },
   { cmd: 'brathijau', desc: 'Brat latar hijau' },
