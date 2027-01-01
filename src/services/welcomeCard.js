@@ -3,10 +3,10 @@
  * Bila paket tidak terpasang atau gambar gagal dibuat, hasilnya null dan
  * pemanggil cukup mengirim teks biasa.
  */
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { cardText, fitText, font, loadCanvas } from './canvas.js';
 
-const FONT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets/fonts');
+export { cardText };
+
 const WIDTH = 1000;
 const HEIGHT = 500;
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
@@ -15,50 +15,6 @@ const THEMES = {
   welcome: { title: 'Selamat datang', background: '#14122b', shape: '#252150', accent: '#45dcc0', muted: '#b3b0d6' },
   goodbye: { title: 'Sampai jumpa', background: '#14122b', shape: '#2f1d4a', accent: '#cf86e0', muted: '#b9add0' }
 };
-
-let canvasPromise;
-
-function loadCanvas() {
-  canvasPromise ??= import('@napi-rs/canvas').then(
-    (canvas) => {
-      // Font dibawa sendiri karena Termux dan VPS minimal sering tidak punya font.
-      for (const [weight, family] of [[500, 'Card Medium'], [700, 'Card Bold']]) {
-        for (const subset of ['latin', 'latin-ext']) {
-          canvas.GlobalFonts.registerFromPath(path.join(FONT_DIR, `poppins-${subset}-${weight}-normal.woff2`), subset === 'latin' ? family : `${family} Ext`);
-        }
-      }
-      return canvas;
-    },
-    () => null
-  );
-  return canvasPromise;
-}
-
-const font = (size, family) => `${size}px "${family}", "${family} Ext"`;
-
-/** Huruf hias dijadikan huruf biasa; emoji dan aksara yang tidak ada di font dibuang. */
-export function cardText(value, fallback = '') {
-  const text = String(value || '')
-    .normalize('NFKC')
-    .replace(/[^\u0020-\u007e\u00a0-\u024f\u2010-\u2026]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return /[\p{L}\p{N}]/u.test(text) ? text : fallback;
-}
-
-// Perkecil huruf sampai muat, lalu potong dengan elipsis.
-function fitText(ctx, text, family, size, minSize, maxWidth) {
-  let current = size;
-  ctx.font = font(current, family);
-  while (current > minSize && ctx.measureText(text).width > maxWidth) {
-    current -= 2;
-    ctx.font = font(current, family);
-  }
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let cut = text;
-  while (cut.length > 1 && ctx.measureText(`${cut}…`).width > maxWidth) cut = cut.slice(0, -1).trimEnd();
-  return `${cut}…`;
-}
 
 async function fetchAvatar(sock, jids) {
   if (typeof sock?.profilePictureUrl !== 'function') return null;

@@ -8176,6 +8176,64 @@ await test('review 81: kartu welcome bergambar dengan cadangan teks', async () =
   db.deleteGroup(GROUP_JID);
 });
 
+await test('review 82: struk bergambar sekali per order, aman dibagikan, dan hanya untuk pemilik', async () => {
+  const { isOrderSuccess, receiptData, renderReceipt, sendReceipt } = await import('../src/services/receipt.js');
+  const hasCanvas = await import('@napi-rs/canvas').then(() => true, () => false);
+  const refId = 'WA-STRUK-82';
+  const payload = {
+    data: {
+      ref_id: refId,
+      status: 'completed',
+      amount: 30000,
+      items: [{ product_name: 'Netflix', variant_name: '1 Bulan', qty: 3, price: 10000, product_license: 'akun:rahasia', licenses: [{ product_license: 'akun2' }] }]
+    }
+  };
+  const data = receiptData(payload);
+  assert.doesNotMatch(JSON.stringify(data), /rahasia|akun/, 'data akun tidak masuk struk');
+  assert.equal(data.items[0].price, 10000);
+  const withAmount = (amount) => receiptData({ data: { ...payload.data, amount } }).items[0].price;
+  assert.ok(Math.abs(withAmount(10000) - 10000 / 3) < 0.01, 'harga subtotal diubah ke satuan');
+  assert.equal(withAmount(31500), null, 'harga item disembunyikan bila tidak cocok dengan total');
+
+  assert.equal(isOrderSuccess(payload), true);
+  for (const status of ['pending', 'paid', 'failed', 'refunded']) assert.equal(isOrderSuccess({ data: { status } }), false, status);
+  assert.equal(isOrderSuccess({ data: { status: 'completed', h2h_results: [{ dispatch_status: 'failed' }] } }), false);
+
+  const buyer = '628900000082@s.whatsapp.net';
+  db.addOrder({ refId, jid: buyer, itemName: 'Netflix', price: 10000, quantity: 3, status: 'completed', terminal: true });
+  const out = [];
+  const fakeSock = { sendMessage: async (jid, message) => out.push({ jid, ...message }) };
+  const auto = () => sendReceipt({ sock: fakeSock, jid: buyer, payload, refId, logger });
+  await Promise.all([auto(), auto()]);
+  await auto();
+  assert.equal(out.length, hasCanvas ? 1 : 0, 'struk otomatis hanya sekali');
+  if (hasCanvas) assert.equal(out[0].image.subarray(1, 4).toString(), 'PNG');
+
+  db.updateOrder(refId, { receiptSentAt: null });
+  const broken = { sendMessage: async () => { throw new Error('putus'); } };
+  assert.equal(await sendReceipt({ sock: broken, jid: buyer, payload, refId, logger }), false, 'gagal kirim tidak melempar error');
+  assert.equal(db.getOrder(refId).receiptSentAt, null, 'boleh dicoba lagi');
+
+  const ask = async (sender, text) => {
+    const replies = [];
+    const before = out.length;
+    const ctx = { sock: fakeSock, jid: sender, userJid: sender, logger, api: { transaction: async () => payload }, sendText: async (value) => replies.push(value) };
+    const handled = text.startsWith('trx:') ? await plugins.transactions.onButton(ctx, { id: text }) : await plugins.transactions.onMessage(ctx, { text });
+    assert.equal(handled, true);
+    return { images: out.length - before, text: replies.join('\n') };
+  };
+  for (const text of ['!struk', `.struk ${refId}`, `trx:receipt:${refId}`]) {
+    const result = await ask(buyer, text);
+    assert.ok(hasCanvas ? result.images === 1 : /Struk Order/.test(result.text), text);
+  }
+  const other = await ask('628900000083@s.whatsapp.net', `!struk ${refId}`);
+  assert.equal(other.images, 0);
+  assert.match(other.text, /tidak ditemukan/, 'orang lain tidak bisa melihat struk');
+  assert.match((await ask('628900000083@s.whatsapp.net', '!struk')).text, /Belum ada order selesai/);
+  const many = await renderReceipt({ refId, date: Date.now(), total: 1, items: Array.from({ length: 30 }, () => ({ name: 'x', quantity: 1, price: 1 })) });
+  assert.equal(Boolean(many), hasCanvas);
+});
+
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {

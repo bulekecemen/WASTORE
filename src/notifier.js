@@ -3,6 +3,7 @@ import db from './db.js';
 import { splitText } from './helpers.js';
 import { formatTransaction, formatTopup, isOrderTerminal, isTopupTerminal } from './order.js';
 import { unwrapData } from './sekalipay.js';
+import { sendReceipt } from './services/receipt.js';
 
 /**
  * Notifier: polling status transaksi pending (order manual, H2H, SMM, top up)
@@ -58,6 +59,7 @@ export function createNotifier({ api, logger, getSock }) {
           notifiedAt: Date.now(),
           notifyAttempts: 0
         });
+        await sendReceipt({ sock, jid: record.jid, payload: response, refId: record.refId, logger });
       } catch (error) {
         const attempts = Number(record.notifyAttempts || 0) + 1;
         // Jangan timpa lastStatus/status: update yang gagal harus dikirim ulang di polling berikutnya.

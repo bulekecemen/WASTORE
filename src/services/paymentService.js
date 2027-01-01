@@ -12,6 +12,7 @@ import {
   userJidOf
 } from '../helpers.js';
 import { unwrapData, isNotFoundError } from '../sekalipay.js';
+import { sendReceipt } from './receipt.js';
 import { toUserMessage } from '../errors.js';
 import { estimateTotal, formatTopup, formatTransaction, getRequirements, isOrderTerminal, isTopupTerminal } from '../order.js';
 import { estimateInvoiceAmount } from './catalogForm.js';
@@ -1172,6 +1173,7 @@ export async function notifyOrderSuccess(ctx, order, result) {
       { id: 'menu:home', text: '🏠 Menu' }
     ]
   });
+  await sendReceipt({ sock: ctx.sock, jid: ctx.jid, payload: result, refId, logger: ctx.logger });
 }
 
 // ---------- Cek status / manual admin ----------

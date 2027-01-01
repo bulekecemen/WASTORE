@@ -9,6 +9,7 @@ export const COMMAND_CATALOG = [
   { cmd: 'topup', desc: 'Isi saldo reseller' },
   { cmd: 'riwayat', desc: 'Riwayat pesanan dan top up' },
   { cmd: 'trx', desc: 'Cek status transaksi dengan ref id' },
+  { cmd: 'struk', desc: 'Kirim ulang struk order bergambar' },
   { cmd: 'saldo', desc: 'Cek saldo reseller (owner)' },
   { cmd: 'owner', desc: 'Kontak owner bot' },
   { cmd: 'rvo', desc: 'Buka media view once dengan reply pesan' },

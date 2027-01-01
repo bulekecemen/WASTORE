@@ -162,6 +162,8 @@ const config = {
     payment: featureFlag('payment'),
     manualPayment: featureFlag('manualPayment'),
     transactions: featureFlag('transactions'),
+    // Struk bergambar otomatis saat order selesai.
+    receipt: featureFlag('receipt'),
     balance: featureFlag('balance'),
     admin: featureFlag('admin'),
     autoReply: featureFlag('autoReply'),

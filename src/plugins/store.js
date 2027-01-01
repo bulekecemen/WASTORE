@@ -30,6 +30,7 @@ import {
   resolveCategoryKey
 } from '../services/catalogGroups.js';
 import { unwrapData, isNotFoundError } from '../sekalipay.js';
+import { sendReceipt } from '../services/receipt.js';
 import db from '../db.js';
 
 const ORDER_KEY = (jid) => orderKey(jid);
@@ -1434,6 +1435,7 @@ async function finalizeSuccess(ctx, key, order, result) {
       { id: 'menu:home', text: '🏠 Menu' }
     ]
   });
+  await sendReceipt({ sock: ctx.sock, jid: ctx.jid, payload: result, refId, logger: ctx.logger });
 }
 
 async function handleOrderFailure(ctx, key, order, error) {

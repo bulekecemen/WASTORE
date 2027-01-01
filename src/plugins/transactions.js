@@ -1,9 +1,11 @@
 import config from '../../config.js';
 import { isOwner, sendTextWithButtons, truncate, formatRupiah, userJidOf } from '../helpers.js';
 import { formatTransaction, formatTopup } from '../order.js';
+import { isOrderSuccess, sendReceipt } from '../services/receipt.js';
 import { toUserMessage } from '../errors.js';
 import { detectKind, ownershipAllowed, refreshStoredRecord } from '../transactions-service.js';
 import db from '../db.js';
+import { groupCommandPrefixes } from '../services/groupStore.js';
 
 export default {
   name: 'transactions',
@@ -15,6 +17,12 @@ export default {
 
     if ([`${prefix}riwayat`, '/riwayat', 'riwayat', `${prefix}history`].includes(lower)) {
       await this.showHistory(ctx);
+      return true;
+    }
+
+    const receipt = text.trim().match(/^([^a-z0-9\s])struk(?:\s+(\S+))?$/i);
+    if (receipt && groupCommandPrefixes(prefix).includes(receipt[1])) {
+      await this.showReceipt(ctx, receipt[2] || '');
       return true;
     }
 
@@ -45,7 +53,35 @@ export default {
       return true;
     }
 
+    if (id.startsWith('trx:receipt:')) {
+      await this.showReceipt(ctx, id.slice('trx:receipt:'.length));
+      return true;
+    }
+
     return false;
+  },
+
+  // Kirim ulang struk. Tanpa ref: order sukses terakhir milik pengirim.
+  async showReceipt(ctx, refId = '') {
+    const record = refId
+      ? db.getOrder(refId)
+      : db.listUserOrders(userJidOf(ctx)).filter((order) => ['completed', 'success', 'succeeded'].includes(order.status)).at(-1);
+    if (!record || !ownershipAllowed(ctx, record)) {
+      await ctx.sendText(refId ? 'Transaksi tidak ditemukan.' : 'Belum ada order selesai untuk dibuatkan struk.');
+      return;
+    }
+    try {
+      const response = await ctx.api.transaction(record.refId);
+      if (!isOrderSuccess(response)) {
+        await ctx.sendText('Struk tersedia setelah order selesai.');
+        return;
+      }
+      const sent = await sendReceipt({ sock: ctx.sock, jid: ctx.jid, payload: response, refId: record.refId, logger: ctx.logger, force: true });
+      if (!sent) await ctx.sendText(formatTransaction(response, { title: '🧾 *Struk Order*' }));
+    } catch (error) {
+      ctx.logger?.warn?.({ refId: record.refId, code: error.code }, 'Gagal mengambil data struk');
+      await ctx.sendText(`Gagal mengambil transaksi: ${toUserMessage(error)}`);
+    }
   },
 
   async showHistory(ctx) {
@@ -106,7 +142,9 @@ export default {
       await sendTextWithButtons(ctx, statusChanged ? `${text}\n\n🔄 Status diperbarui.` : text, {
         footer: config.bot.footer.replace('{name}', config.bot.name),
         buttons: [
-          { id: `trx:refresh:${refId}`, text: '🔄 Refresh' },
+          !isTopup && isOrderSuccess(response)
+            ? { id: `trx:receipt:${refId}`, text: '🧾 Struk' }
+            : { id: `trx:refresh:${refId}`, text: '🔄 Refresh' },
           { id: 'menu:history', text: '🧾 Riwayat' },
           { id: 'menu:home', text: '🏠 Menu' }
         ]

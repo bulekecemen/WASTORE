@@ -13,6 +13,7 @@ import {
 } from '../helpers.js';
 import { toUserMessage } from '../errors.js';
 import { unwrapData } from '../sekalipay.js';
+import { sendReceipt } from './receipt.js';
 import { estimateTotal, formatTransaction } from '../order.js';
 import { orderFromSnapshot, orderSnapshot, releaseLock, submitOrder } from './orderService.js';
 import { buildUserCtx, notifyOwners, orderKey, tryFetchTransaction } from './paymentService.js';
@@ -364,6 +365,7 @@ async function processManualApproval(ctx, refId) {
     } catch (error) {
       ctx.logger?.warn?.({ error: error.message }, 'Gagal kirim hasil order manual ke user');
     }
+    await sendReceipt({ sock: ctx.sock, jid: record.jid, payload: result, refId: data.ref_id || refId, logger: ctx.logger });
 
     await ctx.sendText(`✅ Order manual *${refId}* disetujui dan diproses. Saldo reseller dipotong.`);
   } catch (error) {
@@ -400,6 +402,7 @@ async function processManualApproval(ctx, refId) {
         });
         clearIfManualSession(record.jid, refId);
         await sendLongText(userCtx, `✅ *Pembayaran disetujui owner*\n\n${formatTransaction(existing)}`);
+        await sendReceipt({ sock: ctx.sock, jid: record.jid, payload: existing, refId: data.ref_id || refId, logger: ctx.logger });
         await ctx.sendText(`✅ Order manual *${refId}* sudah ada di server dan disetujui.`);
         return;
       }

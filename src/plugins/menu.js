@@ -682,6 +682,7 @@ export function helpText({ owner = false } = {}) {
     `• ${p}topup — isi saldo reseller`,
     `• ${p}riwayat — riwayat pesanan`,
     `• ${p}trx <ref_id> — cek status transaksi`,
+    `• ${p}struk [ref_id] — kirim ulang struk order`,
     `• ${p}stop — berhenti menerima broadcast`,
     `• ${p}owner — kontak owner`,
     '',
