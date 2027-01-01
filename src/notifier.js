@@ -47,21 +47,33 @@ export function createNotifier({ api, logger, getSock }) {
         continue;
       }
 
+      const hash = licenseHashOf(data);
+      // Idempotency key: satu update status+lisensi hanya punya satu outbox.
+      // Jaminan pengiriman at-least-once: crash setelah kirim sebelum markSent bisa mengirim ulang.
+      const notificationId = `order:${record.refId}:${status}:${terminal ? '1' : '0'}:${hash}`;
+      const outbox = db.getNotification(notificationId);
       try {
-        const text = formatTransaction(response, { title: '🔔 *Update Pesanan*' });
-        await sendToUser(sock, record.jid, text);
+        if (!outbox?.sentAt) {
+          const text = formatTransaction(response, { title: '🔔 *Update Pesanan*' });
+          db.enqueueNotification(notificationId, { kind: 'order', refId: record.refId, jid: record.jid, text });
+          await sendToUser(sock, record.jid, text);
+          db.markNotificationSent(notificationId);
+        }
         db.updateOrder(record.refId, {
           status,
           lastStatus: status,
           terminal,
-          licenseHash: licenseHashOf(data),
+          licenseHash: hash,
           notifiedAt: Date.now(),
           notifyAttempts: 0
         });
       } catch (error) {
         const attempts = Number(record.notifyAttempts || 0) + 1;
         // Jangan timpa lastStatus/status: update yang gagal harus dikirim ulang di polling berikutnya.
-        db.updateOrder(record.refId, { notifyAttempts: attempts });
+        if (db.getNotification(notificationId)) db.markNotificationFailed(notificationId, error.message);
+        if (String(error?.code || '') !== 'DATABASE_FLUSH_FAILED') {
+          db.updateOrder(record.refId, { notifyAttempts: attempts });
+        }
         logger?.warn?.({ refId: record.refId, error: error.message, attempts }, 'Notifier: gagal kirim update order');
       }
     }
@@ -93,9 +105,15 @@ export function createNotifier({ api, logger, getSock }) {
 
       if (!changed && !(terminal && !record.terminal)) continue;
 
+      const notificationId = `topup:${record.refId}:${status}:${terminal ? '1' : '0'}`;
+      const outbox = db.getNotification(notificationId);
       try {
-        const text = formatTopup(response, { title: '🔔 *Update Top Up*' });
-        await sendToUser(sock, record.jid, text);
+        if (!outbox?.sentAt) {
+          const text = formatTopup(response, { title: '🔔 *Update Top Up*' });
+          db.enqueueNotification(notificationId, { kind: 'topup', refId: record.refId, jid: record.jid, text });
+          await sendToUser(sock, record.jid, text);
+          db.markNotificationSent(notificationId);
+        }
         db.updateTopup(record.refId, {
           status,
           lastStatus: status,
@@ -106,7 +124,10 @@ export function createNotifier({ api, logger, getSock }) {
       } catch (error) {
         const attempts = Number(record.notifyAttempts || 0) + 1;
         // Jangan timpa lastStatus/status: update yang gagal harus dikirim ulang di polling berikutnya.
-        db.updateTopup(record.refId, { notifyAttempts: attempts });
+        if (db.getNotification(notificationId)) db.markNotificationFailed(notificationId, error.message);
+        if (String(error?.code || '') !== 'DATABASE_FLUSH_FAILED') {
+          db.updateTopup(record.refId, { notifyAttempts: attempts });
+        }
         logger?.warn?.({ refId: record.refId, error: error.message, attempts }, 'Notifier: gagal kirim update top up');
       }
     }

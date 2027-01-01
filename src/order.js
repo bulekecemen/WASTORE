@@ -1,5 +1,5 @@
 import config from '../config.js';
-import { formatRupiah, formatDateTimeLoose } from './helpers.js';
+import { formatRupiah, formatDateTimeLoose, toRupiah } from './helpers.js';
 import { unwrapData } from './sekalipay.js';
 
 const PLAIN_NOTE_MAX = 50;
@@ -194,7 +194,7 @@ export async function refreshDetail(client, order) {
     if (!data || typeof data !== 'object') return order;
 
     const price = Number(data.price);
-    if (data.price !== undefined && Number.isFinite(price)) order.price = price;
+    if (data.price !== undefined && Number.isFinite(price)) order.price = toRupiah(price);
     if (data.stock !== undefined && data.stock !== null) order.row.stock = Number(data.stock);
     if (data.seller_note) order.row.sellerNote = data.seller_note;
     order.check = data.purchase_check && typeof data.purchase_check === 'object' ? data.purchase_check : null;
@@ -208,16 +208,17 @@ export async function refreshDetail(client, order) {
 
 export function estimateTotal(row, order) {
   if (row.providerMeta?.openDenom || getRequirements(row).openDenom) {
-    const basePrice = Math.max(0, Number(order.price || 0));
-    const providerQty = Math.max(0, Number(order.fields?.provider_qty ?? order.providerQty ?? 0));
+    const basePrice = Math.max(0, toRupiah(order.price));
+    const providerQty = Math.max(0, toRupiah(order.fields?.provider_qty ?? order.providerQty ?? 0));
     if (providerQty > 0) {
       // Harga item open denom adalah biaya/admin produk; nominal provider_qty ditambahkan.
       // Bila API sudah mengembalikan harga total (>= nominal), pakai harga itu.
-      return basePrice < providerQty ? basePrice + providerQty : basePrice;
+      return toRupiah(basePrice < providerQty ? basePrice + providerQty : basePrice);
     }
     return basePrice;
   }
-  return Number(order.price || 0) * Number(order.quantity || 1);
+  const quantity = Math.max(1, toRupiah(order.quantity) || 1);
+  return toRupiah(Math.max(0, toRupiah(order.price)) * quantity);
 }
 
 // ---------- Status helpers ----------

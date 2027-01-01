@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import config from '../../config.js';
 import db from '../db.js';
 import { unwrapData } from '../sekalipay.js';
+import { toRupiah } from '../helpers.js';
 import { decryptGatewayWebhookSecret } from './jadibot/gatewayVault.js';
 
 /**
@@ -25,15 +26,20 @@ const lower = (value) => String(value ?? '').toLowerCase();
 
 function normalizeInvoice(response, refId) {
   const data = unwrapData(response);
-  const fees =
-    data.fees ??
-    data.fee ??
-    data.fee_total ??
-    (Number(data.amount) && Number(data.price) ? Number(data.amount) - Number(data.price) : null);
+  const hasAmount = data.amount !== undefined && data.amount !== null && Number.isFinite(Number(data.amount));
+  const hasPrice = data.price !== undefined && data.price !== null && Number.isFinite(Number(data.price));
+  const amount = hasAmount ? toRupiah(data.amount) : null;
+  const price = hasPrice ? toRupiah(data.price) : null;
+  const rawFees = data.fees ?? data.fee ?? data.fee_total ?? null;
+  const fees = rawFees !== null && Number.isFinite(Number(rawFees))
+    ? toRupiah(rawFees)
+    : amount !== null && price !== null
+      ? amount - price
+      : null;
   return {
     refId: data.ref_id || refId || null,
-    amount: data.amount ?? null,
-    price: data.price ?? null,
+    amount,
+    price,
     fees,
     status: lower(data.status || 'pending'),
     paymentLink: data.payment_link || data.payment_url || null,
@@ -93,13 +99,14 @@ export function getPaymentGateway(api) {
 }
 
 /** Baca body request HTTP dengan batas ukuran; lempar error BODY_TOO_LARGE bila lewat. */
-export async function readBodyLimited(req, maxBytes = 1024 * 1024) {
+export async function readBodyLimited(req, maxBytes = 1024 * 1024, { destroy = true } = {}) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buf.length;
     if (size > maxBytes) {
+      if (destroy && typeof req.destroy === 'function') req.destroy();
       throw Object.assign(new Error('Body terlalu besar.'), { code: 'BODY_TOO_LARGE' });
     }
     chunks.push(buf);
@@ -200,8 +207,25 @@ export async function handleWebhook({ payload, signature, api, sock = null, logg
   }
 
   if (FAILED_STATUSES.has(event.status)) {
-    db.updateTopup(event.refId, { status: event.status, lastStatus: event.status, terminal: true });
-    db.deletePendingPurchase(event.refId);
+    const finalPaid = [
+      'paid',
+      'completed',
+      'paid_order_failed',
+      'paid_but_insufficient',
+      'paid_amount_mismatch',
+      'paid_amount_unverified',
+      'paid_waiting_admin',
+      'order_uncertain',
+      'paid_review_required',
+      'refunded_manual',
+      'refunded'
+    ];
+    if (finalPaid.includes(record.status)) {
+      // Event gagal yang terlambat tidak boleh menimpa pembayaran yang sudah lunas.
+      return { ok: true, ignored: true, reason: 'FINAL_STATUS', eventId: event.eventId, refId: event.refId };
+    }
+    const paymentService = await import('./paymentService.js');
+    await paymentService.handleFailedWebhook(record, event.data, { api, sock, logger });
     return { ok: true, handled: event.status, eventId: event.eventId, refId: event.refId };
   }
 

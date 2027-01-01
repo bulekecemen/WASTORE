@@ -9,3 +9,7 @@ data/
 sessions/
 logs/
 backups/
+
+/backup/
+/database/
+/assets/fonts/

@@ -27,6 +27,7 @@ import {
   getSenderNumber,
   getText,
   isOwner,
+  maskJid,
   getPublicIp,
   loadMenuImage,
   sendButtons,
@@ -50,6 +51,8 @@ import { loadPlugins } from './pluginLoader.js';
 import { cleanupSessions, getSession } from './state.js';
 import db, { acquireProcessLock, flushDatabase } from './db.js';
 import { createNotifier } from './notifier.js';
+import { stopPoller } from './services/paymentService.js';
+import { validateConfig } from './services/configValidation.js';
 import {
   isViewOnceContent,
   noteIncoming,
@@ -515,12 +518,12 @@ async function handleMessage(message, socket) {
       /^jadibot(?:confirm|reject)\b/i.test(trimmed) ||
       /^(jadibot|menu|start|mulai|help|bantuan)$/i.test(trimmed);
     if (!selfChat || !commandLike) {
-      logger.debug({ jid, selfChat, text: trimmed.slice(0, 80) }, 'Pesan dari perangkat sendiri diabaikan');
+      logger.debug({ jid: maskJid(jid), selfChat }, 'Pesan dari perangkat sendiri diabaikan');
       return;
     }
     isSelfChat = true;
     selfBotIds = botIds;
-    logger.info({ jid, text: trimmed.slice(0, 80) }, 'Perintah dari chat sendiri diproses');
+    logger.info({ jid: maskJid(jid) }, 'Perintah dari chat sendiri diproses');
   }
 
   if (isGroup) {
@@ -556,24 +559,25 @@ async function handleMessage(message, socket) {
   const hasMedia = Boolean(message.message?.imageMessage || message.message?.documentMessage);
   if (!text && !interaction && !hasMedia && !isGroup) return;
   if (!isGroup) {
-    logger.info({ jid, text: rawText.slice(0, 80) }, 'Pesan pribadi masuk');
+    logger.info({ jid: maskJid(jid) }, 'Pesan pribadi masuk');
   }
 
   const groupMetadata = isGroup ? await getGroupMetadata(socket, jid) : null;
   const ctx = createContext(jid, message, senderIds, { isGroup, groupMetadata, socket, userJid });
   // Mode pribadi: hanya nomor owner yang dilayani.
   if (!ctx.isOwner && isSelfMode()) {
-    logger.info({ jid }, 'Pesan diabaikan: mode pribadi dan pengirim bukan owner');
+    logger.info({ jid: maskJid(jid) }, 'Pesan diabaikan: mode pribadi dan pengirim bukan owner');
     return;
   }
   // Mode sewa: di grup, hanya grup dengan sewa aktif yang dilayani (owner tetap).
   if (isGroup && !ctx.isOwner && isSewaModeEnabled() && !isRentalActive(jid)) return;
   // Owner tidak terkena rate limit agar tetap bisa menangani pesanan.
   if (!ctx.isOwner && !allowRate(jid)) {
-    logger.info({ jid }, 'Pesan diabaikan karena rate limit');
+    logger.info({ jid: maskJid(jid) }, 'Pesan diabaikan karena rate limit');
     return;
   }
-  db.touchUser(jid);
+  // Simpan user yang pernah menghubungi bot; di grup pakai JID pribadi pengirim, bukan JID grup.
+  db.touchUser(userJid);
 
   if (getAutoRead()) await socket.readMessages([message.key]).catch(() => {});
 
@@ -825,6 +829,8 @@ function isGreeting(text) {
 }
 
 // ---------- Webhook pembayaran opsional ----------
+let webhookServer = null;
+
 function startWebhookServer() {
   const webhook = config.payment.webhook;
   if (!webhook?.enabled) return;
@@ -848,10 +854,14 @@ function startWebhookServer() {
     try {
       let raw;
       try {
-        raw = await readBodyLimited(req, MAX_WEBHOOK_BODY_BYTES);
+        raw = await readBodyLimited(req, MAX_WEBHOOK_BODY_BYTES, { destroy: false });
       } catch (error) {
         if (error?.code === 'BODY_TOO_LARGE') {
-          respond(413, { ok: false, error: 'PAYLOAD_TOO_LARGE' });
+          // Kirim 413 lalu putus koneksi agar klien tidak terus mengirim body.
+          res.writeHead(413, { 'Content-Type': 'application/json', Connection: 'close' });
+          res.end(JSON.stringify({ ok: false, error: 'PAYLOAD_TOO_LARGE' }), () => {
+            if (typeof req.destroy === 'function') req.destroy();
+          });
           return;
         }
         throw error;
@@ -878,6 +888,7 @@ function startWebhookServer() {
     logger.info({ host, port: webhook.port, path: webhook.path }, 'Server webhook pembayaran aktif');
   });
   server.unref?.();
+  webhookServer = server;
 }
 
 // ---------- Housekeeping ----------
@@ -912,17 +923,65 @@ try {
 }
 process.on('exit', () => processLock?.release());
 
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
+let shuttingDown = false;
+async function gracefulShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info({ signal }, 'Menghentikan bot dengan aman...');
+  // Batas waktu agar proses tetap berhenti walau ada operasi yang menggantung.
+  const forceTimer = setTimeout(() => {
     flushDatabase();
     processLock?.release();
-    logger.info('Bot dihentikan.');
     process.exit(0);
+  }, 8000);
+  forceTimer.unref?.();
+  try {
+    stopPoller();
+  } catch {}
+  try {
+    notifier.stop();
+  } catch {}
+  try {
+    await new Promise((resolve) => {
+      if (!webhookServer) return resolve();
+      webhookServer.close(() => resolve());
+      setTimeout(resolve, 1000).unref?.();
+    });
+  } catch {}
+  try {
+    const { getJadibotRuntime } = await import('./services/jadibot/runtime.js');
+    await getJadibotRuntime()?.manager?.closeAll?.();
+  } catch {}
+  try {
+    connected = false;
+    if (sock && typeof sock.end === 'function') {
+      sock.end(new Error('Bot dihentikan'));
+    }
+  } catch {}
+  // Beri kesempatan antrean pesan selesai sebelum database ditutup.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const saved = flushDatabase();
+  if (!saved) logger.error('Database gagal disimpan saat shutdown.');
+  processLock?.release();
+  clearTimeout(forceTimer);
+  logger.info('Bot dihentikan.');
+  process.exit(0);
+}
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    void gracefulShutdown(signal);
   });
 }
 
 // Pulihkan mode bot yang tersimpan (owner bisa ubah lewat !mode).
 config.bot.mode = getBotMode();
+
+const configErrors = validateConfig(config);
+if (configErrors.length) {
+  for (const message of configErrors) console.error(`❌ Konfigurasi tidak valid: ${message}`);
+  process.exit(1);
+}
 
 loadPlugins({ api, config, logger, getSock: () => (connected ? sock : null) })
   .then(async (loadedPlugins) => {

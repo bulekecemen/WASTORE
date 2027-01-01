@@ -74,6 +74,9 @@ async function request(configOrUrl, maybeConfig = {}) {
   config.headers = normalizeHeaders({ ...defaults.headers, ...(config.headers || {}) });
   const url = buildUrl(config.baseURL, config.url, config.params);
   if (!url) throw new AxiosError('URL kosong', config, 'ERR_INVALID_URL');
+  if (/\.invalid(?:\/|$|:)/i.test(url)) {
+    throw new AxiosError('Endpoint layanan belum dikonfigurasi (placeholder).', config, 'PLACEHOLDER_ENDPOINT');
+  }
   const method = String(config.method || 'GET').toUpperCase();
   const headers = { ...config.headers };
   const body = ['GET', 'HEAD'].includes(method) ? undefined : encodeBody(config.data, headers);

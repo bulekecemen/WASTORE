@@ -1,5 +1,5 @@
 import config from '../../config.js';
-import { getSession } from '../state.js';
+import { getSession, wasSessionExpired } from '../state.js';
 import { isOwner, userJidOf } from '../helpers.js';
 import { orderKey } from '../services/paymentService.js';
 import {
@@ -9,6 +9,8 @@ import {
 } from '../services/manualOrderService.js';
 
 const CANCEL_TEXT = /^(batal|cancel|batalkan)$/i;
+const PROOF_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_PROOF_BYTES = 10 * 1024 * 1024;
 
 export default {
   name: 'manualPayment',
@@ -17,8 +19,6 @@ export default {
   async onMessage(ctx, { text, message }) {
     const key = orderKey(userJidOf(ctx));
     const order = getSession(key);
-    if (!order || order.step !== 'manual_waiting_payment') return false;
-
     const trimmed = String(text || '').trim();
     const lower = trimmed.toLowerCase();
 
@@ -26,10 +26,35 @@ export default {
     if (CANCEL_TEXT.test(lower)) return false;
     if (trimmed.startsWith(config.bot.prefix) || trimmed.startsWith('/')) return false;
 
-    const hasImage = Boolean(message?.message?.imageMessage || message?.message?.documentMessage);
-    if (!hasImage && config.payment.manual.requirePaymentProof) {
+    if (!order || order.step !== 'manual_waiting_payment') {
+      const hasMedia = Boolean(message?.message?.imageMessage || message?.message?.documentMessage);
+      if (!order && hasMedia && wasSessionExpired(key)) {
+        await ctx.sendText('⏰ Sesi pembayaran manual sudah berakhir. Silakan buat order baru lewat menu.');
+        return true;
+      }
+      return false;
+    }
+
+    const image = message?.message?.imageMessage;
+    const document = message?.message?.documentMessage;
+    if (document) {
+      await ctx.sendText('❌ Bukti harus berupa screenshot/foto (JPG, PNG, atau WebP), bukan dokumen.');
+      return true;
+    }
+    if (!image && config.payment.manual.requirePaymentProof) {
       await ctx.sendText('Kirim screenshot/foto bukti transfer ke chat ini. Ketik *batal* untuk membatalkan.');
       return true;
+    }
+    if (image) {
+      const mime = String(image.mimetype || '').toLowerCase();
+      if (mime && !PROOF_MIMES.has(mime)) {
+        await ctx.sendText('❌ Format bukti tidak didukung. Kirim screenshot/foto JPG, PNG, atau WebP.');
+        return true;
+      }
+      if (Number(image.fileLength || 0) > MAX_PROOF_BYTES) {
+        await ctx.sendText('❌ Ukuran bukti terlalu besar (maksimal 10 MB). Kirim screenshot yang lebih kecil.');
+        return true;
+      }
     }
 
     await submitProof(ctx, order, message, trimmed);
