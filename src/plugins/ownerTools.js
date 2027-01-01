@@ -18,6 +18,7 @@ import { createBackup } from '../services/backup.js';
 import { groupCommandPrefixes, parseGroupCommand } from '../services/groupStore.js';
 import { getTopCommands } from '../services/commandStats.js';
 import { clearErrors, listErrors } from '../services/errorLog.js';
+import { sendHtmlTests } from '../services/htmlTest.js';
 
 /**
  * Alat owner (akszyn): mode bot (publik/pribadi), bio bot, daftar plugin.
@@ -41,7 +42,8 @@ const COMMANDS = new Set([
   'reconcile',
   'dana',
   'kredit',
-  'refund'
+  'refund',
+  'teshtml'
 ]);
 const BIO_MAX = 139;
 const BioMax = () => BIO_MAX;
@@ -69,6 +71,11 @@ export default {
       return true;
     }
     const { cmd, body, prefix } = parsed;
+
+    if (cmd === 'teshtml') {
+      await sendHtmlTests(ctx.sock, ctx.jid, { sendText: (value) => ctx.sendText(value), logger: ctx.logger });
+      return true;
+    }
 
     if (cmd === 'mode') {
       if (!body) {

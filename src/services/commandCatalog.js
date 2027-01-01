@@ -60,6 +60,7 @@ export const COMMAND_CATALOG = [
   { cmd: 'mute', desc: 'Bisukan member grup (admin)' },
   { cmd: 'welcome', desc: 'Atur sambutan member baru (admin)' },
   { cmd: 'mode', desc: 'Ubah mode bot publik/pribadi (owner)' },
+  { cmd: 'teshtml', desc: 'Cek dukungan kartu HTML di HP (owner)' },
   { cmd: 'setbio', desc: 'Ubah bio bot (owner)' },
   { cmd: 'plugins', desc: 'Daftar plugin aktif (owner)' },
   { cmd: 'topcmd', desc: 'Statistik perintah terpopuler (owner)' },

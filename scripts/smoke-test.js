@@ -8463,6 +8463,38 @@ await test('review 89: menuv2 mengirim kartu dan satu list semua kategori', asyn
   assert.ok(out[0].image && out[1].sections.length, 'menuv2 jalan di jadibot');
 });
 
+await test('review 90: teshtml khusus owner dan satu kegagalan tidak menghentikan tes lain', async () => {
+  const run = async (jid, failAt = 0) => {
+    const texts = [];
+    const relayed = [];
+    let calls = 0;
+    const ctx = {
+      ...makeCtx(jid),
+      logger,
+      sendText: async (value) => texts.push(value),
+      sock: {
+        user: { id: '6280000000001@s.whatsapp.net' },
+        relayMessage: async (to, message) => {
+          calls += 1;
+          if (calls === failAt) throw new Error('ditolak');
+          relayed.push(message);
+        }
+      }
+    };
+    assert.equal(await plugins.ownerTools.onMessage(ctx, { text: '!teshtml' }), true);
+    return { texts: texts.join('\n'), cards: relayed.filter((message) => message.botForwardedMessage?.message?.richResponseMessage) };
+  };
+  const other = await run('628900000090@s.whatsapp.net');
+  assert.equal(other.cards.length, 0);
+  assert.match(other.texts, /khusus owner/);
+  const owner = await run('6281234567890@s.whatsapp.net');
+  assert.equal(owner.cards.length, 4, owner.texts);
+  assert.doesNotMatch(owner.texts, /gagal dikirim/);
+  const partial = await run('6281234567890@s.whatsapp.net', 2);
+  assert.equal(partial.cards.length, 3);
+  assert.match(partial.texts, /Tes 2 gagal dikirim: ditolak/);
+});
+
 console.log(`\n${passed} test lulus, ${failures.length} gagal.`);
 if (failures.length) {
   for (const failure of failures) {

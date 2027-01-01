@@ -420,6 +420,7 @@ export const FEATURE_GROUPS = [
     ownerOnly: true,
     commands: [
       { cmd: 'mode', desc: 'Mode layanan bot: !mode public|self' },
+      { cmd: 'teshtml', desc: 'Cek apakah HP menampilkan kartu HTML: !teshtml' },
       { cmd: 'setbio', desc: 'Ubah bio bot: !setbio <teks>' },
       { cmd: 'plugins', desc: 'Daftar plugin aktif: !plugins' },
       { cmd: 'topcmd', desc: 'Perintah paling sering dipakai: !topcmd [jumlah]' },
