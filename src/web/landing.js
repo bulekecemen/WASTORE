@@ -2,6 +2,7 @@
 /** Halaman depan dan halaman masuk. */
 import { $, INFO, api, catatan, contohMenu, el, gambarSvg, isian, isianSandi, jalankan, karcis, nilai, pesan, teks, tombol } from './alat.js';
 import { S } from './inti.js';
+import { sapa, titipSapa } from './maskot.js';
 
 const TANYA = [
   ['Apakah nomor utama saya aman dipakai?', 'Sebaiknya pakai nomor cadangan. Bot tertaut seperti WhatsApp Web, jadi server bisa membaca dan mengirim pesan dari nomor itu. WhatsApp juga bisa memblokir nomor yang dipakai sebagai bot.'],
@@ -101,6 +102,7 @@ function duaLangkah({ bidang, kirim, jalurKode, untuk, belumAda = null, periksa 
           await kerja();
         } catch (error) {
           if (error.status === 404 && belumAda) belumAda(nilai(awal, 'nomor'));
+          else sapa('Coba lagi, ya!');
           throw error;
         }
       });
@@ -115,6 +117,7 @@ function duaLangkah({ bidang, kirim, jalurKode, untuk, belumAda = null, periksa 
     $('kode').value = '';
     $('kode').focus({ preventScroll: true });
     akhir.scrollIntoView({ block: 'center' });
+    sapa('Cek WhatsApp-mu!');
   });
   jaga(akhir, async () => berhasil(await api(jalur, { ...semuaNilai(awal), ...semuaNilai(akhir) })));
   return el('div', {}, awal, akhir);
@@ -141,6 +144,7 @@ const formDaftar = (berhasil) => duaLangkah({
   ],
   kirim: 'Daftar', jalurKode: 'daftar', periksa: sandiCocok, jalur: 'daftar/selesai', tulisan: 'Selesaikan pendaftaran',
   berhasil: (data) => {
+    if (!data.sudahAda) titipSapa('Akunmu sudah jadi!');
     berhasil(data);
     pesan(data.sudahAda ? 'Nomor ini sudah punya akun, jadi kamu langsung masuk. Data lamanya tidak diubah.' : 'Akun berhasil dibuat.');
   }
@@ -161,17 +165,26 @@ export function halamanMasuk(berhasil, alasan = '') {
   const sandi = () => {
     const form = el('form', { className: 'susun' }, isian('siapa', 'Username, email, atau nomor WhatsApp', { required: true, autocomplete: 'username', autocapitalize: 'none' }), isianSandi('sandi', 'Kata sandi'),
       el('div', { className: 'baris' }, teks('button', 'Masuk'), tombol('Lupa kata sandi', () => pilih('lupa'), 'teks')));
-    form.onsubmit = (event) => { event.preventDefault(); void jalankan(event.submitter, async () => berhasil(await api('masuk-sandi', { siapa: nilai(form, 'siapa'), sandi: nilai(form, 'sandi') }))); };
+    form.onsubmit = (event) => { event.preventDefault(); void jalankan(event.submitter, async () => {
+      try {
+        berhasil(await api('masuk-sandi', { siapa: nilai(form, 'siapa'), sandi: nilai(form, 'sandi') }));
+      } catch (error) {
+        sapa('Coba lagi, ya!');
+        throw error;
+      }
+    }); };
     return form;
   };
   // Nomor yang belum terdaftar langsung dibawa ke formulir daftar.
   const keDaftar = (nomor) => { pilih('daftar'); $('nomor').value = nomor; $('nama').focus(); };
   const ISI = { kode: () => formOtp('masuk', berhasil, 'Masuk', { untuk: 'masuk', belumAda: keDaftar }), sandi, daftar: () => formDaftar(berhasil), lupa: () => formLupa(berhasil, keDaftar) };
+  const SAPAAN = { kode: 'Cepat log in!', sandi: 'Masih ingat kata sandinya?', daftar: 'Ayo daftar dulu!', lupa: 'Tenang, kita ganti.' };
   const JUDUL = { daftar: 'Buat akun', lupa: 'Ganti kata sandi' };
   const pilih = (id) => {
     judul.textContent = JUDUL[id] || 'Masuk';
     tab.replaceChildren(...CARA.map(([kunci, nama]) => el('button', { type: 'button', textContent: nama, 'aria-pressed': String(kunci === id || (id === 'lupa' && kunci === 'sandi')), onclick: () => pilih(kunci) })));
     cara.replaceChildren(ISI[id]());
+    sapa(SAPAAN[id]);
   };
   pilih(Object.hasOwn(ISI, alasan) ? alasan : 'kode');
   return el('div', { className: 'ruang' }, el('div', { className: 'pintu' },

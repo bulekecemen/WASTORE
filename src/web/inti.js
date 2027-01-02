@@ -2,6 +2,7 @@
 /** Data akun yang sedang masuk, pembaruannya, dan komponen yang dipakai banyak halaman. */
 import { $, INFO, api, baris, catatan, dialog, el, isian, jalankan, nilai, panel, pesan, pilihan, teks, tombol, waktu } from './alat.js';
 import { cap, hidupkanAngka } from './gerak.js';
+import { sapa, titipSapa } from './maskot.js';
 
 /** `data` dari server; `bot` = nomor bot yang sedang dipilih di halaman pengaturan. */
 export const S = { data: null, bot: '', draf: null, perbarui: null };
@@ -34,6 +35,7 @@ export const halaman = (judul, ket, ...nodes) => {
 };
 
 export function keluar() {
+  titipSapa('Sampai nanti!');
   S.data = null;
   clearTimeout(jeda);
   S.draf = drafBaru();
@@ -59,10 +61,14 @@ export async function segarkan() {
 export function terima(baru) {
   for (const bot of baru.bot) {
     const lama = botDari(bot.nomor);
-    if (lama?.order && !bot.order && bot.sampai > lama.sampai) cap('Lunas');
+    if (lama?.order && !bot.order && bot.sampai > lama.sampai) {
+      cap('Lunas');
+      sapa('Pembayaran masuk. Makasih!');
+    }
     if (bot.status === 'aktif' && ['menautkan', 'pilih-paket'].includes(botDari(bot.nomor)?.status)) {
       pesan(`${bot.nama} sudah menyala.`);
       cap('Menyala');
+      sapa('Botmu sudah menyala!');
     }
   }
   S.data = baru;

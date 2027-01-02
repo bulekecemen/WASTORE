@@ -5,6 +5,7 @@ import { bukaHalaman, geserPenanda } from './gerak.js';
 import { S, aturKeluar, aturTerima, hitung, isi, keluar, pasangBukti, segarkan, terima } from './inti.js';
 import { formOtp, halamanDepan, halamanMasuk } from './landing.js';
 import { lonceng, segarkanLonceng } from './lonceng.js';
+import { sapaSekali, titipSapa } from './maskot.js';
 import { admin } from './halaman/admin.js';
 import { gambar, larangan, pengaturan, perintah, reaksi, sewa, siaran } from './halaman/bot.js';
 import { grup } from './halaman/grup.js';
@@ -25,6 +26,12 @@ const HALAMAN = new Map(BAGIAN.flatMap(([, , daftar]) => daftar.map(([id, judul,
 const PINDAH = {
   dashboard: 'beranda', bot: 'kendali', terminal: 'kendali', image: 'gambar', commands: 'perintah', users: 'larangan', settings: 'pengaturan', broadcast: 'siaran', reaction: 'reaksi',
   addon: 'tambahan', store: 'tambahan', invoice: 'tagihan', 'list-bot': 'daftar', docs: 'api', changelog: 'beranda', baru: 'beranda', akun: 'profil', musik: 'beranda'
+};
+/** Kalimat maskot saat sebuah halaman dibuka pertama kali dalam satu kunjungan. */
+const SAPAAN = {
+  kendali: 'Mau diapakan botnya?', perintah: 'Cari perintah apa?', gambar: 'Pasang gambar yang keren!', pengaturan: 'Atur sesukamu!', larangan: 'Siapa yang nakal?', buat: 'Ayo buat botmu!',
+  grup: 'Aku yang jaga grupmu!', siaran: 'Mau siaran apa hari ini?', sewa: 'Catat masa sewanya!', reaksi: 'Kasih reaksi dulu!', paket: 'Pilih paketmu!', tambahan: 'Buka toko, yuk!', tagihan: 'Cek tagihanmu di sini!',
+  profil: 'Lengkapi datamu, ya!', daftar: 'Ini teman-temanku!', api: 'Buat yang suka ngoding!', admin: 'Siap, bos!'
 };
 /** Bagian halaman depan yang punya alamat sendiri. */
 const DEPAN = [['fitur', 'Perintah'], ['harga', 'Harga'], ['tanya', 'Tanya jawab']];
@@ -79,9 +86,10 @@ function buka() {
   kerangka(nama, depan);
   document.title = dikenal ? `${HALAMAN.get(nama).judul} - ${INFO.brand}` : INFO.brand;
   if (depan) isi(halamanDepan(Boolean(data)));
-  else if (nama === 'masuk') isi(halamanMasuk((baru) => { terima(baru); location.hash = S.draf.nama ? '#/buat' : '#/beranda'; }, alasan));
+  else if (nama === 'masuk') isi(halamanMasuk((baru) => { terima(baru); if (baru.akun.nama && baru.sudahAda !== false) titipSapa(`Selamat datang, ${baru.akun.nama.split(' ')[0]}!`); location.hash = S.draf.nama ? '#/buat' : '#/beranda'; }, alasan));
   else if (!data.nomor && nama !== 'admin') hubungkanNomor(formOtp);
   else void HALAMAN.get(nama).fungsi();
+  if (dikenal) sapaSekali(nama, nama === 'beranda' ? 'Selamat datang!' : SAPAAN[nama]);
   // Halaman masuk dari arah letaknya di menu.
   const urutanBaru = [...HALAMAN.keys()].indexOf(nama);
   bukaHalaman($('isi'), urutanBaru < urutan ? -1 : 1);
