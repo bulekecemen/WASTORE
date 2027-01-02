@@ -40,9 +40,9 @@ const COOKIE = 'jb_web';
 const STATE_COOKIE = 'jb_google';
 const WEB_DIR = path.join(ROOT, 'src/web');
 const FILES = new Map([
-  ['/f500.woff2', ['assets/fonts/poppins-latin-500-normal.woff2', 'font/woff2']],
-  ['/f700.woff2', ['assets/fonts/poppins-latin-700-normal.woff2', 'font/woff2']],
-  ['/judul.woff2', ['assets/fonts/dela-gothic-one-latin-400-normal.woff2', 'font/woff2']],
+  ['/kanit.woff2', ['assets/fonts/kanit-latin-700-italic.woff2', 'font/woff2']],
+  ['/onest-500.woff2', ['assets/fonts/onest-latin-500-normal.woff2', 'font/woff2']],
+  ['/onest-700.woff2', ['assets/fonts/onest-latin-700-normal.woff2', 'font/woff2']],
   // Hanya berkas yang ada di src/web saat bot dinyalakan yang bisa diminta.
   ...fs.readdirSync(WEB_DIR, { recursive: true }).map((name) => String(name).replaceAll('\\', '/')).filter((name) => /\.(js|css)$/.test(name))
     .map((name) => [`/${name}`, [`src/web/${name}`, name.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8']])
@@ -402,8 +402,6 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     paket: jbPlans().map((plan) => ({ id: plan.id, nama: plan.nama.replace(/\s*\(.*\)$/, ''), harga: formatRupiah(plan.harga) })),
     // Jumlah perintah asli dari daftar menu, tanpa menu khusus owner.
     menu: publicMenus().map(({ nama, perintah }) => ({ nama, jumlah: perintah.length })),
-    // Beberapa perintah dari tiap menu untuk pita berjalan.
-    contoh: publicMenus().flatMap(({ perintah }) => perintah.slice(0, 2).map(({ cmd }) => cmd)),
     maksBot: MAX_BOTS,
     tema: Object.entries(TEMA).map(([id, { nama }]) => ({ id, nama })),
     // Teks bawaan ditulis untuk chat; di web buktinya dikirim lewat tombol.

@@ -8890,7 +8890,7 @@ await test('web jadibot 8: berkas halaman lengkap dan nama bot tidak bisa menyis
     const html = (await call('/')).raw.toString();
     assert.ok(!html.includes('</script><b>') && !html.includes('<i>') && !html.includes('{{'));
     assert.equal(JSON.parse(html.match(/id="info">(.*?)<\/script>/s)[1]).nama, '</script><b>$&');
-    for (const [file, type] of [['/gaya.css', 'text/css'], ['/app.js', 'text/javascript'], ['/landing.js', 'text/javascript'], ['/tema.js', 'text/javascript'], ['/gerak.css', 'text/css'], ['/halaman/utama.js', 'text/javascript'], ['/halaman/bot.js', 'text/javascript'], ['/alat.js', 'text/javascript'], ['/gerak.js', 'text/javascript'], ['/judul.woff2', 'font/woff2'], ['/gambar', 'image/jpeg']]) {
+    for (const [file, type] of [['/gaya.css', 'text/css'], ['/app.js', 'text/javascript'], ['/landing.js', 'text/javascript'], ['/tema.js', 'text/javascript'], ['/gerak.css', 'text/css'], ['/halaman/utama.js', 'text/javascript'], ['/halaman/bot.js', 'text/javascript'], ['/alat.js', 'text/javascript'], ['/gerak.js', 'text/javascript'], ['/kanit.woff2', 'font/woff2'], ['/gambar', 'image/jpeg']]) {
       const res = await call(file);
       assert.equal(res.status, 200, file);
       assert.ok(res.headers.get('content-type').startsWith(type), file);

@@ -1,58 +1,74 @@
-/* global document */
+/* global location, IntersectionObserver */
 /** Halaman depan dan halaman masuk. */
-import { $, INFO, api, catatan, el, gambarSvg, isian, jalankan, nilai, panel, teks } from './alat.js';
-import { obrolanHidup, pitaBerjalan } from './gerak.js';
+import { $, INFO, api, catatan, contohMenu, el, gambarSvg, isian, jalankan, karcis, nilai, teks, tombol } from './alat.js';
+import { S } from './inti.js';
 
 const TANYA = [
   ['Apakah nomor utama saya aman dipakai?', 'Sebaiknya pakai nomor cadangan. Bot tertaut seperti WhatsApp Web, jadi server bisa membaca dan mengirim pesan dari nomor itu. WhatsApp juga bisa memblokir nomor yang dipakai sebagai bot.'],
   ['Apakah HP harus selalu menyala?', 'Tidak. Setelah tertaut, bot berjalan di server. Buka WhatsApp di HP sesekali supaya tautannya tidak diputus WhatsApp.'],
   ['Apa bedanya trial dan paket?', `Fiturnya sama. Saat trial, tulisan di bawah menu dan di stiker tetap memakai nama ${INFO.nama}. Dengan paket, semuanya memakai nama botmu.`],
-  ['Bagaimana cara memutuskan bot?', 'Tekan Logout WhatsApp di halaman Terminal, atau buka WhatsApp, Setelan, Perangkat Tertaut, lalu keluarkan perangkatnya.'],
+  ['Bagaimana cara memutuskan bot?', 'Tekan Putuskan WhatsApp di halaman Kendali, atau buka WhatsApp, Setelan, Perangkat Tertaut, lalu keluarkan perangkatnya.'],
   ['Bisakah memakai grup yang sudah ada?', 'Bisa. Masukkan nomor bot ke grup. Jadikan admin bila ingin memakai fitur seperti antilink, kick, dan buka tutup grup.']
 ];
 
-export function halamanDepan(sudahMasuk) {
-  const total = INFO.menu.reduce((sum, menu) => sum + menu.jumlah, 0);
-  const rincian = el('div', { className: 'perintah' });
-  let semua = null;
-  const buka = async (button, nama) => {
-    for (const other of document.querySelectorAll('.menu-fitur button')) other.setAttribute('aria-expanded', String(other === button));
-    semua ??= await jalankan(null, () => api('perintah'));
-    rincian.replaceChildren(...(semua?.find((menu) => menu.nama === nama)?.perintah || []).map(({ cmd, desc }) => el('div', {}, teks('b', `!${cmd}`), teks('small', desc))));
+/** Daftar semua perintah yang bisa dicari. Datanya diambil saat bagian ini mendekati layar. */
+function cariPerintah() {
+  const daftar = el('ul', { className: 'perintah' });
+  const ket = teks('p', 'Memuat daftar perintah.', 'ket');
+  const lagi = tombol('Tampilkan lebih banyak', () => { batas += 60; tampil(); });
+  let semua = [];
+  let batas = 12;
+  const kotak = el('div', { className: 'saring' }, isian('cari-fitur', 'Cari perintah', { type: 'search', placeholder: 'stiker, tiktok, antilink', oninput: () => { batas = 12; tampil(); } }), isian('menu-fitur', 'Menu', { tag: 'select', onchange: () => { batas = 12; tampil(); } }));
+  kotak.querySelector('select').append(el('option', { value: '', textContent: 'Semua menu' }), ...INFO.menu.map((menu) => el('option', { value: menu.nama, textContent: `${menu.nama} (${menu.jumlah})` })));
+  const tampil = () => {
+    const kata = nilai(kotak, 'cari-fitur').toLowerCase().replace(/^[.!#$/]/, '').trim();
+    const menu = nilai(kotak, 'menu-fitur');
+    const cocok = semua.filter((item) => (!menu || item.menu === menu) && (!kata || `${item.cmd} ${item.desc}`.toLowerCase().includes(kata)));
+    daftar.replaceChildren(...cocok.slice(0, batas).map(({ cmd, desc }) => el('li', {}, teks('b', `!${cmd}`), teks('small', desc))));
+    ket.textContent = cocok.length ? `${Math.min(batas, cocok.length)} dari ${cocok.length} perintah.` : 'Tidak ada yang cocok. Coba kata lain.';
+    lagi.hidden = cocok.length <= batas;
   };
-  const daftar = el('ul', { className: 'menu-fitur' }, INFO.menu.map((menu) => {
-    const button = el('button', { type: 'button', 'aria-expanded': 'false', onclick: (event) => buka(event.currentTarget, menu.nama) }, teks('span', menu.nama), teks('span', menu.jumlah, 'angka'));
-    return el('li', {}, button);
-  }));
-  const banding = [
-    ['Masa aktif', `${INFO.trialJam} jam, sekali`, 'Sesuai paket, bisa diperpanjang'],
-    ['Nama bot sendiri', 'Ya', 'Ya'],
-    ['Tulisan di menu dan stiker', `Nama ${INFO.nama}`, 'Nama botmu'],
-    ['Fitur dan pengaturan grup', 'Semua', 'Semua']
-  ];
-  const pita = (arsir, id, ...isi) => el('section', { className: `pita${arsir ? ' arsir' : ''}`, id }, el('div', { className: 'lebar' }, ...isi));
-  return [
-    el('div', { className: 'sampul' },
-      el('div', { className: 'judul' }, teks('h1', 'Nomormu, jadi bot dengan namamu'),
-        el('p', {}, `${INFO.brand} menjalankan bot WhatsApp di nomormu sendiri. Atur nama, perintah, dan grup dari satu panel. Gratis ${INFO.trialJam} jam pertama.`),
-        el('div', { className: 'baris' }, el('a', { className: 'tombol', href: sudahMasuk ? '#/buat' : '#/masuk', textContent: 'Buat bot' }), el('a', { href: '#/fitur', textContent: 'Lihat fiturnya' }))),
-      el('div', { className: 'gambar', role: 'img', 'aria-label': `Gambar ${INFO.nama}` }),
-      obrolanHidup()),
-    pitaBerjalan(),
-    pita(false, 'fitur', el('h2', { data: { hitung: '' }, textContent: `${total} perintah, siap dipakai` }), teks('p', 'Tekan salah satu menu untuk melihat isinya.'), daftar, rincian),
-    pita(true, 'cara', teks('h2', 'Empat langkah sampai bot menyala'), el('ol', { className: 'langkah' },
-      [['Masuk', 'Bot mengirim kode ke WhatsApp nomormu.'], ['Beri nama', 'Pilih nama bot dan nomor yang dipakai.'], ['Pilih paket', 'Mulai dari trial, atau langsung paket.'], ['Tautkan', 'Masukkan kode 8 digit atau scan QR.']]
-        .map(([judul, isi]) => el('li', {}, teks('h3', judul), teks('p', isi))))),
-    pita(false, 'paket', teks('h2', 'Paket'), el('div', { className: 'harga' },
-      el('div', { className: 'panel gelap' }, teks('h3', `Trial ${INFO.trialJam} jam`), teks('div', 'Gratis', 'angka')),
-      INFO.paket.map((paket) => panel(teks('h3', paket.nama), teks('div', paket.harga, 'angka')))),
-    el('div', { className: 'gulung' }, el('table', {}, el('thead', {}, el('tr', {}, teks('th', ''), teks('th', 'Trial'), teks('th', 'Paket'))),
-      el('tbody', {}, banding.map(([nama, trial, paket]) => el('tr', {}, teks('th', nama), teks('td', trial), teks('td', paket))))))),
-    pita(true, 'tanya', teks('h2', 'Sering ditanyakan'), el('div', {}, TANYA.map(([tanya, jawab]) => el('details', {}, teks('summary', tanya), teks('p', jawab)))),
-      el('div', {}, el('a', { className: 'tombol', href: sudahMasuk ? '#/buat' : '#/masuk', textContent: 'Buat bot sekarang' })))
-  ];
+  lagi.hidden = true;
+  const node = el('div', { className: 'susun' }, kotak, ket, daftar, el('div', {}, lagi));
+  new IntersectionObserver(async ([entri], pengamat) => {
+    if (!entri.isIntersecting) return;
+    pengamat.disconnect();
+    const list = await jalankan(null, () => api('perintah'));
+    if (!list) { ket.textContent = 'Daftar perintah gagal dimuat. Muat ulang halaman ini.'; return; }
+    semua = list.flatMap((menu) => menu.perintah.map((item) => ({ ...item, menu: menu.nama })));
+    tampil();
+  }, { rootMargin: '500px' }).observe(node);
+  return node;
 }
 
+export function halamanDepan(sudahMasuk) {
+  const total = INFO.menu.reduce((sum, menu) => sum + menu.jumlah, 0);
+  const tujuan = sudahMasuk ? '#/buat' : '#/masuk';
+  const namaKarcis = teks('p', '');
+  const obrolan = el('div', { className: 'obrolan' });
+  const cetak = (nama) => {
+    namaKarcis.textContent = nama || 'Nama botmu';
+    obrolan.replaceChildren(...contohMenu(nama || 'Nama botmu', false));
+  };
+  const form = el('form', {}, isian('nama-depan', 'Nama botmu', { maxLength: 30, autocomplete: 'off', value: S.draf.nama, placeholder: 'contoh: Budi Bot', oninput: (event) => { S.draf.nama = event.target.value; cetak(event.target.value.trim()); } }),
+    el('div', { className: 'baris' }, teks('button', 'Buat bot ini'), teks('small', `Gratis ${INFO.trialJam} jam. Cukup satu nomor WhatsApp.`)));
+  form.onsubmit = (event) => { event.preventDefault(); location.hash = tujuan; };
+  cetak(S.draf.nama.trim());
+  const bagian = (kelas, id, ...isi) => el('section', { className: `bagian ${kelas}`, id }, el('div', { className: 'lebar' }, ...isi));
+  return [
+    el('section', { className: 'muka' }, el('div', { className: 'lebar' },
+      el('div', { className: 'susun' }, teks('h1', 'Beri nama, jadilah bot'), teks('p', `${INFO.brand} mengubah nomor WhatsApp-mu menjadi bot dengan nama pilihanmu. Perintah dan grupnya diatur dari HP.`), form),
+      el('div', { className: 'cetakan' }, karcis([el('img', { src: '/gambar', alt: `Gambar menu ${INFO.nama}` }), namaKarcis], [teks('small', 'Trial'), teks('div', `${INFO.trialJam} jam`, 'angka'), teks('small', 'Gratis')]), obrolan))),
+    bagian('putih', 'fitur', teks('h2', `Cari dari ${total} perintah`), cariPerintah()),
+    bagian('samping', 'cara', teks('h2', 'Menyala dalam empat langkah'), el('ol', { className: 'langkah' },
+      [['Masuk', 'Bot mengirim kode ke WhatsApp nomormu.'], ['Beri nama', 'Pilih nama bot dan nomor yang dipakai.'], ['Pilih paket', 'Mulai dari trial, atau langsung paket.'], ['Tautkan', 'Masukkan kode 8 digit di WhatsApp, atau scan QR.']]
+        .map(([judul, ket]) => el('li', {}, teks('h3', judul), teks('p', ket))))),
+    bagian('putih harga-depan', 'harga', teks('h2', 'Harga'), teks('p', `Fitur trial dan paket sama. Bedanya, saat trial tulisan di bawah menu dan stiker memakai nama ${INFO.nama}. Dengan paket, semuanya memakai nama botmu.`),
+      el('div', { className: 'harga' }, karcis([teks('h3', 'Trial'), teks('small', `Aktif ${INFO.trialJam} jam, sekali untuk tiap nomor.`)], [teks('div', 'Gratis', 'angka')], 'trial'),
+        INFO.paket.map((paket) => karcis([teks('h3', paket.nama), teks('small', 'Nama dan watermark sendiri, bisa diperpanjang.')], [teks('div', paket.harga, 'angka')])))),
+    bagian('samping', 'tanya', el('div', { className: 'susun' }, teks('h2', 'Tanya jawab'), el('div', {}, el('a', { className: 'tombol', href: tujuan, textContent: 'Buat bot' }))), el('div', {}, TANYA.map(([tanya, jawab]) => el('details', {}, teks('summary', tanya), teks('p', jawab)))))
+  ];
+}
 
 const LOGO_GOOGLE = 'M21 12.2c0-.7-.1-1.200-.2-1.800H12v3.600h5.100c-.3 1.500-1.700 3.300-5.100 3.300A5.300 5.300 0 0 1 12 6.700c1.700 0 2.800.7 3.500 1.300l2.500-2.400A9 9 0 1 0 12 21c5.200 0 9-3.600 9-8.800z';
 const PESAN_MASUK = {
@@ -101,7 +117,10 @@ export function halamanMasuk(berhasil, alasan = '') {
     cara.replaceChildren(id === 'kode' ? formOtp('masuk', berhasil) : sandi());
   };
   pilih('kode');
-  return [el('div', { className: 'ruang' }, el('div', { className: 'dua' }, panel(teks('h1', 'Masuk atau daftar'), PESAN_MASUK[alasan] && catatan(PESAN_MASUK[alasan], 'perlu'),
-    INFO.google && el('a', { className: 'tombol google', href: '/auth/google' }, gambarSvg(LOGO_GOOGLE, 'currentColor'), 'Lanjutkan dengan Google'), INFO.google && teks('div', 'atau', 'atau'), tab, cara, teks('small', 'Akun baru dibuat otomatis saat pertama kali masuk.')),
-  el('div', { className: 'panel gelap' }, teks('h2', 'Sebelum mulai'), teks('p', 'Nomor yang dijadikan bot tertaut ke server seperti WhatsApp Web. Server bisa membaca dan mengirim pesan dari nomor itu, jadi pakai nomor cadangan.'), teks('p', 'WhatsApp bisa memblokir nomor yang dipakai sebagai bot. Tautannya bisa kamu putus kapan saja dari menu Perangkat Tertaut.'))))];
+  return el('div', { className: 'ruang' }, el('div', { className: 'pintu' },
+    el('div', { className: 'susun polos-isi' }, teks('h1', 'Masuk atau daftar'), PESAN_MASUK[alasan] && catatan(PESAN_MASUK[alasan], 'perlu'), tab, cara,
+      INFO.google && el('a', { className: 'tombol polos google', href: '/auth/google' }, gambarSvg(LOGO_GOOGLE, 'currentColor'), 'Lanjutkan dengan Google'),
+      teks('p', 'Akun baru dibuat otomatis saat pertama kali masuk.'),
+      catatan('Nomor yang dijadikan bot tertaut ke server seperti WhatsApp Web. Server bisa membaca dan mengirim pesan dari nomor itu, dan WhatsApp bisa memblokirnya. Pakai nomor cadangan. Tautannya bisa diputus kapan saja dari Perangkat Tertaut.')),
+    el('img', { className: 'hias', src: '/gambar', alt: '' })));
 }

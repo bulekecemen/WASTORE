@@ -4,22 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{{brand}}</title>
-<meta name="description" content="Panel bot WhatsApp {{brand}}: buat bot dari nomor sendiri, atur grup, dan kelola paket.">
+<meta name="description" content="{{brand}}: jadikan nomor WhatsApp sendiri bot dengan nama pilihanmu, lalu atur perintah dan grupnya dari HP.">
+<meta name="theme-color" content="#a8ecef">
 <script src="/tema.js"></script>
-<link rel="preload" href="/judul.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/kanit.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/gaya.css">
 <link rel="stylesheet" href="/gerak.css">
 <script type="application/json" id="info">{{info}}</script>
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<aside id="sisi" aria-label="Menu utama"></aside>
-<div id="tirai" hidden></div>
-<div id="badan">
-  <header id="atas"></header>
-  <main id="isi" tabindex="-1"><noscript><p class="lebar">Halaman ini membutuhkan JavaScript.</p></noscript></main>
-  <footer id="kaki"><span>{{brand}}</span><span>Bukan layanan resmi WhatsApp.</span></footer>
-</div>
+<header id="atas"></header>
+<nav id="sub" aria-label="Halaman di bagian ini" hidden></nav>
+<main id="isi" tabindex="-1"><noscript><p class="lebar">Halaman ini membutuhkan JavaScript.</p></noscript></main>
+<footer id="kaki" class="lebar"><span>{{brand}}</span><span>Bukan layanan resmi WhatsApp.</span></footer>
 <dialog id="dialog"></dialog>
 <input id="berkas" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Foto bukti pembayaran" hidden>
 <div id="pesan" role="status" hidden></div>

@@ -15,6 +15,8 @@ export function el(tag, props = {}, ...children) {
 }
 export const teks = (tag, isi, className = '') => el(tag, { textContent: isi, className });
 export const panel = (...isi) => el('section', { className: 'panel' }, ...isi);
+/** Karcis: isi di kiri, potongan sobek di kanan. */
+export const karcis = (kiri, kanan, kelas = '') => el('article', { className: `karcis ${kelas}` }, el('div', {}, kiri), el('div', {}, kanan));
 export const baris = (...isi) => el('div', { className: 'baris' }, ...isi);
 export const catatan = (isi, jenis = '') => teks('p', isi, `catatan ${jenis}`);
 export const samar = (nomor) => String(nomor).replace(/^(\d{4})\d+(\d{4})$/, '$1****$2');
@@ -128,7 +130,7 @@ export function contohMenu(nama, trial) {
   const tampil = nama || INFO.nama;
   return [
     teks('div', '!menu', 'balon aku'),
-    el('div', { className: 'balon' }, teks('b', `🛍️ ${tampil.toUpperCase()}`), el('br'), `Nama: ${tampil}`, el('br'), 'Mode: Publik', el('br'),
+    el('div', { className: 'balon' }, teks('b', tampil), el('br'), `Nama: ${tampil}`, el('br'), 'Mode: Publik', el('br'),
       teks('small', trial || !nama ? INFO.footer : `© ${nama}`))
   ];
 }

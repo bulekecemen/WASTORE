@@ -1,7 +1,7 @@
 /* global document, location, confirm */
 /** Data akun yang sedang masuk, pembaruannya, dan komponen yang dipakai banyak halaman. */
 import { $, INFO, api, baris, catatan, dialog, el, isian, jalankan, nilai, panel, pesan, pilihan, teks, tombol, waktu } from './alat.js';
-import { ledakan } from './gerak.js';
+import { cap } from './gerak.js';
 
 /** `data` dari server; `bot` = nomor bot yang sedang dipilih di halaman pengaturan. */
 export const S = { data: null, bot: '', draf: null, perbarui: null };
@@ -52,7 +52,7 @@ export function terima(baru) {
   for (const bot of baru.bot) {
     if (bot.status === 'aktif' && ['menautkan', 'pilih-paket'].includes(botDari(bot.nomor)?.status)) {
       pesan(`${bot.nama} sudah menyala.`);
-      ledakan('Bot menyala!');
+      cap('Menyala');
     }
   }
   S.data = baru;
@@ -142,7 +142,7 @@ export function beli(bot, paket = '') {
   dialog(store ? 'Beli add-on' : 'Pilih paket', isiDialog, 'Buat tagihan', async (form) => {
     terima(await api('pesan', { nomor: bot.nomor, paket: store ? 'store' : nilai(form, 'beli'), metode: nilai(form, 'metode') || 'manual' }));
     S.bot = bot.nomor;
-    location.hash = '#/invoice';
+    location.hash = '#/tagihan';
     return true;
   });
 }
@@ -153,15 +153,15 @@ export function kartuBot(bot, { kendali = true } = {}) {
   if (bot.status === 'menautkan' && bot.tautan?.mode !== 'restore') aksi.push(tombol('Batalkan', kirim('batal', 'Penautan dibatalkan.')));
   if (bot.status === 'belum-tertaut' && !bot.tunggu) aksi.push(tombol('Tautkan dengan kode', kirim('mulai', '', { cara: 'kode' }), ''), tombol('Pakai QR', kirim('mulai', '', { cara: 'qr' })));
   if (bot.status === 'pilih-paket' && bot.bolehTrial) aksi.push(tombol(`Mulai trial ${INFO.trialJam} jam`, kirim('mulai', '', { paket: 'trial' }), ''));
-  if (bot.status === 'berhenti') aksi.push(tombol('Start', kirim('nyalakan', 'Bot dinyalakan.'), ''));
+  if (bot.status === 'berhenti') aksi.push(tombol('Nyalakan', kirim('nyalakan', 'Bot dinyalakan.'), ''));
   if (['belum', 'habis'].includes(bot.status) && bot.bolehTrial) aksi.push(tombol('Lanjut buat bot', () => { S.draf = { ...drafBaru(), nomor: bot.nomor, nama: bot.nama === INFO.nama ? '' : bot.nama }; location.hash = '#/buat'; }, ''));
   if (!bot.order?.bukti && !['menautkan', 'dihentikan'].includes(bot.status) && PAKET.length) aksi.push(tombol(berjalan && !bot.trial ? 'Perpanjang' : bot.order ? 'Ganti paket' : 'Beli paket', () => beli(bot)));
   if (kendali && ['aktif', 'menyambung'].includes(bot.status)) {
-    aksi.push(tombol('Restart', kirim('restart', 'Bot sedang dinyalakan ulang.')),
-      tombol('Stop', (b) => confirm(`Hentikan ${bot.nama}? Masa aktifnya tetap berjalan, dan bisa dinyalakan lagi tanpa pairing.`) && kirim('hentikan', 'Bot dihentikan.')(b)),
-      tombol('Logout WhatsApp', (b) => confirm(`Putuskan tautan WhatsApp ${bot.nama}? Setelah ini nomornya harus dipairing ulang. Paket tidak hilang.`) && kirim('putuskan', 'Tautan WhatsApp diputus.')(b), 'bahaya'));
+    aksi.push(tombol('Nyalakan ulang', kirim('restart', 'Bot sedang dinyalakan ulang.')),
+      tombol('Hentikan', (b) => confirm(`Hentikan ${bot.nama}? Masa aktifnya tetap berjalan, dan bisa dinyalakan lagi tanpa ditautkan ulang.`) && kirim('hentikan', 'Bot dihentikan.')(b)),
+      tombol('Putuskan WhatsApp', (b) => confirm(`Putuskan tautan WhatsApp ${bot.nama}? Setelah ini nomornya harus ditautkan ulang. Paket tidak hilang.`) && kirim('putuskan', 'Tautan WhatsApp diputus.')(b), 'bahaya'));
   }
-  if (kendali && !berjalan && ['belum', 'habis'].includes(bot.status)) aksi.push(tombol('Hapus slot', (b) => confirm(`Hapus ${bot.nama} (${bot.nomor}) dari akun ini? Pengaturannya ikut terhapus.`) && kirim('hapus-bot', 'Slot dihapus.')(b), 'bahaya'));
+  if (kendali && !berjalan && ['belum', 'habis'].includes(bot.status)) aksi.push(tombol('Hapus bot', (b) => confirm(`Hapus ${bot.nama} (${bot.nomor}) dari akun ini? Pengaturannya ikut terhapus.`) && kirim('hapus-bot', 'Bot dihapus.')(b), 'bahaya'));
   return el('article', { className: 'panel' },
     el('div', { className: 'baris ujung' }, teks('h2', bot.nama), tandaBot(bot)),
     el('p', {}, `Nomor ${bot.nomor}`, bot.paket && `, ${bot.paket}`, berjalan && `, aktif sampai ${waktu(bot.sampai)}`),
@@ -192,7 +192,7 @@ export async function halamanBot(judul, ket, gambar, { online = false } = {}) {
   if (!semua.length) return halaman(judul, ket, kosong('Buat bot dulu, lalu pengaturannya muncul di sini.'));
   const list = online ? semua.filter((bot) => bot.status === 'aktif') : semua;
   if (!list.length) {
-    return halaman(judul, ket, panel(teks('h2', 'Bot belum tersambung'), teks('p', 'Silakan sambungkan bot terlebih dahulu. Halaman ini mengambil data langsung dari bot yang sedang menyala.'), el('div', {}, el('a', { className: 'tombol', href: '#/terminal', textContent: 'Buka Terminal' }))));
+    return halaman(judul, ket, panel(teks('h2', 'Bot belum tersambung'), teks('p', 'Silakan sambungkan bot terlebih dahulu. Halaman ini mengambil data langsung dari bot yang sedang menyala.'), el('div', {}, el('a', { className: 'tombol', href: '#/kendali', textContent: 'Buka Kendali' }))));
   }
   if (!list.some((bot) => bot.nomor === S.bot)) S.bot = list[0].nomor;
   const wadah = el('div', { className: 'susun' }, rangka());

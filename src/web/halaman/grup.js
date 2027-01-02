@@ -1,5 +1,5 @@
 /* global window */
-/** Grup & Chat: penjaga, sambutan, kata kasar, balasan otomatis, jadwal, dan buka tutup grup. */
+/** Penjaga grup: penjaga, sambutan, kata kasar, balasan otomatis, jadwal, dan buka tutup grup. */
 import { INFO, api, baris, catatan, el, isian, jalankan, nilai, panel, pesan, saklar, tabel, teks, tombol, waktu } from '../alat.js';
 import { S, halamanBot, tanda } from '../inti.js';
 
@@ -51,7 +51,7 @@ function riwayatAudio() {
 const pilihTema = (terpilih) => el('div', { className: 'pilih tema' }, INFO.tema.map(({ id, nama }) => el('label', {}, el('input', { type: 'radio', name: 'tema', value: id, checked: id === terpilih }),
   el('span', {}, el('img', { src: `/tema-juara?tema=${id}`, alt: `Contoh tema ${nama}`, loading: 'lazy', width: 1000, height: 886 }), teks('b', nama)))));
 
-export const grup = () => halamanBot('Grup & Chat', 'Setelan di sini sama dengan yang diubah lewat perintah di grup.', async () => {
+export const grup = () => halamanBot('Penjaga grup', 'Setelan di sini sama dengan yang diubah lewat perintah di grup.', async () => {
   const wadah = el('div', { className: 'susun' });
   await muat();
   return wadah;
@@ -97,14 +97,14 @@ export const grup = () => halamanBot('Grup & Chat', 'Setelan di sini sama dengan
       !item.admin && catatan('Bot belum jadi admin di grup ini. Jadikan admin supaya bisa menghapus pesan, mengeluarkan anggota, dan membuka atau menutup grup.', 'perlu'),
       panel(teks('h2', 'Buka atau tutup grup sekarang'), baris(tombol('Buka grup', pintu(true), ''), tombol('Tutup grup', pintu(false)))),
       panel(teks('h2', 'Penjaga dan otomatis'), el('div', { className: 'dua' }, el('div', {}, pilihan.slice(0, 11)), el('div', {}, pilihan.slice(11)))),
-      form('Tema Top Global', 'tema', (f) => ({ tema: nilai(f, 'tema') }), teks('p', 'Kartu yang dikirim saat anggota mengetik !topglobal level, !topglobal koin, atau !topglobal chat.'), pilihTema(detail.temaJuara)),
+      form('Kartu Top Global', 'tema', (f) => ({ tema: nilai(f, 'tema') }), teks('p', 'Kartu yang dikirim saat anggota mengetik !topglobal level, !topglobal koin, atau !topglobal chat.'), pilihTema(detail.temaJuara)),
       el('div', { className: 'dua' },
         form('Banner sambutan dan perpisahan', 'pesan', (f) => ({ sambutan: nilai(f, 'sambutan'), perpisahan: nilai(f, 'perpisahan'), aturan: nilai(f, 'aturan') }),
           isian('sambutan', 'Sambutan', { tag: 'textarea', value: detail.sambutan, maxLength: 1000 }, '{name} diganti nama anggota, {group} diganti nama grup.'),
           isian('perpisahan', 'Perpisahan', { tag: 'textarea', value: detail.perpisahan, maxLength: 1000 }), isian('aturan', 'Aturan grup', { tag: 'textarea', value: detail.aturan, maxLength: 2000 })),
-        form('Auto Responder', 'balasan', (f) => ({ kata: nilai(f, 'pemicu'), jawaban: nilai(f, 'jawaban') }), balasan,
+        form('Balasan otomatis', 'balasan', (f) => ({ kata: nilai(f, 'pemicu'), jawaban: nilai(f, 'jawaban') }), balasan,
           isian('pemicu', 'Kalau ada yang menulis', { required: true, maxLength: 60 }), isian('jawaban', 'Bot membalas', { tag: 'textarea', required: true, maxLength: 1000 })),
-        form(`Bad Word (${detail.kata.length} kata)`, 'kata', (f) => ({ kata: nilai(f, 'kata') }), isian('kata', 'Daftar kata', { tag: 'textarea', rows: 8, value: detail.kata.join(', ') }, 'Pisahkan dengan koma atau baris baru, paling banyak 1000 kata. Nyalakan Anti kata kasar supaya dipakai.')),
+        form(`Kata kasar (${detail.kata.length} kata)`, 'kata', (f) => ({ kata: nilai(f, 'kata') }), isian('kata', 'Daftar kata', { tag: 'textarea', rows: 8, value: detail.kata.join(', ') }, 'Pisahkan dengan koma atau baris baru, paling banyak 1000 kata. Nyalakan Anti kata kasar supaya dipakai.')),
         el('div', { className: 'susun' },
           form('Jadwal buka dan tutup', 'jadwal', (f) => ({ aktif: jalan.kotak.checked, buka: nilai(f, 'buka'), tutup: nilai(f, 'tutup') }), jalan,
             el('div', { className: 'dua' }, isian('buka', 'Buka jam', { type: 'time', value: detail.jadwal.buka }), isian('tutup', 'Tutup jam', { type: 'time', value: detail.jadwal.tutup })), teks('small', 'Waktu WIB.')),

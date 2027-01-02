@@ -1,58 +1,63 @@
 /* global document, location */
-/** Dashboard, Terminal, Buat Bot, dan Profil. */
-import { INFO, api, baris, catatan, contohMenu, el, isian, jalankan, nilai, panel, pesan, pilihan, samar, tabel, teks, tombol, waktu } from '../alat.js';
-import { PAKET, S, botDari, drafBaru, halaman, hitung, kartuBot, keluar, kosong, pilihBot, terima, ubah, wadahHidup, STATUS, tanda } from '../inti.js';
+/** Beranda, Kendali, Buat bot, dan Profil. */
+import { INFO, api, baris, catatan, contohMenu, el, isian, jalankan, karcis, nilai, panel, pesan, pilihan, samar, tabel, teks, tombol, waktu } from '../alat.js';
+import { PAKET, S, botDari, drafBaru, halaman, hitung, kartuBot, keluar, kosong, pilihBot, terima, ubah, wadahHidup, STATUS, tanda, tandaBot } from '../inti.js';
 
 const ribu = (angka) => Number(angka).toLocaleString('id-ID');
 
+/** Tujuh baris, satu per hari. Hari ini diberi warna utama. */
 export function grafik(harian, ambil) {
   const puncak = Math.max(1, ...harian.map(ambil));
-  return el('div', { className: 'grafik' }, harian.map((hari) => {
-    const bar = el('i');
-    bar.style.height = `${(ambil(hari) / puncak) * 126}px`;
-    return el('div', {}, teks('span', ambil(hari)), bar, teks('span', new Date(`${hari.tanggal}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'short' })));
+  return el('ul', { className: 'grafik' }, harian.map((hari) => {
+    const batang = el('i');
+    batang.style.width = `${(ambil(hari) / puncak) * 100}%`;
+    return el('li', {}, teks('span', new Date(`${hari.tanggal}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'short' })), batang, teks('span', ribu(ambil(hari))));
   }));
 }
 export const angka = (nilaiTampil, ket) => panel(teks('small', ket), teks('div', nilaiTampil, 'angka'));
 
-export function dashboard() {
-  const sapa = ['Selamat malam', 'Selamat pagi', 'Selamat siang', 'Selamat sore'][[4, 11, 15, 18].filter((jam) => new Date().getHours() >= jam).length % 4];
+/** Sisa masa aktif dalam satuan yang paling mudah dibaca: [angka, satuan]. */
+function sisa(ms) {
+  const jam = ms / 3_600_000;
+  return jam >= 48 ? [Math.floor(jam / 24), 'hari lagi'] : jam >= 1 ? [Math.floor(jam), 'jam lagi'] : [Math.max(1, Math.ceil(jam * 60)), 'menit lagi'];
+}
+
+/** Karcis besar: satu bot, kuotanya, dan sisa masa aktifnya. */
+function karcisBot(bot, data) {
+  const isiUkur = el('i');
+  isiUkur.style.width = `${Math.min(100, (bot.hariIni / INFO.kuota) * 100)}%`;
+  const aktif = bot.sampai > data.sekarang;
+  const [jumlah, satuan] = aktif ? sisa(bot.sampai - data.sekarang) : ['0', 'hari'];
+  return karcis([tandaBot(bot), teks('h2', bot.nama), teks('small', samar(bot.nomor)), el('div', { className: 'ukur' }, isiUkur), teks('small', `${ribu(bot.hariIni)} dari ${ribu(INFO.kuota)} perintah hari ini`)],
+    [teks('small', aktif ? bot.paket || 'Paket' : 'Tidak aktif'), teks('div', jumlah, 'angka'), teks('b', satuan)], 'besar');
+}
+
+export function beranda() {
   const gambar = () => {
     const { data } = S;
-    const hasil = [];
     const { pengumuman } = data;
+    const hasil = [];
     if (pengumuman && localStorage.getItem('pengumuman') !== String(pengumuman.at)) {
       hasil.push(el('div', { className: 'panel gelap' }, el('div', { className: 'baris ujung' }, teks('p', pengumuman.teks), tombol('Tutup', () => { localStorage.setItem('pengumuman', pengumuman.at); S.perbarui?.(); }))));
     }
+    if (!data.mesin) hasil.push(catatan('Mesin bot belum siap. Bot bisa dibuat setelah server selesai menyala.', 'perlu'));
     const bot = botDari(S.bot);
-    if (!bot) return [...hasil, kosong(`Mulai dengan trial gratis ${INFO.trialJam} jam. Yang dibutuhkan hanya satu nomor WhatsApp.`), layanan(data, null)];
-    const isiUkur = el('i');
-    isiUkur.style.width = `${Math.min(100, (bot.hariIni / INFO.kuota) * 100)}%`;
-    hasil.push(el('div', { className: 'empat' },
-      angka((STATUS[bot.status] || [bot.status])[0], 'Status bot'), angka(`${ribu(bot.hariIni)} / ${ribu(INFO.kuota)}`, 'Kuota hari ini'), angka(bot.sampai > data.sekarang ? bot.paket || '-' : 'Tidak aktif', 'Paket'), angka(samar(bot.nomor), 'Nomor bot')),
-    el('div', { className: 'dua' },
-      panel(teks('h2', 'Pemakaian hari ini'), el('div', { className: 'ukur' }, isiUkur), teks('p', `${ribu(bot.hariIni)} perintah dipakai. Kuota kembali penuh setiap pukul 00.00 WIB.`), bot.sampai > data.sekarang && teks('small', `Masa aktif sampai ${waktu(bot.sampai)}.`)),
-      layanan(data, bot)),
-    el('div', { className: 'dua' }, panel(teks('h2', '7 hari terakhir'), grafik(bot.pakai.harian, (hari) => hari.jumlah)),
-      panel(teks('h2', 'Perintah terlaris'), bot.pakai.teratas.length
+    if (!bot) return [...hasil, kosong(`Mulai dengan trial gratis ${INFO.trialJam} jam. Yang dibutuhkan hanya satu nomor WhatsApp.`)];
+    hasil.push(karcisBot(bot, data));
+    const perlu = data.bot.filter((item) => STATUS[item.status]?.[1] === 'perlu' || item.order);
+    if (perlu.length) hasil.push(teks('h2', 'Selesaikan dulu'), ...perlu.map((item) => kartuBot(item, { kendali: false })));
+    hasil.push(el('div', { className: 'timpang' }, panel(teks('h2', 'Perintah dipakai minggu ini'), grafik(bot.pakai.harian, (hari) => hari.jumlah), teks('small', 'Kuota kembali penuh setiap pukul 00.00 WIB.')),
+      panel(teks('h2', 'Paling sering'), bot.pakai.teratas.length
         ? el('ul', { className: 'daftar' }, bot.pakai.teratas.map(({ nama, jumlah }) => el('li', { className: 'baris ujung' }, teks('b', `!${nama}`), teks('span', `${ribu(jumlah)} kali`))))
         : teks('p', `Belum ada. Kirim ${bot.prefix}menu ke nomor bot untuk mencoba.`))));
-    const perlu = data.bot.filter((item) => STATUS[item.status]?.[1] === 'perlu' || item.order);
-    if (perlu.length) hasil.push(teks('h2', 'Perlu tindakan'), ...perlu.map((item) => kartuBot(item, { kendali: false })));
-    hasil.push(panel(teks('h2', 'Aksi cepat'), baris([['terminal', 'Terminal'], ['commands', 'Commands'], ['grup', 'Grup & Chat'], ['settings', 'Settings'], ['profil', 'Profil']].map(([id, nama]) => el('a', { className: 'tombol polos', href: `#/${id}`, textContent: nama })))));
     return hasil;
   };
   const wadah = wadahHidup(() => [S.data.bot, S.data.mesin, S.bot, S.data.pengumuman, localStorage.getItem('pengumuman')], gambar);
-  halaman(`${sapa}${S.data.akun.username ? `, ${S.data.akun.username}` : ''}`, `Ringkasan bot WhatsApp kamu di ${INFO.brand}.`, pilihBot(S.data.bot, () => S.perbarui?.()), wadah);
+  halaman(S.data.akun.username ? `Halo, ${S.data.akun.username}` : 'Halo', '', pilihBot(S.data.bot, () => S.perbarui?.()), wadah);
   hitung();
 }
-function layanan(data, bot) {
-  const butir = (nama, baik, label) => el('li', { className: 'baris ujung' }, teks('b', nama), tanda(label, baik ? 'nyala' : 'perlu'));
-  return panel(teks('h2', 'Status layanan'), el('ul', { className: 'daftar' }, butir('Bot Engine', data.mesin, data.mesin ? 'Berjalan' : 'Menunggu'),
-    butir('Koneksi WhatsApp', bot?.status === 'aktif', bot?.status === 'aktif' ? 'Terhubung' : 'Idle'), butir('API v1', true, 'Siap')));
-}
 
-export function terminal() {
+export function kendali() {
   const log = el('div', { className: 'log', tabIndex: 0, role: 'log', 'aria-label': 'Log aktivitas bot' });
   const wadahLog = el('div', { className: 'susun' });
   const muatLog = async (button) => {
@@ -62,16 +67,16 @@ export function terminal() {
     log.replaceChildren(...(list.length ? list.map((item) => el('div', { className: item.level }, el('time', {}, new Date(item.at).toLocaleTimeString('id-ID')), ` ${item.pesan}`)) : ['Belum ada catatan.']));
   };
   const gambar = (list) => {
-    if (!list.length) return kosong('Slot bot kamu muncul di sini.');
+    if (!list.length) return kosong('Bot yang kamu buat muncul di sini.');
     return list.map((bot) => kartuBot(bot));
   };
   const hidup = wadahHidup(() => S.data.bot, gambar);
   if (S.data.bot.length) {
     const pilih = pilihBot(S.data.bot, () => void muatLog());
-    wadahLog.append(panel(el('div', { className: 'baris ujung' }, teks('h2', 'Log aktivitas'), baris(tombol('Muat ulang', muatLog), tombol('Bersihkan', async (b) => { if (await jalankan(b, () => api('atur/log-bersih', { nomor: S.bot }))) void muatLog(); }))), pilih || '', log));
+    wadahLog.append(panel(el('div', { className: 'baris ujung' }, teks('h2', 'Catatan aktivitas'), baris(tombol('Muat ulang', muatLog), tombol('Bersihkan', async (b) => { if (await jalankan(b, () => api('atur/log-bersih', { nomor: S.bot }))) void muatLog(); }))), pilih || '', log));
     void muatLog();
   }
-  halaman('Terminal', `${S.data.bot.length} dari ${INFO.maksBot} slot terpakai.`, baris(el('a', { className: 'tombol', href: '#/buat', textContent: 'Buat bot baru' })), hidup, wadahLog);
+  halaman('Kendali', `${S.data.bot.length} dari ${INFO.maksBot} bot terpakai.`, baris(el('a', { className: 'tombol', href: '#/buat', textContent: 'Buat bot baru' })), hidup, wadahLog);
   hitung();
 }
 
@@ -88,9 +93,9 @@ export function buat() {
       if (index + 1 === draf().langkah) item.setAttribute('aria-current', 'step');
       return item;
     }));
-    const form = el('form', { className: 'panel geser' });
+    const form = el('form', { className: 'panel' });
     const kembali = tombol('Kembali', () => pindah(draf().langkah - 1));
-    const contoh = el('div', { className: 'susun' });
+    const contoh = el('div', { className: 'obrolan' });
     const segarContoh = () => contoh.replaceChildren(...contohMenu(draf().nama.trim(), draf().paket === 'trial'), teks('small', draf().paket === 'trial' ? `Saat trial, tulisan di bawah menu dan di stiker tetap ${INFO.nama}.` : 'Dengan paket, tulisan di bawah menu dan di stiker ikut nama botmu.'));
     if (draf().langkah === 1) {
       form.append(teks('h2', 'Siapkan nama dan nomor'), isian('nama', 'Nama bot', { value: draf().nama, maxLength: 30, placeholder: INFO.nama, autocomplete: 'off', oninput: (event) => { draf().nama = event.target.value; segarContoh(); } }, 'Bisa diganti kapan saja.'),
@@ -101,7 +106,7 @@ export function buat() {
       form.onchange = () => { draf().paket = nilai(form, 'paket'); segarContoh(); };
       form.onsubmit = (event) => { event.preventDefault(); pindah(3); };
     } else if (draf().langkah === 3) {
-      form.append(teks('h2', 'Cara menyambungkan'), pilihan('cara', [{ id: 'kode', judul: 'Kode pairing 8 digit', ket: 'Cukup satu HP' }, { id: 'qr', judul: 'Scan QR', ket: 'Buka web ini di layar lain' }], draf().cara),
+      form.append(teks('h2', 'Cara menyambungkan'), pilihan('cara', [{ id: 'kode', judul: 'Kode 8 digit', ket: 'Cukup satu HP' }, { id: 'qr', judul: 'Scan QR', ket: 'Buka web ini di layar lain' }], draf().cara),
         el('label', { className: 'setuju' }, el('input', { type: 'checkbox', required: true }), el('span', {}, `Nomor ${draf().nomor} milik saya. Saya tahu server bisa membaca dan mengirim pesan dari nomor ini, dan WhatsApp bisa memblokirnya.`)),
         baris(teks('button', 'Sambungkan'), kembali));
       form.onchange = () => { draf().cara = nilai(form, 'cara'); };
@@ -112,7 +117,7 @@ export function buat() {
     } else {
       const angkaNomor = draf().nomor.replace(/\D/g, '').replace(/^0/, '62');
       const hidup = wadahHidup(() => botDari(angkaNomor) || null, (item) => (item ? kartuBot(item, { kendali: false }) : teks('p', 'Bot tidak ditemukan. Ulangi dari awal.')));
-      wadah.replaceChildren(tahap, hidup, baris(el('a', { className: 'tombol', href: '#/terminal', textContent: 'Selesai' }), tombol('Buat bot lain', () => { S.draf = drafBaru(); buat(); })));
+      wadah.replaceChildren(tahap, hidup, baris(el('a', { className: 'tombol', href: '#/kendali', textContent: 'Selesai' }), tombol('Buat bot lain', () => { S.draf = drafBaru(); buat(); })));
       hitung();
       return;
     }
@@ -143,19 +148,19 @@ export function profil() {
   };
   wadahToken.id = 'token-baru';
   halaman('Profil', 'Data akun dan cara masuk.',
-    el('div', { className: 'panel' }, baris(el('div', { className: 'avatar', 'aria-hidden': 'true' }, (akun.username || INFO.brand)[0].toUpperCase()), el('div', { className: 'rapat' }, teks('h2', akun.username || 'Belum ada username'), teks('span', akun.email || samar(nomor), 'ket')), tanda({ owner: 'Owner', admin: 'Admin', user: 'User' }[akun.peran], 'nyala')),
+    el('div', { className: 'panel' }, baris(el('div', { className: 'avatar', 'aria-hidden': 'true' }, (akun.username || INFO.brand)[0].toUpperCase()), el('div', { className: 'rapat' }, teks('h2', akun.username || 'Belum ada username'), teks('span', akun.email || samar(nomor), 'ket')), tanda({ owner: 'Owner', admin: 'Admin', user: 'Pengguna' }[akun.peran], 'nyala')),
       tabel(['Nomor WhatsApp', 'Bot', 'Paket aktif', 'Bergabung'], [[samar(nomor), `${bot.length} dari ${INFO.maksBot}`, aktif.length ? [...new Set(aktif.map((item) => item.paket))].join(', ') : 'Tidak ada', waktu(akun.dibuat, false)]], '')),
     el('div', { className: 'dua' },
       el('form', { className: 'panel', onsubmit: kirim('akun/username', (f) => ({ username: nilai(f, 'username') }), 'Username disimpan.') }, teks('h2', 'Username'), isian('username', 'Username', { value: akun.username, required: true, minLength: 3, maxLength: 30, autocomplete: 'username' }, '3 sampai 30 karakter. Bisa dipakai untuk masuk dengan kata sandi.'), el('div', {}, teks('button', 'Simpan username'))),
       el('form', { className: 'panel', onsubmit: kirim('akun/sandi', (f) => ({ lama: nilai(f, 'sandi-lama'), baru: nilai(f, 'sandi-baru') }), 'Kata sandi disimpan.') }, teks('h2', akun.sandi ? 'Ganti kata sandi' : 'Buat kata sandi'), akun.sandi && isian('sandi-lama', 'Kata sandi lama', { type: 'password', required: true, autocomplete: 'current-password' }), isian('sandi-baru', 'Kata sandi baru', { type: 'password', required: true, minLength: 8, autocomplete: 'new-password' }, 'Minimal 8 karakter.'), el('div', {}, teks('button', 'Simpan kata sandi'))),
       (INFO.google || akun.google) && panel(teks('h2', 'Akun Google'), teks('p', akun.google ? `Terhubung ke ${akun.email}.` : 'Hubungkan supaya bisa masuk dengan satu tekan.'),
         baris(akun.google ? tombol('Lepaskan Google', (b) => jalankan(b, async () => { terima(await api('akun/lepas-google', {})); pesan('Akun Google dilepas.'); profil(); })) : el('a', { className: 'tombol', href: '/auth/google?hubungkan=1', textContent: 'Hubungkan Google' }))),
-      panel(teks('h2', 'Token API'), teks('p', 'Dipakai untuk menghubungkan aplikasi lain. Token baru menggantikan yang lama.'), wadahToken, baris(tombol(akun.token ? 'Ganti token' : 'Buat token', (b) => jalankan(b, async () => { const baru = await api('akun/token', {}); terima(baru); tampilToken(baru.token); })), el('a', { href: '#/docs', textContent: 'Dokumentasi API' }))),
-      panel(teks('h2', 'Keluar'), teks('p', 'Keluar dari web tidak mematikan bot.'), baris(tombol('Logout', (b) => jalankan(b, async () => { await api('keluar', {}); keluar(); }), ''), tombol('Keluar dari semua perangkat', (b) => jalankan(b, async () => { await api('keluar-semua', {}); keluar(); }))))));
+      panel(teks('h2', 'Token API'), teks('p', 'Dipakai untuk menghubungkan aplikasi lain. Token baru menggantikan yang lama.'), wadahToken, baris(tombol(akun.token ? 'Ganti token' : 'Buat token', (b) => jalankan(b, async () => { const baru = await api('akun/token', {}); terima(baru); tampilToken(baru.token); })), el('a', { href: '#/api', textContent: 'Cara memakai API' }))),
+      panel(teks('h2', 'Keluar'), teks('p', 'Keluar dari web tidak mematikan bot.'), baris(tombol('Keluar', (b) => jalankan(b, async () => { await api('keluar', {}); keluar(); }), ''), tombol('Keluar dari semua perangkat', (b) => jalankan(b, async () => { await api('keluar-semua', {}); keluar(); }))))));
 }
 
 /** Akun Google baru: nomor WhatsApp harus dibuktikan sekali sebelum bisa membuat bot. */
 export function hubungkanNomor(formOtp) {
   halaman('Hubungkan nomor WhatsApp', `Kamu masuk sebagai ${S.data.akun.email}. Nomor WhatsApp dibutuhkan sebagai pemilik bot, cukup sekali.`,
-    el('div', { className: 'dua' }, panel(formOtp('hubungkan-nomor', (baru) => { terima(baru); location.hash = '#/dashboard'; }, 'Hubungkan')), el('div', { className: 'panel gelap' }, teks('h2', 'Kenapa perlu nomor?'), teks('p', 'Bot, paket, dan pembayaran dicatat atas nomor pemiliknya. Kalau nomormu sudah pernah dipakai di sini, botnya langsung muncul.'))));
+    el('div', { className: 'dua' }, panel(formOtp('hubungkan-nomor', (baru) => { terima(baru); location.hash = '#/beranda'; }, 'Hubungkan')), el('div', { className: 'panel gelap' }, teks('h2', 'Kenapa perlu nomor?'), teks('p', 'Bot, paket, dan pembayaran dicatat atas nomor pemiliknya. Kalau nomormu sudah pernah dipakai di sini, botnya langsung muncul.'))));
 }

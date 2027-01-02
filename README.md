@@ -163,9 +163,12 @@ JADIBOT_WEB_URL=https://bot.domain.com
 
 | Kelompok | Halaman |
 | --- | --- |
-| Utama | Dashboard, Profil, Terminal (Start, Stop, Restart, Logout, log), Buat Bot, Image Bot, Commands, Users, Grup & Chat, Sewa Group, Broadcast Status, Settings (fitur, identitas, menu, jadwal sholat, pesan, backup, reset), Changelog |
-| Layanan | List Bot, Beli Paket, Add On, Invoice dan voucher, Dokumentasi API |
-| Lainnya | Kirim Reaction, Panel Admin (owner dan admin) |
+| Beranda | Karcis bot: status, kuota, dan sisa masa aktif; pemakaian 7 hari |
+| Bot | Kendali (nyalakan, hentikan, putuskan, catatan), Perintah, Gambar menu, Pengaturan (layanan, nama dan watermark, gaya menu, jadwal sholat, pesan, cadangan, reset), Larangan, Buat bot |
+| Grup | Penjaga grup, Siaran status, Sewa grup, Reaksi saluran |
+| Toko | Paket, Tambahan, Tagihan dan voucher |
+| Akun | Profil, Semua bot, API, Yang baru |
+| Admin | Panel Admin, hanya untuk owner dan admin |
 | Belum tersedia | Music & Canvas, Store Menu (Pterodactyl), AI Agent |
 
 Panel berjalan di proses yang sama dengan bot dan memakai database yang sama (`data/db.json`), jadi `!jadibot` di chat dan panel selalu sinkron dan cukup satu port. Berkas tampilannya ada di `src/web/`, servernya di `src/services/jadibot/web*.js`.

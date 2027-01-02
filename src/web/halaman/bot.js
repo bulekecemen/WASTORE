@@ -1,10 +1,9 @@
 /* global confirm */
-/** Halaman pengaturan satu bot: gambar, perintah, pengguna, siaran, sewa, reaksi, dan settings. */
+/** Halaman pengaturan satu bot: gambar, perintah, pengguna, siaran, sewa, reaksi, dan pengaturan. */
 import { INFO, api, baris, catatan, el, isian, jalankan, nilai, panel, pesan, pilihan, saklar, tabel, teks, tombol, unggah, waktu } from '../alat.js';
 import { halamanBot, pilihGrup, terima } from '../inti.js';
-import { segera } from './layanan.js';
 
-export const gambar = () => halamanBot('Image Bot', 'Gambar yang tampil di atas menu botmu.', (atur, simpan, bot, muat) => {
+export const gambar = () => halamanBot('Gambar menu', 'Gambar yang tampil di atas menu botmu.', (atur, simpan, bot, muat) => {
   const pasang = (file) => jalankan(null, async () => {
     if (file.size > 5242880) throw new Error('Gambar paling besar 5 MB.');
     pesan('Mengunggah gambar.');
@@ -27,7 +26,7 @@ export const gambar = () => halamanBot('Image Bot', 'Gambar yang tampil di atas 
     panel(teks('h2', 'Ganti gambar'), unggah(['Pilih atau tarik gambar ke sini', 'JPG, PNG, atau WEBP. Paling besar 5 MB.'], 'image/jpeg,image/png,image/webp', pasang))), cari];
 });
 
-export const commands = () => halamanBot('Commands', 'Nyalakan atau matikan perintah di bot ini. Pemilik bot selalu bisa memakai semuanya.', (atur, simpan) => {
+export const perintah = () => halamanBot('Perintah', 'Nyalakan atau matikan perintah di bot ini. Pemilik bot selalu bisa memakai semuanya.', (atur, simpan) => {
   const mati = new Set(atur.perintah.filter((item) => !item.aktif).map((item) => item.cmd));
   let awal = [...mati].sort().join();
   let menu = '';
@@ -59,15 +58,15 @@ export const commands = () => halamanBot('Commands', 'Nyalakan atau matikan peri
   return [hitungan, isian('cari-perintah', 'Cari perintah', { type: 'search', placeholder: 'contoh: stiker', oninput: (event) => { kata = event.target.value.toLowerCase().replace(/^[.!#$/]/, '').trim(); gambarDaftar(); } }), chip, el('div', {}, tombolSimpan), daftar];
 });
 
-export const users = () => halamanBot('Users', 'Orang yang tidak boleh memakai bot ini. Pesannya diabaikan tanpa balasan.', (atur, simpan, bot, muat) => {
+export const larangan = () => halamanBot('Larangan', 'Orang yang tidak boleh memakai bot ini. Pesannya diabaikan tanpa balasan.', (atur, simpan, bot, muat) => {
   const form = el('form', { className: 'panel' }, teks('h2', 'Larang nomor'), isian('target', 'Nomor WhatsApp', { type: 'tel', required: true, placeholder: '081234567890' }), el('div', {}, teks('button', 'Larang')));
   form.onsubmit = async (event) => { event.preventDefault(); if (await simpan('larang', { target: nilai(form, 'target') }, event.submitter, 'Nomor dilarang memakai bot.')) await muat(); };
   return el('div', { className: 'dua' }, form, panel(teks('h2', `Dilarang (${atur.larang.length})`), atur.larang.length
     ? el('ul', { className: 'daftar' }, atur.larang.map((target) => el('li', { className: 'baris ujung' }, teks('span', target), tombol('Izinkan lagi', async (b) => { if (await simpan('larang', { target, hapus: true }, b, 'Nomor diizinkan lagi.')) await muat(); }, 'teks'))))
-    : teks('p', 'Belum ada. Semua orang boleh memakai bot sesuai mode di Settings.')));
+    : teks('p', 'Belum ada. Semua orang boleh memakai bot sesuai mode di Pengaturan.')));
 });
 
-export const siaran = () => halamanBot('Broadcast Status', 'Kirim status ke grup yang diikuti bot. Status tampil 24 jam.', async (atur, simpan, bot, muat) => {
+export const siaran = () => halamanBot('Siaran status', 'Kirim status ke grup yang diikuti bot. Status tampil 24 jam.', async (atur, simpan, bot, muat) => {
   const grup = await pilihGrup(atur.nomor);
   let media = null;
   const hitungan = teks('small', '0 dari 1000 karakter');
@@ -91,7 +90,7 @@ export const siaran = () => halamanBot('Broadcast Status', 'Kirim status ke grup
   return [form, panel(el('div', { className: 'baris ujung' }, teks('h2', 'Riwayat'), tombol('Muat ulang', muat)), tabel(['Waktu', 'Teks', 'Terkirim', 'Gagal', 'Status'], atur.siaran.map((item, index) => [waktu(item.at), item.teks || 'Media', `${item.ok} dari ${item.total}`, String(item.gagal), item.selesai ? 'Selesai' : index === 0 && atur.mengirim ? 'Dikirim' : 'Terputus']), 'Belum ada siaran.'))];
 }, { online: true });
 
-export const sewa = () => halamanBot('Sewa Group', 'Bot keluar sendiri dari grup saat masa sewanya habis.', async (atur, simpan, bot, muat) => {
+export const sewa = () => halamanBot('Sewa grup', 'Bot keluar sendiri dari grup saat masa sewanya habis.', async (atur, simpan, bot, muat) => {
   const list = (await jalankan(null, () => api(`grup?nomor=${atur.nomor}`))) || [];
   const pilih = isian('grup-sewa', 'Grup yang sudah diikuti bot', { tag: 'select' });
   pilih.querySelector('select').append(el('option', { value: '', textContent: 'Pilih grup' }), ...list.map((item) => el('option', { value: item.id, textContent: item.nama })));
@@ -102,19 +101,19 @@ export const sewa = () => halamanBot('Sewa Group', 'Bot keluar sendiri dari grup
     baris(tombol('Tambah 30 hari', (b) => kirim({ grup: item.grup, hari: 30 }, b, 'Masa sewa diperpanjang.')), tombol('Hapus masa sewa', async (b) => { if (confirm(`Hapus masa sewa ${item.nama}? Bot tetap di grup tanpa batas waktu.`) && (await simpan('sewa-hapus', { grup: item.grup }, b, 'Masa sewa dihapus.'))) await muat(); }, 'teks'))))) : teks('p', 'Belum ada grup sewa.')));
 }, { online: true });
 
-export const reaksi = () => halamanBot('Kirim Reaction', 'Beri reaksi ke pesan saluran WhatsApp memakai nomor botmu.', (atur, simpan) => {
+export const reaksi = () => halamanBot('Reaksi saluran', 'Beri reaksi ke pesan saluran WhatsApp memakai nomor botmu.', (atur, simpan) => {
   const form = el('form', { className: 'panel' }, isian('link-pesan', 'Link pesan saluran', { required: true, placeholder: 'https://whatsapp.com/channel/xxxx/123' }, 'Di saluran, tahan pesannya lalu pilih Salin link.'), isian('emoji', 'Emoji', { required: true, value: '❤️', maxLength: 12 }),
     baris(['❤️', '👍', '😂', '😮', '🙏', '🔥'].map((emoji) => tombol(emoji, () => { form.querySelector('#emoji').value = emoji; }))), el('div', {}, teks('button', 'Kirim reaksi')), teks('small', 'Satu nomor bot hanya bisa memberi satu reaksi per pesan.'));
   form.onsubmit = (event) => { event.preventDefault(); void simpan('reaksi', { link: nilai(form, 'link-pesan'), emoji: nilai(form, 'emoji') }, event.submitter, 'Reaksi terkirim.'); };
   return form;
 }, { online: true });
 
-// ---------- Settings ----------
-const TAB = ['Fitur', 'Identitas', 'Menu Style', 'Jadwal Sholat', 'Pesan', 'AI Agent', 'Backup', 'Danger Zone'];
+// ---------- Pengaturan ----------
+const TAB = ['Layanan', 'Nama dan watermark', 'Gaya menu', 'Jadwal sholat', 'Pesan', 'Cadangan', 'Reset'];
 const NAMA_PESAN = { mati: 'Perintah dimatikan', grup: 'Hanya melayani grup', pribadi: 'Hanya melayani chat pribadi', owner: 'Hanya melayani owner', kuota: 'Kuota harian habis', tarhim: '5 menit sebelum sholat', sholat: 'Waktu sholat tiba' };
 let tabAktif = TAB[0];
 
-export const settings = () => halamanBot('Settings', 'Pengaturan berlaku untuk bot yang dipilih saja.', (atur, simpan, bot, muat) => {
+export const pengaturan = () => halamanBot('Pengaturan', 'Pengaturan berlaku untuk bot yang dipilih saja.', (atur, simpan, bot, muat) => {
   const wadah = el('div', { className: 'susun' });
   const tab = el('div', { className: 'tab', role: 'group', 'aria-label': 'Bagian pengaturan' });
   let { aturan } = atur;
@@ -134,22 +133,22 @@ export const settings = () => halamanBot('Settings', 'Pengaturan berlaku untuk b
     await saat?.();
   };
   const bagian = {
-    Fitur: () => {
-      const form = el('form', { className: 'panel' }, teks('h2', 'Siapa yang dilayani'), pilihan('mode', [{ id: 'semua', judul: 'Public Mode', ket: 'Grup dan chat pribadi' }, { id: 'grup', judul: 'Hanya Grup' }, { id: 'pribadi', judul: 'Hanya Private' }, { id: 'owner', judul: 'Owner Only', ket: 'Hanya kamu' }], aturan.mode),
+    Layanan: () => {
+      const form = el('form', { className: 'panel' }, teks('h2', 'Siapa yang dilayani'), pilihan('mode', [{ id: 'semua', judul: 'Semua orang', ket: 'Di grup dan chat pribadi' }, { id: 'grup', judul: 'Hanya di grup' }, { id: 'pribadi', judul: 'Hanya chat pribadi' }, { id: 'owner', judul: 'Hanya saya', ket: 'Orang lain diabaikan' }], aturan.mode),
         teks('h2', 'Tanda perintah'), pilihan('prefix', atur.daftarPrefix.map((id) => ({ id, judul: id, ket: `${id}menu` })), atur.prefix), teks('small', 'Tanda ini yang ditampilkan di menu. Tanda lain tetap dikenali bot.'), el('div', {}, teks('button', 'Simpan')));
       form.onsubmit = (event) => { event.preventDefault(); void simpanAturan({ mode: nilai(form, 'mode'), prefix: nilai(form, 'prefix') }, event.submitter); };
-      return [form, panel(teks('h2', 'Otomatis'), el('div', {}, [['antiCall', 'Anti Call', 'Tolak panggilan masuk ke nomor bot.'], ['autoRead', 'Auto Read', 'Tandai pesan masuk sebagai sudah dibaca.'], ['autoBio', 'Auto Bio', 'Ganti bio nomor bot tiap 30 menit. Bio lamamu akan tertimpa.']].map(([id, nama, ket]) => saklar(nama, ket, aturan[id], (nyala, input) => simpanAturan({ [id]: nyala }, input)))))];
+      return [form, panel(teks('h2', 'Otomatis'), el('div', {}, [['antiCall', 'Tolak telepon', 'Tolak panggilan masuk ke nomor bot.'], ['autoRead', 'Tandai dibaca', 'Tandai pesan masuk sebagai sudah dibaca.'], ['autoBio', 'Bio otomatis', 'Ganti bio nomor bot tiap 30 menit. Bio lamamu akan tertimpa.']].map(([id, nama, ket]) => saklar(nama, ket, aturan[id], (nyala, input) => simpanAturan({ [id]: nyala }, input)))))];
     },
-    Identitas: () => el('form', { className: 'panel', onsubmit: kirim('identitas', (f) => ({ nama: nilai(f, 'nama-bot'), footer: nilai(f, 'footer'), pack: nilai(f, 'pack'), pembuat: nilai(f, 'pembuat') }), async () => terima(await api('bot'))) },
+    'Nama dan watermark': () => el('form', { className: 'panel', onsubmit: kirim('identitas', (f) => ({ nama: nilai(f, 'nama-bot'), footer: nilai(f, 'footer'), pack: nilai(f, 'pack'), pembuat: nilai(f, 'pembuat') }), async () => terima(await api('bot'))) },
       atur.trial && catatan(`Selama trial, watermark di menu dan stiker tetap ${INFO.nama}. Isian di bawah disimpan dan langsung dipakai setelah membeli paket.`, 'perlu'),
       el('div', { className: 'dua' }, isian('nama-bot', 'Nama bot', { value: atur.namaAsli, maxLength: 30, placeholder: INFO.nama }), isian('footer', 'Watermark menu', { value: atur.identitas.footer, maxLength: 30, placeholder: 'Ikut nama bot' }), isian('pack', 'Nama pack stiker', { value: atur.identitas.pack, maxLength: 30, placeholder: 'Ikut nama bot' }), isian('pembuat', 'Pembuat stiker', { value: atur.identitas.pembuat, maxLength: 30, placeholder: 'Ikut nama bot' })),
       el('div', {}, teks('button', 'Simpan identitas'))),
-    'Menu Style': () => {
-      const form = el('form', { className: 'panel' }, teks('h2', 'Gaya menu'), pilihan('gaya', [{ id: 'klasik', judul: 'Klasik', ket: 'Kartu teks dengan gambar dan daftar menu' }, { id: 'v2', judul: 'Menu V2', ket: 'Kartu bergambar dengan jam, cuaca, dan tips' }], aturan.gayaMenu), teks('small', 'Dipakai saat orang mengetik menu.'), baris(teks('button', 'Simpan'), el('a', { href: '#/image', textContent: 'Ganti gambar menu' })));
+    'Gaya menu': () => {
+      const form = el('form', { className: 'panel' }, teks('h2', 'Gaya menu'), pilihan('gaya', [{ id: 'klasik', judul: 'Klasik', ket: 'Kartu teks dengan gambar dan daftar menu' }, { id: 'v2', judul: 'Bergambar', ket: 'Kartu bergambar dengan jam, cuaca, dan tips' }], aturan.gayaMenu), teks('small', 'Dipakai saat orang mengetik menu.'), baris(teks('button', 'Simpan'), el('a', { href: '#/gambar', textContent: 'Ganti gambar menu' })));
       form.onsubmit = (event) => { event.preventDefault(); void simpanAturan({ gayaMenu: nilai(form, 'gaya') }, event.submitter); };
       return form;
     },
-    'Jadwal Sholat': async () => {
+    'Jadwal sholat': async () => {
       const grup = bot.status === 'aktif' ? await pilihGrup(atur.nomor, atur.sholat.grup) : null;
       const kota = isian('kota', 'Kota', { tag: 'select' });
       kota.querySelector('select').append(...atur.kota.map((nama) => el('option', { value: nama, textContent: nama })));
@@ -161,12 +160,11 @@ export const settings = () => halamanBot('Settings', 'Pengaturan berlaku untuk b
     },
     Pesan: () => {
       const form = el('form', { className: 'panel', onsubmit: kirim('pesan', (f) => Object.fromEntries(Object.keys(atur.pesanBawaan).map((id) => [id, nilai(f, `pesan-${id}`)]))) }, teks('h2', 'Pesan bot'),
-        Object.entries(atur.pesanBawaan).map(([id, bawaan]) => el('div', {}, isian(`pesan-${id}`, NAMA_PESAN[id] || id, { tag: 'textarea', value: atur.pesan[id] || bawaan, maxLength: 1000 }), tombol('Gunakan default', () => { form.querySelector(`#pesan-${id}`).value = bawaan; }, 'teks'))),
+        Object.entries(atur.pesanBawaan).map(([id, bawaan]) => el('div', {}, isian(`pesan-${id}`, NAMA_PESAN[id] || id, { tag: 'textarea', value: atur.pesan[id] || bawaan, maxLength: 1000 }), tombol('Pakai bawaan', () => { form.querySelector(`#pesan-${id}`).value = bawaan; }, 'teks'))),
         catatan('Kata yang diganti otomatis: {botname} {user} {time} {date}. Khusus pesan sholat: {prayer} {city} {time} {botname}.'), el('div', {}, teks('button', 'Simpan semua pesan')));
       return form;
     },
-    'AI Agent': () => segera('AI Agent', 'Membutuhkan API key layanan AI berbayar. Perintah AI yang sudah ada di menu bot tetap bisa dipakai.'),
-    Backup: () => [panel(teks('h2', 'Unduh cadangan'), teks('p', 'Berisi nama, aturan, pesan, perintah, larangan, dan pengaturan grup bot ini. Sesi WhatsApp tidak ikut, jadi aman disimpan.'), el('div', {}, el('a', { className: 'tombol', href: `/api/cadangan?nomor=${atur.nomor}`, download: '', textContent: 'Unduh cadangan' }))),
+    Cadangan: () => [panel(teks('h2', 'Unduh cadangan'), teks('p', 'Berisi nama, aturan, pesan, perintah, larangan, dan pengaturan grup bot ini. Sesi WhatsApp tidak ikut, jadi aman disimpan.'), el('div', {}, el('a', { className: 'tombol', href: `/api/cadangan?nomor=${atur.nomor}`, download: '', textContent: 'Unduh cadangan' }))),
       panel(teks('h2', 'Pulihkan cadangan'), teks('p', 'Pengaturan sekarang diganti isi berkas. Kalau berkasnya rusak, tidak ada yang berubah.'), unggah(['Pilih berkas cadangan', 'Berkas .json dari tombol di atas.'], 'application/json,.json', (file) => void jalankan(null, async () => {
         if (file.size > 4 * 1048576) throw new Error('Berkas terlalu besar.');
         let isiBerkas;
@@ -176,7 +174,7 @@ export const settings = () => halamanBot('Settings', 'Pengaturan berlaku untuk b
         pesan('Cadangan dipulihkan.');
         await muat();
       })))],
-    'Danger Zone': () => panel(teks('h2', 'Reset pengaturan'), teks('p', 'Nama, watermark, aturan, pesan, perintah, larangan, jadwal sholat, dan masa sewa grup kembali ke awal. Sesi WhatsApp, paket, dan pengaturan di tiap grup tidak dihapus.'),
+    Reset: () => panel(teks('h2', 'Reset pengaturan'), teks('p', 'Nama, watermark, aturan, pesan, perintah, larangan, jadwal sholat, dan masa sewa grup kembali ke awal. Sesi WhatsApp, paket, dan pengaturan di tiap grup tidak dihapus.'),
       el('div', {}, tombol('Reset pengaturan', async (b) => { if (confirm('Reset semua pengaturan bot ini? Tindakan ini tidak bisa dibatalkan.') && (await simpan('reset', {}, b, 'Pengaturan direset.'))) await muat(); }, 'bahaya')))
   };
   const tampil = async () => {
