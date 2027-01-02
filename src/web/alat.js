@@ -107,6 +107,23 @@ export function isian(id, label, props = {}, ket = '') {
   return el('div', {}, el('label', { for: id, textContent: label }), input, ket && teks('small', ket));
 }
 
+/** Isian kata sandi dengan tombol untuk melihatnya. */
+export function isianSandi(id, label, props = {}, ket = '') {
+  const kotak = isian(id, label, { type: 'password', required: true, autocomplete: 'current-password', ...props }, ket);
+  const input = kotak.querySelector('input');
+  const lihat = tombol('Lihat', () => {
+    const buka = input.type === 'password';
+    input.type = buka ? 'text' : 'password';
+    lihat.textContent = buka ? 'Sembunyikan' : 'Lihat';
+    input.focus();
+  }, 'teks');
+  lihat.setAttribute('aria-label', `Lihat atau sembunyikan ${label.toLowerCase()}`);
+  const wadah = el('div', { className: 'bungkus-sandi' });
+  input.replaceWith(wadah);
+  wadah.append(input, lihat);
+  return kotak;
+}
+
 export const pilihan = (nama, daftar, terpilih) =>
   el('div', { className: 'pilih' }, daftar.filter(Boolean).map(({ id, judul, ket }) =>
     el('label', {}, el('input', { type: 'radio', name: nama, value: id, checked: id === terpilih }), el('span', {}, teks('b', judul), ket))));

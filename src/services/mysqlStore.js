@@ -63,7 +63,7 @@ const field = (name) => `JSON_UNQUOTE(JSON_EXTRACT(isi, '$.${name}'))`;
 const time = (name) => `FROM_UNIXTIME(NULLIF(CAST(${field(name)} AS DECIMAL(20,0)), 0) / 1000)`;
 /** Tampilan siap baca. Kata sandi, token, dan sesi sengaja tidak ditampilkan. */
 const VIEWS = {
-  akun_web: `SELECT kunci AS id, ${field('nomor')} AS nomor, ${field('username')} AS username, ${field('email')} AS email, ${time('dibuat')} AS dibuat, ${time('masuk')} AS terakhir_masuk FROM ${TABLE} WHERE kelompok = 'akun'`,
+  akun_web: `SELECT kunci AS id, ${field('nomor')} AS nomor, ${field('nama')} AS nama, ${field('username')} AS username, ${field('email')} AS email, ${time('dibuat')} AS dibuat, ${time('masuk')} AS terakhir_masuk FROM ${TABLE} WHERE kelompok = 'akun'`,
   pengguna_bot: `SELECT SUBSTRING_INDEX(kunci, '@', 1) AS nomor, ${time('createdAt')} AS pertama_chat, ${time('lastSeenAt')} AS terakhir_chat FROM ${TABLE} WHERE kelompok = 'users'`,
   bot: `SELECT kunci AS nomor, ${field('botName')} AS nama, SUBSTRING_INDEX(${field('ownerJid')}, '@', 1) AS pemilik, ${field('plan')} AS paket, ${field('status')} AS status, ${time('expiresAt')} AS aktif_sampai FROM ${TABLE} WHERE kelompok = 'jbInstances'`,
   pembelian_paket: `SELECT kunci AS id, SUBSTRING_INDEX(${field('ownerJid')}, '@', 1) AS pembeli, ${field('number')} AS nomor_bot, ${field('paket')} AS paket, CAST(${field('harga')} AS DECIMAL(15,0)) AS harga, ${field('method')} AS cara, ${field('status')} AS status, ${time('createdAt')} AS dibuat, ${time('paidAt')} AS dibayar FROM ${TABLE} WHERE kelompok = 'jbOrders'`,

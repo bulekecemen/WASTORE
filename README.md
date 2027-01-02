@@ -175,7 +175,7 @@ Lonceng di kanan atas berisi fitur baru (`FITUR_BARU` di `src/pembaruan.js`), ma
 
 Panel berjalan di proses yang sama dengan bot dan memakai database yang sama (`data/db.json`), jadi `!jadibot` di chat dan panel selalu sinkron dan cukup satu port. Berkas tampilannya ada di `src/web/`, servernya di `src/services/jadibot/web*.js`.
 
-**Cara masuk.** Kode OTP WhatsApp, kata sandi (dibuat di Profil), atau Google. Akun Google baru diminta menghubungkan nomor WhatsApp sekali, karena pemilik bot dikenali dari nomornya. Sesi berlaku 7 hari dan tetap ada setelah bot dinyalakan ulang.
+**Cara masuk.** Kode OTP WhatsApp, kata sandi (dengan username, email, atau nomor), atau Google. Pendaftaran meminta nama, username, nomor WhatsApp aktif, email, dan kata sandi; nomornya dibuktikan dengan kode OTP, sedangkan email hanya dicatat dan tidak dibuktikan. Lupa kata sandi juga memakai kode OTP. Akun Google baru diminta menghubungkan nomor WhatsApp sekali, karena pemilik bot dikenali dari nomornya. Sesi berlaku 7 hari dan tetap ada setelah bot dinyalakan ulang.
 
 **Mengaktifkan login Google.**
 

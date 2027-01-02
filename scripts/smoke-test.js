@@ -9579,6 +9579,77 @@ await test('panel web 12: lonceng hanya berisi fitur baru, maintenance, dan peng
   }
 });
 
+await test('panel web 13: daftar dengan nama, username, nomor, email, dan lupa kata sandi', async () => {
+  const web = await openJbWeb();
+  const number = '6287700002131';
+  const form = { nama: '  Budi   Santoso ', username: 'budi.baru', nomor: '087700002131', email: 'Budi@Contoh.test', sandi: 'rahasia-baru-1' };
+  const lastCode = () => jbMainSent.at(-1).content.text.match(/\*(\d{6})\*/)[1];
+  const owned = () => Object.values(db.getSetting('web.akun')).filter((item) => item.nomor === number);
+  try {
+    const call = web.client('10.0.1.131');
+    jbMainSent.length = 0;
+    for (const change of [{ nama: 'B' }, { username: '1x' }, { nomor: '12' }, { email: 'bukan-email' }, { email: 'a@b' }, { email: '<b>@x.test' }, { sandi: 'pendek' }, { sandi: 'budi.baru', username: 'budi.baru' }]) {
+      assert.equal((await call('/api/daftar', { ...form, ...change })).status, 400, JSON.stringify(change));
+    }
+    assert.equal(jbMainSent.length, 0, 'kode tidak dikirim bila isian salah');
+    assert.equal((await call('/api/daftar', form)).json.nomor, number);
+    assert.equal(owned().length, 0, 'akun belum dibuat sebelum nomornya terbukti');
+    assert.equal((await call('/api/daftar/selesai', { ...form, kode: '000000' === lastCode() ? '111111' : '000000' })).status, 401);
+    assert.equal((await call('/api/daftar/selesai', { ...form, email: 'salah', kode: lastCode() })).status, 400);
+    const done = await call('/api/daftar/selesai', { ...form, kode: lastCode() });
+    assert.equal(done.status, 200, 'kode tidak hangus karena isian salah');
+    assert.deepEqual([done.json.akun.nama, done.json.akun.username, done.json.akun.email, done.json.akun.sandi, done.json.sudahAda], ['Budi Santoso', 'budi.baru', 'budi@contoh.test', true, false]);
+    assert.ok(!JSON.stringify(owned()).includes('rahasia-baru-1'));
+
+    for (const siapa of ['budi.baru', 'BUDI@contoh.test', '087700002131']) assert.equal((await web.client('10.0.1.132')('/api/masuk-sandi', { siapa, sandi: 'rahasia-baru-1' })).status, 200, siapa);
+    assert.equal((await web.client('10.0.1.132')('/api/masuk-sandi', { siapa: 'budi@contoh.test', sandi: 'salah-sekali' })).status, 401);
+
+    // Email tidak dibuktikan, jadi orang lain yang memakai email sama tidak bisa masuk ke akun ini atau menghalanginya.
+    const other = web.client('10.0.1.133');
+    const copy = { ...form, nomor: '087700002132', username: 'penyalin', sandi: 'sandi-penyalin' };
+    assert.equal((await other('/api/daftar', { ...copy, username: 'BUDI.baru' })).status, 400, 'username tidak boleh kembar');
+    await other('/api/daftar', copy);
+    await other('/api/daftar/selesai', { ...copy, kode: lastCode() });
+    const byEmail = async (sandi) => (await web.client('10.0.1.134')('/api/masuk-sandi', { siapa: 'budi@contoh.test', sandi })).json.akun.username;
+    assert.deepEqual([await byEmail('rahasia-baru-1'), await byEmail('sandi-penyalin')], ['budi.baru', 'penyalin']);
+
+    // Mendaftar lagi dengan nomor yang sama tidak menimpa data lama.
+    const web2 = await openJbWeb();
+    try {
+      const again = web2.client('10.0.1.135');
+      const change = { ...form, nama: 'Orang Lain', username: 'lain.lagi', sandi: 'sandi-pengganti' };
+      await again('/api/daftar', change);
+      const result = await again('/api/daftar/selesai', { ...change, kode: lastCode() });
+      assert.deepEqual([result.json.sudahAda, result.json.akun.nama, result.json.akun.username], [true, 'Budi Santoso', 'budi.baru']);
+      assert.equal(owned().length, 1);
+      assert.equal((await again('/api/masuk-sandi', { siapa: 'budi.baru', sandi: 'sandi-pengganti' })).status, 401);
+    } finally {
+      await web2.close();
+    }
+
+    const web3 = await openJbWeb();
+    try {
+      const forgot = web3.client('10.0.1.136');
+      await forgot('/api/otp', { nomor: number });
+      assert.equal((await forgot('/api/lupa-sandi', { nomor: number, kode: lastCode(), baru: 'pendek' })).status, 400);
+      assert.equal((await forgot('/api/lupa-sandi', { nomor: number, kode: lastCode(), baru: 'sandi-pulih-9' })).status, 200);
+      assert.equal((await call('/api/bot')).status, 401, 'perangkat lama dikeluarkan');
+      assert.equal((await forgot('/api/masuk-sandi', { siapa: 'budi.baru', sandi: 'rahasia-baru-1' })).status, 401);
+      assert.equal((await forgot('/api/masuk-sandi', { siapa: 'budi.baru', sandi: 'sandi-pulih-9' })).status, 200);
+      await forgot('/api/otp', { nomor: '6287700002139' });
+      assert.match((await forgot('/api/lupa-sandi', { nomor: '6287700002139', kode: lastCode(), baru: 'sandi-pulih-9' })).json.error, /belum punya akun/);
+
+      const saved = (await forgot('/api/akun/profil', { nama: 'Budi S', username: 'budi.ganti', email: '' })).json.akun;
+      assert.deepEqual([saved.nama, saved.username, saved.email], ['Budi S', 'budi.ganti', '']);
+      assert.equal((await forgot('/api/akun/profil', { nama: 'Budi S', username: 'penyalin', email: '' })).status, 400);
+    } finally {
+      await web3.close();
+    }
+  } finally {
+    await web.close();
+  }
+});
+
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
   assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
   for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');

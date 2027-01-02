@@ -110,7 +110,7 @@ export function createAdminWeb({ manager, accounts, now }) {
       pembeli: buyers(show, owner),
       harian: weekly(records, paid, at),
       akun: accounts.all().sort((a, b) => Number(b.masuk || 0) - Number(a.masuk || 0)).slice(0, 200).map((item) => ({
-        id: item.id, nomor: show(item.nomor), username: item.username || '', email: owner ? item.email || '' : '', peran: accounts.roleOf(item), masuk: Number(item.masuk || 0), diblokir: bannedIds.has(item.nomor)
+        id: item.id, nomor: show(item.nomor), username: item.username || '', nama: owner ? item.nama || '' : '', email: owner ? item.email || '' : '', peran: accounts.roleOf(item), masuk: Number(item.masuk || 0), diblokir: bannedIds.has(item.nomor)
       })),
       masalah: listErrors(20).map(({ at: time, scope, plugin, message }) => ({ at: time, asal: [scope, plugin].filter(Boolean).join(' / '), pesan: message }))
     };
@@ -134,7 +134,7 @@ export function createAdminWeb({ manager, accounts, now }) {
     return [...people.values()].sort((a, b) => b.total - a.total).slice(0, 1000).map(({ id, riwayat, total }) => {
       const account = byNumber.get(id);
       riwayat.sort((a, b) => b.at - a.at);
-      return { nomor: show(id), nama: account?.username || '', email: owner ? account?.email || '' : '', bot: bots.get(id)?.length || 0, jumlah: riwayat.length, total, terakhir: riwayat[0].at, riwayat: riwayat.slice(0, 30) };
+      return { nomor: show(id), nama: (owner && account?.nama) || account?.username || '', email: owner ? account?.email || '' : '', bot: bots.get(id)?.length || 0, jumlah: riwayat.length, total, terakhir: riwayat[0].at, riwayat: riwayat.slice(0, 30) };
     });
   }
 

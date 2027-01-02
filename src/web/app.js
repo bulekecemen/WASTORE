@@ -74,7 +74,7 @@ function buka() {
   $('dialog').close();
   const dikenal = HALAMAN.has(nama);
   if (dikenal && !data) return location.replace('#/masuk');
-  if (nama === 'masuk' && data && !alasan) return location.replace('#/beranda');
+  if (nama === 'masuk' && data && ['', 'daftar', 'sandi', 'lupa', 'kode'].includes(alasan)) return location.replace('#/beranda');
   const depan = !dikenal && nama !== 'masuk';
   kerangka(nama, depan);
   document.title = dikenal ? `${HALAMAN.get(nama).judul} - ${INFO.brand}` : INFO.brand;

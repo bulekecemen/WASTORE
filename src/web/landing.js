@@ -1,6 +1,6 @@
 /* global location, IntersectionObserver */
 /** Halaman depan dan halaman masuk. */
-import { $, INFO, api, catatan, contohMenu, el, gambarSvg, isian, jalankan, karcis, nilai, teks, tombol } from './alat.js';
+import { $, INFO, api, catatan, contohMenu, el, gambarSvg, isian, isianSandi, jalankan, karcis, nilai, pesan, teks, tombol } from './alat.js';
 import { S } from './inti.js';
 
 const TANYA = [
@@ -43,7 +43,7 @@ function cariPerintah() {
 
 export function halamanDepan(sudahMasuk) {
   const total = INFO.menu.reduce((sum, menu) => sum + menu.jumlah, 0);
-  const tujuan = sudahMasuk ? '#/buat' : '#/masuk';
+  const tujuan = sudahMasuk ? '#/buat' : '#/masuk/daftar';
   const namaKarcis = teks('p', '');
   const obrolan = el('div', { className: 'obrolan' });
   const cetak = (nama) => {
@@ -78,49 +78,97 @@ const PESAN_MASUK = {
   'belum-siap': 'Login Google belum diatur. Pakai kode WhatsApp dulu.'
 };
 
-/** Formulir dua langkah: nomor, lalu kode OTP. `jalur` = API yang menerima kodenya. */
-export function formOtp(jalur, berhasil, tulisan = 'Masuk') {
-  const nomor = el('form', { className: 'susun' }, isian('nomor', 'Nomor WhatsApp kamu', { type: 'tel', autocomplete: 'tel', placeholder: '081234567890', required: true }, `Bot ${INFO.nama} mengirim kode 6 angka ke nomor ini.`), el('div', {}, teks('button', 'Kirim kode')));
+const semuaNilai = (form) => Object.fromEntries([...form.querySelectorAll('input[name]')].map((input) => [input.name, input.value]));
+
+/**
+ * Formulir dua langkah: isian, lalu kode OTP dari WhatsApp. Nama isian sama dengan nama di API.
+ * @param {{bidang: Node[], kirim: string, jalurKode: string, periksa?: Function, jalur: string, tambahan?: Node[], tulisan: string, berhasil: Function}} opsi
+ */
+function duaLangkah({ bidang, kirim, jalurKode, periksa = () => '', jalur, tambahan = [], tulisan, berhasil }) {
+  const awal = el('form', { className: 'susun' }, ...bidang, el('div', {}, teks('button', kirim)));
   const tujuan = el('b');
-  const kode = el('form', { className: 'susun', hidden: true }, el('p', {}, 'Cek WhatsApp nomor ', tujuan, '.'),
-    isian('kode', 'Kode 6 angka', { type: 'text', inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 6, required: true }),
-    el('div', { className: 'baris' }, teks('button', tulisan), el('button', { type: 'button', className: 'teks', textContent: 'Ganti nomor atau kirim ulang', onclick: () => { kode.hidden = true; nomor.hidden = false; } })));
-  nomor.onsubmit = (event) => {
-    event.preventDefault();
-    void jalankan(event.submitter, async () => {
-      const hasil = await api('otp', { nomor: nilai(nomor, 'nomor') });
-      $('nomor').value = hasil.nomor;
-      tujuan.textContent = hasil.nomor;
-      nomor.hidden = true;
-      kode.hidden = false;
-      $('kode').value = '';
-      $('kode').focus();
-    });
+  const akhir = el('form', { className: 'susun', hidden: true }, el('p', {}, 'Cek WhatsApp nomor ', tujuan, '. Bot mengirim kode 6 angka ke sana.'),
+    isian('kode', 'Kode 6 angka', { type: 'text', inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 6, required: true }), ...tambahan,
+    el('div', { className: 'baris' }, teks('button', tulisan), el('button', { type: 'button', className: 'teks', textContent: 'Ubah data atau kirim ulang', onclick: () => { akhir.hidden = true; awal.hidden = false; } })));
+  const jaga = (form, kerja) => {
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      void jalankan(event.submitter, async () => {
+        const salah = periksa(form);
+        if (salah) throw new Error(salah);
+        await kerja();
+      });
+    };
   };
-  kode.onsubmit = (event) => {
-    event.preventDefault();
-    void jalankan(event.submitter, async () => berhasil(await api(jalur, { nomor: $('nomor').value, kode: $('kode').value })));
-  };
-  return el('div', {}, nomor, kode);
+  jaga(awal, async () => {
+    const hasil = await api(jalurKode, semuaNilai(awal));
+    $('nomor').value = hasil.nomor;
+    tujuan.textContent = hasil.nomor;
+    awal.hidden = true;
+    akhir.hidden = false;
+    $('kode').value = '';
+    $('kode').focus({ preventScroll: true });
+    akhir.scrollIntoView({ block: 'center' });
+  });
+  jaga(akhir, async () => berhasil(await api(jalur, { ...semuaNilai(awal), ...semuaNilai(akhir) })));
+  return el('div', {}, awal, akhir);
 }
+const isianNomor = (label, ket) => isian('nomor', label, { type: 'tel', autocomplete: 'tel', placeholder: '081234567890', required: true }, ket);
+const KET_KODE = `Bot ${INFO.nama} mengirim kode 6 angka ke nomor ini.`;
+
+/** Masuk hanya dengan nomor dan kode OTP. `jalur` = API yang menerima kodenya. */
+export const formOtp = (jalur, berhasil, tulisan = 'Masuk') => duaLangkah({ bidang: [isianNomor('Nomor WhatsApp kamu', KET_KODE)], kirim: 'Kirim kode', jalurKode: 'otp', jalur, tulisan, berhasil });
+
+const sandiCocok = (form) => {
+  const ulang = form.querySelector('[name=ulang]');
+  return ulang && ulang.value !== form.querySelector('[name=sandi], [name=baru]').value ? 'Kedua kata sandi tidak sama.' : '';
+};
+const sandiBaru = (nama) => [isianSandi(nama, 'Kata sandi', { minLength: 8, maxLength: 200, autocomplete: 'new-password' }, 'Minimal 8 karakter.'), isianSandi('ulang', 'Ulangi kata sandi', { minLength: 8, maxLength: 200, autocomplete: 'new-password' })];
+
+const formDaftar = (berhasil) => duaLangkah({
+  bidang: [
+    isian('nama', 'Nama', { autocomplete: 'name', required: true, minLength: 2, maxLength: 60, placeholder: 'Budi Santoso' }),
+    isian('username', 'Username', { autocomplete: 'username', required: true, minLength: 3, maxLength: 30, placeholder: 'budi.store', autocapitalize: 'none' }, 'Huruf, angka, titik, atau garis bawah. Diawali huruf.'),
+    isianNomor('Nomor WhatsApp aktif', KET_KODE),
+    isian('email', 'Email', { type: 'email', autocomplete: 'email', required: true, maxLength: 200, placeholder: 'nama@gmail.com' }, 'Bisa dipakai untuk masuk. Tidak ditampilkan ke pengguna lain.'),
+    ...sandiBaru('sandi')
+  ],
+  kirim: 'Daftar', jalurKode: 'daftar', periksa: sandiCocok, jalur: 'daftar/selesai', tulisan: 'Selesaikan pendaftaran',
+  berhasil: (data) => {
+    berhasil(data);
+    pesan(data.sudahAda ? 'Nomor ini sudah punya akun, jadi kamu langsung masuk. Data lamanya tidak diubah.' : 'Akun berhasil dibuat.');
+  }
+});
+const formLupa = (berhasil) => duaLangkah({
+  bidang: [isianNomor('Nomor WhatsApp akunmu', KET_KODE)], kirim: 'Kirim kode', jalurKode: 'otp', periksa: sandiCocok, jalur: 'lupa-sandi',
+  tambahan: sandiBaru('baru'), tulisan: 'Simpan dan masuk',
+  berhasil: (data) => { berhasil(data); pesan('Kata sandi diganti. Perangkat lain sudah dikeluarkan.'); }
+});
+
+const CARA = [['kode', 'Kode WhatsApp'], ['sandi', 'Kata sandi'], ['daftar', 'Daftar']];
 
 export function halamanMasuk(berhasil, alasan = '') {
   const cara = el('div', { className: 'susun' });
   const tab = el('div', { className: 'tab', role: 'group', 'aria-label': 'Cara masuk' });
+  const judul = teks('h1', '');
   const sandi = () => {
-    const form = el('form', { className: 'susun' }, isian('siapa', 'Username atau nomor WhatsApp', { required: true, autocomplete: 'username' }), isian('sandi', 'Kata sandi', { type: 'password', required: true, autocomplete: 'current-password' }, 'Kata sandi dibuat di Profil setelah masuk pertama kali dengan kode WhatsApp.'), el('div', {}, teks('button', 'Masuk')));
+    const form = el('form', { className: 'susun' }, isian('siapa', 'Username, email, atau nomor WhatsApp', { required: true, autocomplete: 'username', autocapitalize: 'none' }), isianSandi('sandi', 'Kata sandi'),
+      el('div', { className: 'baris' }, teks('button', 'Masuk'), tombol('Lupa kata sandi', () => pilih('lupa'), 'teks')));
     form.onsubmit = (event) => { event.preventDefault(); void jalankan(event.submitter, async () => berhasil(await api('masuk-sandi', { siapa: nilai(form, 'siapa'), sandi: nilai(form, 'sandi') }))); };
     return form;
   };
+  const ISI = { kode: () => formOtp('masuk', berhasil), sandi, daftar: () => formDaftar(berhasil), lupa: () => formLupa(berhasil) };
+  const JUDUL = { daftar: 'Buat akun', lupa: 'Ganti kata sandi' };
   const pilih = (id) => {
-    tab.replaceChildren(...[['kode', 'Kode WhatsApp'], ['sandi', 'Kata sandi']].map(([kunci, nama]) => el('button', { type: 'button', textContent: nama, 'aria-pressed': String(kunci === id), onclick: () => pilih(kunci) })));
-    cara.replaceChildren(id === 'kode' ? formOtp('masuk', berhasil) : sandi());
+    judul.textContent = JUDUL[id] || 'Masuk';
+    tab.replaceChildren(...CARA.map(([kunci, nama]) => el('button', { type: 'button', textContent: nama, 'aria-pressed': String(kunci === id || (id === 'lupa' && kunci === 'sandi')), onclick: () => pilih(kunci) })));
+    cara.replaceChildren(ISI[id]());
   };
-  pilih('kode');
+  pilih(Object.hasOwn(ISI, alasan) ? alasan : 'kode');
   return el('div', { className: 'ruang' }, el('div', { className: 'pintu' },
-    el('div', { className: 'susun polos-isi' }, teks('h1', 'Masuk atau daftar'), PESAN_MASUK[alasan] && catatan(PESAN_MASUK[alasan], 'perlu'), tab, cara,
+    el('div', { className: 'susun polos-isi' }, judul, PESAN_MASUK[alasan] && catatan(PESAN_MASUK[alasan], 'perlu'), tab, cara,
       INFO.google && el('a', { className: 'tombol polos google', href: '/auth/google' }, gambarSvg(LOGO_GOOGLE, 'currentColor'), 'Lanjutkan dengan Google'),
-      teks('p', 'Akun baru dibuat otomatis saat pertama kali masuk.'),
+      teks('p', 'Masuk pertama kali dengan kode WhatsApp atau Google juga langsung membuat akun.'),
       catatan('Nomor yang dijadikan bot tertaut ke server seperti WhatsApp Web. Server bisa membaca dan mengirim pesan dari nomor itu, dan WhatsApp bisa memblokirnya. Pakai nomor cadangan. Tautannya bisa diputus kapan saja dari Perangkat Tertaut.')),
     el('img', { className: 'hias', src: '/gambar', alt: '' })));
 }

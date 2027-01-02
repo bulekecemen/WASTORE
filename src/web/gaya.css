@@ -65,6 +65,10 @@ button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:3px solid var(--utama);outline-offset:3px}
 
 /* isian */
+.bungkus-sandi{position:relative}
+.bungkus-sandi input{padding-right:118px!important}
+.bungkus-sandi button{position:absolute;right:14px;top:2px}
+input:disabled{opacity:.65}
 label,legend{display:block;padding:0;margin-bottom:6px;font-weight:700;font-size:15px}
 fieldset{border:0;padding:0}
 input:not([type=checkbox],[type=radio],[type=file]),textarea,select{width:100%;min-height:50px;padding:10px 14px;border:0;border-bottom:3px solid var(--tinta);border-radius:3px 3px 0 0;background:var(--latar);color:var(--tinta);font:inherit}

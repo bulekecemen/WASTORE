@@ -43,6 +43,24 @@ async function checkPassword(password, stored) {
   return crypto.timingSafeEqual(await scrypt(password, salt, 32, SCRYPT), hash) && Boolean(stored);
 }
 
+/** Aturan kata sandi baru, dipakai di semua tempat kata sandi dibuat. */
+function cleanPassword(value, hindari = []) {
+  const password = String(value || '');
+  if (password.length < 8 || password.length > 200) throw new WebError('Kata sandi minimal 8 karakter.');
+  if (hindari.some((item) => item && password.toLowerCase() === String(item).toLowerCase())) throw new WebError('Kata sandi jangan sama dengan username, nomor, atau email.');
+  return password;
+}
+function cleanName(value) {
+  const name = String(value || '').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim();
+  if (name.length < 2 || name.length > 60) throw new WebError('Nama harus 2 sampai 60 karakter.');
+  return name;
+}
+function cleanEmail(value) {
+  const email = String(value || '').trim().toLowerCase();
+  if (email.length > 200 || !/^[^\s@<>"']{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(email)) throw new WebError('Email tidak valid. Contoh: nama@gmail.com.');
+  return email;
+}
+
 export function createAccounts({ now, logger = null, fetcher = (...args) => fetch(...args) }) {
   let keys = { at: 0, list: [] };
   // Secret yang pernah ditolak Google tidak dicoba lagi sampai bot dinyalakan ulang.
@@ -88,21 +106,60 @@ export function createAccounts({ now, logger = null, fetcher = (...args) => fetc
   async function loginPassword({ siapa, sandi }) {
     const name = String(siapa || '').trim().toLowerCase();
     const number = isValidJbNumber(name);
-    const account = name ? all().find((item) => (number && item.nomor === number) || item.username?.toLowerCase() === name) : null;
-    if (!(await checkPassword(String(sandi || '').slice(0, 200), account?.sandi))) throw new WebError('Nomor, username, atau kata sandi salah.', 401);
-    return account;
+    const password = String(sandi || '').slice(0, 200);
+    // Email tidak dibuktikan, jadi bisa sama di beberapa akun; kata sandinya yang menentukan.
+    const found = !name ? [] : name.includes('@') ? all().filter((item) => item.sandi && item.email?.toLowerCase() === name).slice(0, 3) : all().filter((item) => (number && item.nomor === number) || item.username?.toLowerCase() === name).slice(0, 1);
+    for (const account of found.length ? found : [null]) if (await checkPassword(password, account?.sandi)) return account;
+    throw new WebError('Data masuk atau kata sandi salah.', 401);
+  }
+
+  // ---------- Daftar dan lupa kata sandi ----------
+  function cleanUsername(value, id = '') {
+    const username = String(value || '').trim();
+    if (!/^[A-Za-z][A-Za-z0-9_.]{2,29}$/.test(username)) throw new WebError('Username harus 3 sampai 30 karakter: huruf, angka, titik, atau garis bawah, dan diawali huruf.');
+    if (all().some((item) => item.id !== id && item.username?.toLowerCase() === username.toLowerCase())) throw new WebError('Username itu sudah dipakai.');
+    return username;
+  }
+  /** Periksa isian pendaftaran. Dipanggil sebelum kode dikirim dan sekali lagi sebelum kode dipakai. */
+  function checkRegistration({ nama, username, email, sandi, nomor }) {
+    const number = isValidJbNumber(nomor);
+    if (!number) throw new WebError('Nomor tidak valid. Contoh: 081234567890.');
+    // Username milik nomor ini sendiri boleh diisi lagi.
+    const data = { nama: cleanName(nama), username: cleanUsername(username, byNumber(number)?.id), email: cleanEmail(email) };
+    return { ...data, sandi: cleanPassword(sandi, [data.username, data.email, number, String(nomor).trim()]) };
+  }
+  /** Nomornya sudah dibuktikan. Akun lama hanya dilengkapi bagian yang masih kosong, tidak ditimpa. */
+  async function register(number, data) {
+    const hash = await hashPassword(data.sandi);
+    // Dibaca setelah menunggu, supaya dua pendaftaran bersamaan tidak mendapat username yang sama.
+    const old = byNumber(number);
+    cleanUsername(data.username, old?.id);
+    const kept = Boolean(old && (old.username || old.sandi || old.email));
+    const filled = { ...data, sandi: old?.sandi || hash };
+    for (const key of ['nama', 'username', 'email']) if (old?.[key]) filled[key] = old[key];
+    return { account: old ? save({ ...old, ...filled }) : create({ nomor: number, ...filled }), kept };
+  }
+  /** Nomornya sudah dibuktikan lewat kode. Semua perangkat lama dikeluarkan. */
+  async function resetPassword(number, baru) {
+    const account = byNumber(number);
+    if (!account) throw new WebError('Nomor ini belum punya akun. Silakan daftar dulu.');
+    const sandi = await hashPassword(baru);
+    closeAll(account.id);
+    return save({ ...get(account.id), sandi });
+  }
+  function setProfile(account, { nama, username, email }) {
+    const data = { nama: cleanName(nama), username: cleanUsername(username, account.id) };
+    // Email akun Google selalu mengikuti Google.
+    if (!account.googleId) data.email = String(email || '').trim() ? cleanEmail(email) : '';
+    save({ ...account, ...data });
   }
   async function setPassword(account, { lama, baru }) {
-    const password = String(baru || '');
-    if (password.length < 8 || password.length > 200) throw new WebError('Kata sandi minimal 8 karakter.');
+    const password = cleanPassword(baru, [account.username, account.email, account.nomor]);
     if (account.sandi && !(await checkPassword(String(lama || ''), account.sandi))) throw new WebError('Kata sandi lama salah.');
     save({ ...get(account.id), sandi: await hashPassword(password) });
   }
   function setUsername(account, value) {
-    const username = String(value || '').trim();
-    if (!/^[A-Za-z][A-Za-z0-9_.]{2,29}$/.test(username)) throw new WebError('Username harus 3 sampai 30 karakter: huruf, angka, titik, atau garis bawah, dan diawali huruf.');
-    if (all().some((item) => item.id !== account.id && item.username?.toLowerCase() === username.toLowerCase())) throw new WebError('Username itu sudah dipakai.');
-    save({ ...account, username });
+    save({ ...account, username: cleanUsername(value, account.id) });
   }
   function createToken(account) {
     const token = `aks_${crypto.randomBytes(24).toString('hex')}`;
@@ -212,8 +269,8 @@ export function createAccounts({ now, logger = null, fetcher = (...args) => fetc
   const isOwner = (number) => Boolean(number) && (config.owner.numbers || []).includes(number);
   const roleOf = (account) => (isOwner(account?.nomor) ? 'owner' : account?.admin ? 'admin' : 'user');
   const describe = (account) => ({
-    nomor: account.nomor, username: account.username || '', email: account.email || '', google: Boolean(account.googleId), sandi: Boolean(account.sandi), token: Boolean(account.token), peran: roleOf(account), dibuat: account.dibuat
+    nomor: account.nomor, nama: account.nama || '', username: account.username || '', email: account.email || '', google: Boolean(account.googleId), sandi: Boolean(account.sandi), token: Boolean(account.token), peran: roleOf(account), dibuat: account.dibuat
   });
 
-  return { all, get, save, forNumber, open, session, close, closeAll, loginPassword, setPassword, setUsername, createToken, byToken, attachNumber, googleStart, googleFinish, unlinkGoogle, roleOf, describe };
+  return { all, get, save, forNumber, open, session, close, closeAll, loginPassword, checkRegistration, register, resetPassword, cleanPassword, setProfile, setPassword, setUsername, createToken, byToken, attachNumber, googleStart, googleFinish, unlinkGoogle, roleOf, describe };
 }

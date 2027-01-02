@@ -621,7 +621,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       }
       if (!body || typeof body !== 'object') throw new WebError('Permintaan tidak valid.');
 
-      const signIn = (who) => send(200, state(who), undefined, { 'Set-Cookie': cookie(accounts.open(who), SESSION_MS / 1000) });
+      const signIn = (who, extra = {}) => send(200, { ...state(who), ...extra }, undefined, { 'Set-Cookie': cookie(accounts.open(who), SESSION_MS / 1000) });
       if (route === '/api/otp') return send(200, await requestOtp(body, clientIp(req)));
       if (route === '/api/masuk') {
         const nomor = verifyOtp(body, clientIp(req));
@@ -635,6 +635,21 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
         const who = await accounts.loginPassword(body);
         ensureOpen(who.nomor);
         return signIn(who);
+      }
+      if (route === '/api/daftar') {
+        if (!loginPerIp(clientIp(req), now())) throw new WebError('Terlalu banyak percobaan. Coba lagi nanti.', 429);
+        accounts.checkRegistration(body);
+        return send(200, await requestOtp(body, clientIp(req)));
+      }
+      if (route === '/api/daftar/selesai') {
+        // Isian diperiksa dulu supaya kode tidak hangus karena salah isi.
+        const data = accounts.checkRegistration(body);
+        const { account: who, kept } = await accounts.register(verifyOtp(body, clientIp(req)), data);
+        return signIn(who, { sudahAda: kept });
+      }
+      if (route === '/api/lupa-sandi') {
+        const password = accounts.cleanPassword(body.baru, [body.nomor]);
+        return signIn(await accounts.resetPassword(verifyOtp(body, clientIp(req)), password));
       }
       if (route === '/api/keluar') {
         accounts.close(sid);
@@ -655,7 +670,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       if (!number) throw new WebError('Hubungkan nomor WhatsApp dulu.', 403);
       ensureOpen(number);
       if (name.startsWith('akun/')) {
-        const jobs = { username: () => accounts.setUsername(account, body.username), sandi: () => accounts.setPassword(account, body), 'lepas-google': () => accounts.unlinkGoogle(account), token: () => ({ token: accounts.createToken(account) }) };
+        const jobs = { profil: () => accounts.setProfile(account, body), username: () => accounts.setUsername(account, body.username), sandi: () => accounts.setPassword(account, body), 'lepas-google': () => accounts.unlinkGoogle(account), token: () => ({ token: accounts.createToken(account) }) };
         const job = name.slice('akun/'.length);
         if (!Object.hasOwn(jobs, job)) throw new WebError('Halaman tidak ditemukan.', 404);
         const extra = await jobs[job]();
