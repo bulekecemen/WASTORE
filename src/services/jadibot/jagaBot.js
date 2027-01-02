@@ -3,7 +3,8 @@ import { waktuSholat, jamKota } from '../waktuSholat.js';
 import { botMessage, readRules, saveRules } from './aturanBot.js';
 import { brandFor } from './merekBot.js';
 import db from '../../db.js';
-import { MAIN_BOT } from '../scope.js';
+import { runReminders } from '../pengingat.js';
+import { MAIN_BOT, botScope, runInScope } from '../scope.js';
 
 const TICK_MS = 30_000;
 const WARN_MS = 5 * 60_000;
@@ -74,6 +75,7 @@ export async function runBotCare(manager, now = Date.now(), mainSock = null) {
     if (!record || Number(record.expiresAt || 0) <= now) return;
     const rules = readRules(inst.key);
     // Satu bot bermasalah tidak menghentikan bot lain.
+    await runInScope(botScope(inst.key), () => runReminders(inst.socket, now)).catch(() => null);
     await prayers(inst, record, rules, now).catch(() => null);
     await rentals(inst, rules, now).catch(() => null);
     await bio(inst, record, rules, now).catch(() => null);

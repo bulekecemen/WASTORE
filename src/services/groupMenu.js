@@ -5,7 +5,7 @@ const SECTIONS = [
   ['Keamanan', ['antilink', 'whitelistlink', 'antitoxic', 'addtoxic', 'deltoxic', 'listtoxic', 'filterkata', 'antisticker', 'antidocument', 'antimedia', 'antivirtex', 'antiraid', 'captcha', 'slowmode', 'antidelete', 'antiedit', 'antispam', 'antijudol', 'antitagsw', 'antiaudiohf', 'antifake', 'antikudeta', 'trusted']],
   ['Sanksi', ['warn', 'listwarn', 'resetwarn', 'setmaxwarn', 'mute', 'unmute', 'listmute', 'delete']],
   ['Sambutan', ['welcome', 'goodbye', 'teswelcome', 'tesgoodbye', 'setrulesgrup', 'rulesgrup', 'resetrulesgrup', 'intro', 'setintro', 'resetintro']],
-  ['Acara', ['poll', 'giveaway', 'ikut', 'gapeserta', 'gaend', 'gabatal', 'undi', 'absen', 'listabsen', 'resetabsen', 'mulaiabsen', 'cekabsen', 'hapusabsen']],
+  ['Acara', ['patungan', 'acara', 'wrapped', 'poll', 'giveaway', 'ikut', 'gapeserta', 'gaend', 'gabatal', 'undi', 'absen', 'listabsen', 'resetabsen', 'mulaiabsen', 'cekabsen', 'hapusabsen']],
   ['Lainnya', ['afk', 'addnote', 'note', 'delnote', 'listnote', 'addcmd', 'delcmd', 'listcmd', 'autoreply', 'autosticker', 'pin', 'unpin', 'pinchat', 'colongsw', 'spammessage']]
 ];
 

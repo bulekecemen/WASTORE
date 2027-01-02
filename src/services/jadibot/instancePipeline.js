@@ -39,6 +39,7 @@ import { PREFIX } from '../prefix.js';
 
 // Fitur bot utama yang aman dan relevan dijalankan di bot instance.
 const INSTANCE_PLUGIN_FILES = [
+  'acaraGrup',
   'tools',
   'sticker',
   'entertainment',

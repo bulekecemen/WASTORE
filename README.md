@@ -150,6 +150,15 @@ pm2 startup
 
 Jalankan `npm start` sekali dulu sampai pairing selesai sebelum memakai pm2. Jangan menjalankan nomor bot yang sama di Termux dan VPS bersamaan.
 
+### Patungan, acara, pengingat, dan Wrapped
+
+| Perintah | Kegunaan |
+| --- | --- |
+| `!patungan 150000 futsal @budi @ani` | Bagi tagihan, lalu `sudah`, `lunas`, `cek`, `tagih`, `batal`. `!patungan qris` memasang QRIS sendiri |
+| `!acara Futsal sabtu jam 7 malam di GOR` | Undangan acara WhatsApp, lalu `list` dan `batal` (admin) |
+| `!ingatkan besok jam 7 bayar listrik` | Pengingat sekali atau berulang, lalu `list`, `hapus`, `zona` |
+| `!wrapped`, `!wrapped bulan`, `!wrapped aku` | Rangkuman grup bergambar. Yang dicatat hanya jumlah, bukan isi pesan |
+
 ### Cloudflare Turnstile dan logo web
 
 Kunci Turnstile diisi di Panel Admin, Keamanan, dan baru dipakai setelah lolos uji di halaman itu. Kuncinya disimpan di `data/turnstile.key`. Bila terkunci, hapus berkas itu; tidak perlu menyalakan ulang bot. Logo untuk tab browser, layar utama HP, dan pratinjau link diganti di Panel Admin, Tampilan.

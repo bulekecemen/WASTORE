@@ -224,6 +224,9 @@ export const FEATURE_GROUPS = [
       { cmd: 'temagc', desc: 'Tema grup: !temagc set <teks>' },
       { cmd: 'jadwalgc', desc: 'Jadwal buka/tutup: !jadwalgc set open 08:00' },
       { cmd: 'rekapgrup', desc: 'Rekap aktivitas grup: !rekapgrup [hari]' },
+      { cmd: 'patungan', desc: 'Bagi tagihan dan catat yang sudah bayar: !patungan 150000 futsal @budi @ani' },
+      { cmd: 'acara', desc: 'Undangan acara asli WhatsApp: !acara Futsal sabtu jam 7 malam di GOR' },
+      { cmd: 'wrapped', desc: 'Rangkuman grup bergambar: !wrapped [bulan|aku]' },
       { cmd: 'welcome', desc: 'Sambutan member: !welcome on/off/gambar on/set <teks>' },
       { cmd: 'goodbye', desc: 'Pesan keluar: !goodbye on/off/gambar on/set <teks>' },
       { cmd: 'setrulesgrup', desc: 'Atur aturan grup: !setrulesgrup <teks>' },
@@ -420,7 +423,8 @@ export const FEATURE_GROUPS = [
       { cmd: 'bacaqr', desc: 'Baca isi QR atau QRIS (balas foto)' },
       { cmd: 'bacapdf', desc: 'Ambil teks dari PDF (balas file)' },
       { cmd: 'topdf', desc: 'Foto jadi PDF: kirim foto, lalu !topdf nama' },
-      { cmd: 'gabungpdf', desc: 'Gabung beberapa PDF jadi satu' }
+      { cmd: 'gabungpdf', desc: 'Gabung beberapa PDF jadi satu' },
+      { cmd: 'ingatkan', desc: 'Pengingat: !ingatkan besok jam 7 bayar listrik' }
     ]
   },
   {

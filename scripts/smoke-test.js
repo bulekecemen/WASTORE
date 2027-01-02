@@ -11069,6 +11069,115 @@ await test('web turnstile dan logo: kunci diuji dulu, login dijaga, Cloudflare m
   }
 });
 
+await test('andalan grup: patungan, pengingat, acara, dan Wrapped', async () => {
+  const { default: plugin } = await import('../src/plugins/acaraGrup.js');
+  const { bacaWaktu } = await import('../src/services/waktuIndonesia.js');
+  const { qrisBernominal, periksaQris, bacaNominal } = await import('../src/services/patungan.js');
+  const { runReminders, listReminders } = await import('../src/services/pengingat.js');
+  const { readWrapped } = await import('../src/services/wrappedGrup.js');
+  const { qrisInfo } = await import('../src/services/dokumen.js');
+  const { runInScope, botScope } = await import('../src/services/scope.js');
+  const baileys = await import('baileys');
+  const group = '120363000000000777@g.us';
+  const jidOf = (n) => `62877000077${n}@s.whatsapp.net`;
+  const [budi, ani, cici, bot] = ['01', '02', '03', '09'].map(jidOf);
+  const participants = [{ id: budi, admin: 'admin' }, { id: ani }, { id: cici }, { id: bot, admin: 'admin' }];
+  const p = config.bot.prefix;
+  const sentNow = [];
+  const fakeSock = { user: { id: bot }, sendMessage: async (jid, content) => { sentNow.push({ jid, ...content }); return { key: { id: `K${sentNow.length}`, remoteJid: jid, fromMe: true } }; } };
+  const run = async (who, text, { mentions = [], message = { conversation: text }, jid = group, quoted = null, file = null } = {}) => {
+    sentNow.length = 0;
+    const ctx = { jid, sock: fakeSock, isGroup: jid.endsWith('@g.us'), sender: who, senderNumber: who.split('@')[0], participants, groupMetadata: { subject: 'Grup Futsal' }, isAdmin: who === budi, mentionedJids: mentions, quoted, downloadMedia: async () => file, message: { key: { remoteJid: jid, participant: who }, pushName: { [budi]: 'Budi', [ani]: 'Ani', [cici]: 'Cici' }[who], message }, sendText: async (value) => sentNow.push({ jid, text: value }), logger: null };
+    const handled = await plugin.onMessage(ctx, { text });
+    return { handled, out: [...sentNow], text: sentNow.map((item) => item.text || item.caption || '').join('\n') };
+  };
+
+  // QRIS: nominal masuk, CRC benar, QRIS rusak dan sekali pakai ditolak.
+  assert.deepEqual(['150000', '150.000', '150rb', '1,5jt', 'Rp20.000', 'futsal'].map(bacaNominal), [150000, 150000, 150000, 1500000, 20000, 0]);
+  const fixed = '00020101021126570011ID.DANA.WWW011893600915302259148102090225914810303UMI51440014ID.CO.QRIS.WWW0215ID10200176114730303UMI5204581253033605802ID5922Warung Sayur Bu Sugeng6010Kab. Demak610559567';
+  const crc = (text) => { let value = 0xffff; for (const c of Buffer.from(text)) { value ^= c << 8; for (let i = 0; i < 8; i += 1) value = value & 0x8000 ? ((value << 1) ^ 0x1021) & 0xffff : (value << 1) & 0xffff; } return value.toString(16).toUpperCase().padStart(4, '0'); };
+  assert.equal(crc('123456789'), '29B1', 'acuan CRC-16/CCITT-FALSE');
+  const qris = `${fixed}6304${crc(`${fixed}6304`)}`;
+  assert.equal(periksaQris(qris), '');
+  const filled = qrisBernominal(qris, 50000);
+  assert.ok(filled.includes('010212') && filled.includes('540550000') && filled.endsWith(crc(filled.slice(0, -4))));
+  assert.equal(qrisInfo(filled).nominal, 50000);
+  assert.match(periksaQris(filled), /satu transaksi/);
+  assert.match(periksaQris(`${qris.slice(0, -1)}${qris.at(-1) === '0' ? '1' : '0'}`), /rusak/);
+
+  try {
+    // Patungan
+    assert.match((await run(budi, `${p}patungan qris`, { message: { imageMessage: { mimetype: 'image/png' } }, file: renderQrPng(qris, { width: 700 }) })).text, /Warung Sayur Bu Sugeng/);
+    assert.match((await run(budi, `${p}patungan 150rb futsal`)).text, /Sebut siapa/);
+    const made = await run(budi, `${p}patungan 150rb futsal @62877000077`, { mentions: [ani, cici, bot] });
+    assert.ok(made.out[0].image.length && /futsal[\s\S]*50\.000/.test(made.text), made.text);
+    assert.deepEqual(made.out[0].mentions, [budi, ani, cici], 'bot tidak ikut ditagih');
+    assert.match((await run(ani, `${p}patungan semua`)).text, /Patungan/);
+    assert.match((await run(ani, `${p}patungan 20rb kopi semua`)).text, /admin grup/);
+    assert.match((await run(ani, `${p}patungan sudah`)).text, /bilang sudah bayar/);
+    assert.match((await run(ani, `${p}patungan lunas`)).text, /Hanya pembuat/, 'pembayar tidak bisa melunaskan diri sendiri');
+    assert.match((await run(budi, `${p}patungan tagih`)).text, /menit lagi/);
+    assert.match((await run(budi, `${p}patungan lunas`)).text, /✅ @6287700007702[\s\S]*⬜ @6287700007703/);
+    assert.match((await run(budi, `${p}patungan lunas`, { mentions: [cici] })).text, /Semua lunas/);
+    assert.match((await run(budi, `${p}patungan cek`)).text, /Tidak ada/);
+
+    // Pengingat
+    const saturday = Date.parse('2027-01-02T10:00:00+07:00');
+    const at = (text, zona = 7) => new Date(bacaWaktu(text, { now: saturday, zona }).at).toISOString();
+    assert.equal(at('besok jam 7 bayar'), '2027-01-03T00:00:00.000Z');
+    assert.equal(at('besok jam 7 bayar', 9), '2027-01-02T22:00:00.000Z');
+    assert.equal(at('jam 12 malam tidur'), '2027-01-02T17:00:00.000Z');
+    assert.equal(at('setiap senin jam 8 rapat'), '2027-01-04T01:00:00.000Z');
+    assert.match(bacaWaktu('30 februari tes', { now: saturday }).salah, /kalender/);
+    assert.equal(bacaWaktu('beli telur 2 kg', { now: saturday }), null);
+    assert.match((await run(ani, `${p}ingatkan 10 menit lagi angkat jemuran`)).text, /angkat jemuran/);
+    await run(ani, `${p}ingatkan setiap hari jam 6 minum obat`);
+    assert.equal(listReminders(group, ani).length, 2);
+    assert.equal(listReminders(group, cici).length, 0);
+    runInScope(botScope('6281999'), () => assert.equal(listReminders(group, ani).length, 0, 'jadibot punya daftar sendiri'));
+    sentNow.length = 0;
+    await runReminders(fakeSock, Date.now() + 11 * 60_000);
+    const first = sentNow.filter((item) => /jemuran/.test(item.text));
+    assert.ok(first.length === 1 && first[0].mentions[0] === ani);
+    await runReminders(fakeSock, Date.now() + 2 * 86_400_000);
+    assert.equal(sentNow.filter((item) => /minum obat/.test(item.text)).length, 1);
+    assert.ok(listReminders(group, ani)[0].at > Date.now() + 2 * 86_400_000, 'yang berulang dijadwalkan lagi');
+    await run(ani, `${p}ingatkan 5 menit lagi coba`);
+    for (let i = 0; i < 4; i += 1) await runReminders({ sendMessage: async () => { throw new Error('putus'); } }, Date.now() + 6 * 60_000);
+    assert.equal(listReminders(group, ani).length, 1, 'gagal tiga kali lalu berhenti');
+    assert.match((await run(ani, `${p}ingatkan hapus 1`)).text, /dihapus/);
+
+    // Acara
+    assert.match((await run(ani, `${p}acara Futsal besok jam 7 malam`)).text, /khusus admin/);
+    const event = (await run(budi, `${p}acara Futsal besok jam 7 malam di GOR Sudirman`)).out[0].event;
+    assert.deepEqual([event.name, event.location.name, event.messageSecret.length], ['Futsal', 'GOR Sudirman', 32]);
+    const content = await baileys.generateWAMessageContent({ event }, { jid: group });
+    assert.equal(content.eventMessage.name, 'Futsal');
+    assert.match((await run(ani, `${p}acara list`)).text, /Futsal[\s\S]*GOR Sudirman/);
+    const canceled = (await run(budi, `${p}acara batal`)).out[0].eventEdit;
+    assert.ok(canceled.isCancelled && Buffer.from(canceled.messageSecret).equals(event.messageSecret));
+    assert.match((await run(ani, `${p}acara list`)).text, /Belum ada/);
+    sentNow.length = 0;
+    await runReminders(fakeSock, Date.now() + 3 * 86_400_000);
+    assert.equal(sentNow.length, 0, 'pengingat acara ikut batal');
+
+    // Wrapped
+    for (let i = 0; i < 6; i += 1) await run(budi, 'halo 😂');
+    for (let i = 0; i < 3; i += 1) await run(ani, '', { message: { ephemeralMessage: { message: { stickerMessage: {} } } } });
+    assert.equal((await run(budi, 'halo lagi')).handled, false, 'pesan biasa diteruskan ke fitur lain');
+    const stats = readWrapped(group);
+    assert.deepEqual([stats.total, stats.people[0].nama, stats.rajaStiker.nama, stats.emoji[0]], [10, 'Budi', 'Ani', '😂']);
+    assert.ok(!JSON.stringify(db.getGroup(group).wrapped).includes('halo'), 'isi pesan tidak disimpan');
+    const card = await run(ani, `${p}wrapped`);
+    assert.match(card.text, /Grup Futsal[\s\S]*10\* pesan dari 2 orang[\s\S]*Raja stiker: @6287700007702/);
+    assert.match((await run(ani, `${p}wrapped aku`)).text, /Kolektor Stiker[\s\S]*Peringkat 2 dari 2/);
+    assert.match((await run(cici, `${p}wrapped aku`)).text, /Belum ada pesanmu/);
+  } finally {
+    db.deleteGroup(group);
+    for (const key of ['patungan.qris', 'pengingat.daftar', 'pengingat.zona']) db.setSetting(key, null);
+  }
+});
+
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
   assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
   for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');
