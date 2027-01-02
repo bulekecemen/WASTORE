@@ -38,6 +38,7 @@ export async function topup() {
     const gagal = data.riwayat.filter((item) => item.ulang).map((item) => el('article', { className: 'panel' },
       el('div', { className: 'baris ujung' }, teks('h2', item.nama), tanda('Gagal', 'salah')),
       teks('p', `${item.ulang.alasan ? `Alasan: ${item.ulang.alasan}. ` : ''}Uangmu tidak hangus. Periksa tujuannya, lalu proses ulang tanpa membayar lagi.`),
+      item.ulang.tujuan && el('p', {}, 'Tujuan yang dikirim: ', teks('b', item.ulang.tujuan)),
       teks('small', `${item.harga}, ID: ${item.id}`), el('div', {}, tombol('Proses ulang', () => prosesUlang(item), ''))));
     isiPesanan.replaceChildren(...kartu, ...gagal, ...(data.riwayat.length ? [panel(el('details', {}, teks('summary', `Riwayat pesanan (${data.riwayat.length})`), tabel(['Produk', 'Total', 'Tanggal', 'Status', 'ID'], data.riwayat.map((item) => [`${item.nama}${item.jumlah > 1 ? ` x ${item.jumlah}` : ''}`, item.harga, waktu(item.at, false), tanda(item.status, WARNA[item.status] || ''), item.id]), '')))] : []));
   };

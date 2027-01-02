@@ -1,6 +1,7 @@
 import config from '../../config.js';
 import { cleanDigits, formatRupiah } from '../helpers.js';
 import { getItemCategory } from './catalogGroups.js';
+import { operatorOf, operatorOfProduct } from './operatorHp.js';
 
 /**
  * Form dinamis berdasarkan kontrak katalog SekaliPay:
@@ -19,10 +20,24 @@ const TARGET_KEYS = new Set([
   'msisdn',
   'email',
   'tujuan',
-  'nomor'
+  'nomor',
+  'customer_no',
+  'customer_number',
+  'phone_number',
+  'no_hp',
+  'nohp',
+  'nomor_hp',
+  'no_tujuan',
+  'nomor_tujuan',
+  'target_number',
+  'player_id',
+  'account_id',
+  'id_pelanggan'
 ]);
 const ZONE_KEYS = new Set(['zone_id', 'server_id', 'zone', 'server', 'zoneid', 'serverid']);
-const QTY_KEYS = new Set(['provider_qty', 'amount', 'nominal', 'qty', 'quantity']);
+const QTY_KEYS = new Set(['provider_qty', 'amount', 'nominal']);
+/** Jumlah unit sudah punya kolom sendiri (`carts.*.quantity`), jadi bukan isian tambahan. */
+const CART_KEYS = new Set(['qty', 'quantity', 'item_id']);
 const SMM_TARGET_KEYS = new Set(['link', 'url', 'note', 'target']);
 const POSTPAID_PROCESS = new Set(['postpaid', 'bill', 'tagihan', 'inquiry', 'pascabayar']);
 
@@ -49,7 +64,7 @@ export function isPostpaidProduct(row = {}) {
 
 function canonicalKey(rawKey, process) {
   const key = lower(rawKey).trim();
-  if (!key) return null;
+  if (!key || CART_KEYS.has(key)) return null;
 
   if (process === 'smm' && SMM_TARGET_KEYS.has(key)) return 'target';
   if (key === 'opt_smm' || key === 'option_smm' || key === 'options_smm') return 'opt_smm';
@@ -200,6 +215,15 @@ export function getFormRequirements(row = {}) {
           sourceKey: zoneField?.key || 'zone_id'
         });
       }
+    }
+  }
+
+  // Nama kolom tujuan yang belum dikenal: isian pertama H2H selalu tujuannya.
+  if (process === 'h2h' && !stepMap.has('target')) {
+    const first = [...stepMap.entries()].find(([, step]) => step.kind === 'extra');
+    if (first) {
+      stepMap.delete(first[0]);
+      addStep('target', { label: first[1].label, required: true, sourceKey: first[1].sourceKey });
     }
   }
 
@@ -368,7 +392,13 @@ export function parseFieldInput(row, step, rawValue) {
     // Penyedia pulsa dan e-wallet memakai awalan 08, bukan +62.
     if (!req.isSmm && usesPhone(row, step)) {
       const phone = value.replace(/[\s().-]/g, '');
-      if (/^(\+?62|0)?8\d{7,11}$/.test(phone)) return { ok: true, value: phone.replace(/^(\+?62|0)?8/, '08') };
+      if (/^(\+?62|0)?8\d{7,11}$/.test(phone)) {
+        const number = phone.replace(/^(\+?62|0)?8/, '08');
+        const wanted = ['pulsa', 'data'].includes(getItemCategory(row)) || OPERATOR.test(row.productName || '') ? operatorOfProduct(`${row.productName || ''} ${row.displayName || ''}`) : '';
+        const actual = operatorOf(number);
+        if (wanted && actual && wanted !== actual) return { ok: false, message: `Nomor ${number} adalah nomor ${actual}, sedangkan produk ini untuk ${wanted}. Periksa nomornya atau pilih produk ${actual}.` };
+        return { ok: true, value: number };
+      }
       // Nomor yang jelas keliru ditolak sebelum dibayar, bukan setelah gagal di penyedia.
       if (getItemCategory(row) === 'pulsa' && !/^\+?\d{9,15}$/.test(phone)) return { ok: false, message: 'Nomor HP tidak valid. Contoh: 081234567890.' };
     }
@@ -431,6 +461,9 @@ export function buildNote(row, state = {}) {
     if (zoneId) payload.zone_id = String(zoneId);
     return JSON.stringify(payload);
   }
+
+  // Dokumentasi: H2H biasa memakai string tujuan saja. JSON di sini membuat penyedia menolak formatnya.
+  if (req.process === 'h2h') return String(target || '');
 
   const extras = Object.entries(fields).filter(([key]) => key.startsWith('extra:'));
   if (extras.length) {

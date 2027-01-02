@@ -45,6 +45,7 @@ export async function admin() {
     const tampil = (list) => isiKartu.replaceChildren(list.length ? el('ul', { className: 'daftar' }, list.map((item) => el('li', { className: 'rapat' },
       el('div', { className: 'baris ujung' }, teks('b', item.nama), tanda(item.status, item.status === 'Gagal' ? 'salah' : 'perlu')),
       item.alasan && teks('p', `Alasan: ${item.alasan}`),
+      item.terkirim && el('p', {}, 'Yang diterima penyedia: ', teks('b', item.terkirim)),
       teks('small', `${item.harga}, pembeli ${item.nomor}${item.tujuan ? `, tujuan ${item.tujuan}` : ''}, ${waktu(item.at)}, ID ${item.id}`),
       item.ulang && el('div', {}, tombol('Proses ulang', () => dialog(`Proses ulang ${item.nama}`, el('div', { className: 'susun' }, teks('p', 'Dikirim lagi memakai saldo penyedia, tanpa menagih pembeli.'), ...item.ulang.isian.map((isi, index) => isian(`ulang-${index}`, isi.label, { value: isi.nilai, required: isi.wajib, maxLength: 200, autocomplete: 'off' }))), 'Proses ulang', async (form) => {
         tampil(await api('admin/topup-ulang', { id: item.id, isian: Object.fromEntries(item.ulang.isian.map((isi, index) => [isi.id, nilai(form, `ulang-${index}`)])) }));

@@ -247,10 +247,10 @@ export function createTopupWeb({ now, logger = null, allowInvoice, qrImage, logo
     const api = gateway();
     const since = now() - 30 * 86_400_000;
     const failed = db.listOrders().filter((item) => item.createdAt > since && canRetry(item, true)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 30);
-    await Promise.all(failed.filter((item) => !item.alasan && !item.alasanDicek).slice(0, 10).map(async (item) => {
+    await Promise.all(failed.filter((item) => !item.ditolak && !item.alasanDicek).slice(0, 10).map(async (item) => {
       try {
         const live = await api.transaction(item.refId);
-        db.updateOrder(item.refId, { alasanDicek: true, alasan: failReason(live), lastStatus: String(unwrapData(live).status || item.lastStatus).toLowerCase() });
+        db.updateOrder(item.refId, { alasanDicek: true, terkirim: String(unwrapData(live).items?.[0]?.note || '').slice(0, 200), alasan: item.alasan || failReason(live), lastStatus: String(unwrapData(live).status || item.lastStatus).toLowerCase() });
       } catch {
         // Dicoba lagi saat halaman dibuka berikutnya.
       }
@@ -263,11 +263,11 @@ export function createTopupWeb({ now, logger = null, allowInvoice, qrImage, logo
       ...stuck.map((item) => ({ id: item.topupRefId, nama: item.orderSnapshot?.row?.displayName || 'Produk', nomor: item.jid.split('@')[0], tujuan: String(item.orderSnapshot?.fields?.target || ''), harga: formatRupiah(item.orderPrice), at: item.createdAt, status: WAITING[item.status], alasan: [item.waitingBalance && 'Saldo penyedia kurang', item.error, item.errorMessage].filter(Boolean).join(', ') })),
       ...failed.filter((item) => canRetry(item, true)).map((item) => {
         const row = item.snapshot?.row || catalog.find((entry) => String(entry.id) === String(item.itemId));
-        return { id: item.refId, nama: item.itemName, nomor: item.jid.split('@')[0], tujuan: String(item.snapshot?.fields?.target || ''), harga: formatRupiah(paidFor(item)), at: item.createdAt, status: 'Gagal', alasan: item.galat || item.alasan || 'Penyedia tidak memberi alasan', ulang: row ? retryForm({ ...item, snapshot: { ...item.snapshot, row } }) : null };
+        return { id: item.refId, nama: item.itemName, nomor: item.jid.split('@')[0], tujuan: String(item.snapshot?.fields?.target || ''), harga: formatRupiah(paidFor(item)), at: item.createdAt, status: 'Gagal', terkirim: item.terkirim || '', alasan: item.galat || item.alasan || 'Penyedia tidak memberi alasan', ulang: row ? retryForm({ ...item, snapshot: { ...item.snapshot, row } }) : null };
       })
     ];
   }
-  const retryForm = (item) => ({ alasan: clean(item.alasan), isian: getFormRequirements(item.snapshot?.row || {}).steps.map((step) => ({ ...describeStep(step), nilai: String(item.snapshot?.fields?.[step.key] ?? '') })) });
+  const retryForm = (item) => ({ alasan: clean(item.alasan).replace(/\.+$/, ''), tujuan: [item.snapshot?.fields?.target, item.snapshot?.fields?.zone_id].filter(Boolean).join(' / '), isian: getFormRequirements(item.snapshot?.row || {}).steps.map((step) => ({ ...describeStep(step), nilai: String(item.snapshot?.fields?.[step.key] ?? '') })) });
 
   function list(number) {
     const tujuan = (snapshot) => [snapshot?.fields?.target, snapshot?.fields?.zone_id].filter(Boolean).join(' / ');

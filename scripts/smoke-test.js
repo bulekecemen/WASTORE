@@ -10630,7 +10630,19 @@ await test('panel web 24: pesanan lunas yang gagal di penyedia punya alasan dan 
     const [row] = normalizeCatalog({ data: [{ id: 1, name: category, products: [{ id: 1, name: product, variants: [{ id: 1, name: '10', price: 1000, order_process: 'h2h', required_fields: [{ key: 'note', label: 'User ID' }] }] }] }] });
     return target(row, value);
   };
-  for (const [category, product] of [['PPOB', 'Telkomsel 10K'], ['Indosat', 'IM3'], ['Umum', 'Three 5K'], ['E-Wallet', 'DANA']]) assert.equal(plain(category, product, '6281234567890'), '081234567890', `${category} ${product}`);
+  for (const [category, product, number] of [['PPOB', 'Telkomsel 10K', '6281234567890'], ['Indosat', 'IM3', '6285712345678'], ['Umum', 'Three 5K', '6289612345678'], ['E-Wallet', 'DANA', '6281234567890']]) assert.equal(plain(category, product, number), number.replace('62', '0'), `${category} ${product}`);
+  // Nomor operator lain ditolak sebelum dibayar.
+  const mismatch = parseFieldInput(rows[0], step(rows[0], 'target'), '085712345678');
+  assert.ok(!mismatch.ok && /nomor Indosat.*untuk Telkomsel/.test(mismatch.message));
+  assert.equal(plain('Pulsa', 'Pulsa All Operator', '085712345678'), '085712345678');
+  // Nama kolom tujuan boleh berbeda, tetapi yang dikirim tetap string biasa.
+  const { buildCart } = await import('../src/services/catalogForm.js');
+  for (const fields of [[{ key: 'customer_no', label: 'Nomor HP' }], [{ key: 'phone_number', label: 'Nomor HP' }], [{ key: 'kolom_baru', label: 'Nomor HP' }], [{ key: 'note', label: 'Nomor HP' }, { key: 'quantity', label: 'Jumlah' }], [{ key: 'note', label: 'Nomor HP' }, { key: 'nama', label: 'Nama', required: false }]]) {
+    const [row] = normalizeCatalog({ data: [{ id: 1, name: 'Pulsa', products: [{ id: 1, name: 'Telkomsel', variants: [{ id: 1, name: '2.000', price: 1000, order_process: 'h2h', required_fields: fields }] }] }] });
+    const steps = getFormRequirements(row).steps;
+    assert.equal(steps.filter((item) => item.kind !== 'extra').length, 1);
+    assert.deepEqual(buildCart(row, { fields: { target: '081234567890', 'extra:nama': 'Budi' } }), { item_id: 1, quantity: 1, note: '081234567890' });
+  }
   assert.deepEqual([plain('PLN', 'Token PLN', '81234567890'), plain('Game', 'Free Fire', '81234567890')], ['81234567890', '81234567890'], 'nomor meter dan ID game tidak diubah');
   const bills = new Map();
   const made = new Map();
