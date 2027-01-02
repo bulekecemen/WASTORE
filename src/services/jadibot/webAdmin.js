@@ -23,7 +23,7 @@ import { topupReady } from './webTopup.js';
 import { webUrl } from './alamatWeb.js';
 import { getJadibotRuntime } from './runtime.js';
 import { toUserMessage } from '../../errors.js';
-import { WEBHOOK_PATH, installWebhook, readWebhook, testWebhook } from '../webhookPesanan.js';
+import { WEBHOOK_PATH, installWebhook, readWebhook, saveSecret, testWebhook } from '../webhookPesanan.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const VOUCHERS = 'jadibot.voucher';
@@ -66,7 +66,7 @@ export async function redeemVoucher({ manager, account, ownerJid, number, code, 
 }
 
 /** Aksi yang hanya boleh dilakukan owner; sisanya boleh admin. */
-const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'untung', 'voucher', 'hapus-voucher', 'peran', 'maintenance', 'tutup', 'cadangan', 'cadangan-otomatis', 'audit', 'webhook', 'webhook-uji']);
+const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'untung', 'voucher', 'hapus-voucher', 'peran', 'maintenance', 'tutup', 'cadangan', 'cadangan-otomatis', 'audit', 'webhook', 'webhook-uji', 'webhook-kunci']);
 const ANNOUNCE_DELAY_MS = 4000;
 const DONE = new Set(['completed', 'success', 'paid', 'done']);
 const mask = (value) => String(value || '').replace(/^(\d{4})\d+(\d{4})$/, '$1****$2');
@@ -257,6 +257,9 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
       const result = await gateway((api) => installWebhook(api, base, { now, replace: ganti === true }));
       // Alamat lama ditampilkan di halaman, jadi owner yang memutuskan.
       if (result.ok) await gateway((api) => testWebhook(api, { now })).catch(() => false);
+    },
+    'webhook-kunci'({ kunci }) {
+      if (!saveSecret(kunci, webUrl(), now())) throw new WebError('Kunci webhook harus 8 sampai 200 karakter tanpa spasi.');
     },
     async 'webhook-uji'() {
       if (!readWebhook().dipasang) throw new WebError('Webhook belum dipasang.');

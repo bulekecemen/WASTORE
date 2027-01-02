@@ -1,6 +1,6 @@
 /* global document, confirm */
 /** Halaman owner dan admin. Aksi khusus owner juga diperiksa ulang di server. */
-import { api, baris, catatan, dialog, el, isian, jalankan, nilai, panel, pesan, saklar, tabel, teks, tombol, waktu } from '../alat.js';
+import { api, baris, catatan, dialog, el, isian, isianSandi, jalankan, nilai, panel, pesan, saklar, tabel, teks, tombol, waktu } from '../alat.js';
 import { hidupkanAngka } from '../gerak.js';
 import { S, halaman, rangka, tanda } from '../inti.js';
 import { angka, grafik } from './utama.js';
@@ -43,12 +43,17 @@ export async function admin() {
   const kartuWebhook = (hook) => {
     const pasang = (tulisan, ganti, utama) => tombol(tulisan, (b) => (!ganti || confirm(`Ganti webhook ${hook.bentrok} dengan alamat web ini? Aplikasi yang memakai alamat lama tidak akan dikabari lagi.`)) && kirim(b, 'webhook', { ganti }, 'Permintaan diproses. Periksa statusnya di bawah.'), utama ? '' : 'polos');
     const siap = hook.dipasang > 0;
+    const ALASAN = { 'tanpa-kunci': 'bot belum punya kunci rahasianya. Tekan Pasang otomatis, atau tempel kuncinya di bawah.', 'kunci-beda': 'kunci di bot tidak sama dengan di penyedia. Tekan Pasang ulang, atau tempel kunci yang terbaru di bawah.', 'tanpa-tanda': 'kirimannya tidak membawa tanda tangan, jadi kemungkinan bukan dari penyedia.' };
+    const ditolak = hook.ditolak > Math.max(hook.diuji, hook.terakhir);
     return panel(el('div', { className: 'baris ujung' }, teks('h2', 'Webhook status pesanan'), tanda(!siap ? 'Belum dipasang' : hook.diuji >= hook.dipasang ? 'Aktif' : 'Belum teruji', siap && hook.diuji >= hook.dipasang ? 'nyala' : 'perlu')),
       teks('p', 'Penyedia langsung mengabari bot saat pesanan selesai, dibatalkan, atau kodenya terkirim, jadi pembeli dikabari lebih cepat. Bot memasangnya sendiri di akun penyediamu.'),
       hook.alamat && teks('p', hook.alamat, 'token'),
+      ditolak && catatan(`Kiriman terakhir ditolak ${waktu(hook.ditolak)}: ${ALASAN[hook.alasan]}`, 'salah'),
       hook.bentrok && catatan(`Akun penyedia sudah memakai webhook lain: ${hook.bentrok}`, 'perlu'),
       siap && teks('small', `Dipasang ${waktu(hook.dipasang)}. ${hook.diuji ? `Uji coba terakhir diterima ${waktu(hook.diuji)}. ` : 'Uji coba belum diterima. '}${hook.terakhir ? `Kabar pesanan terakhir ${waktu(hook.terakhir)}.` : 'Belum ada kabar pesanan.'}`),
-      baris(hook.bentrok ? pasang('Ganti dengan alamat ini', true, true) : pasang(siap ? 'Pasang ulang' : 'Pasang otomatis', false, !siap), siap && tombol('Kirim uji coba', (b) => kirim(b, 'webhook-uji', {}, 'Uji coba diterima.'))));
+      baris(hook.bentrok ? pasang('Ganti dengan alamat ini', true, true) : pasang(siap ? 'Pasang ulang' : 'Pasang otomatis', false, !siap), siap && tombol('Kirim uji coba', (b) => kirim(b, 'webhook-uji', {}, 'Uji coba diterima.'))),
+      el('details', {}, teks('summary', 'Pasang sendiri dengan kunci'), el('form', { className: 'susun', onsubmit: (event) => { event.preventDefault(); void kirim(event.submitter, 'webhook-kunci', { kunci: nilai(event.target, 'kunci-webhook') }, 'Kunci disimpan. Sekarang kirim uji coba.'); } },
+        teks('p', 'Tempel alamat di atas ke kolom webhook penyedia, buat kunci rahasianya (secret) di sana, lalu tempel kuncinya di sini.'), isianSandi('kunci-webhook', 'Kunci rahasia webhook', { autocomplete: 'off', maxLength: 200 }, 'Ini bukan kunci API. Kunci hanya ditampilkan sekali oleh penyedia.'), el('div', {}, teks('button', 'Simpan kunci')))));
   };
   const bagian = {
     Pembeli: () => {

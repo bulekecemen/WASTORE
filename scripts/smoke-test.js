@@ -10344,6 +10344,7 @@ await test('panel web 22: webhook pesanan dipasang sekali tekan, tanda tangan di
     hook.setOrderChecker((ref) => notifier.check(ref));
     const test = { event: 'webhook.test', data: { ref_id: 'T', invoice: 'I' } };
     assert.equal((await send(test, '')).status, 401, 'belum dipasang: semua ditolak');
+    assert.equal(hook.readWebhook().alasan, 'tanpa-kunci');
 
     const owner = web.client('10.0.1.222');
     await owner.login(config.owner.numbers[0]);
@@ -10360,6 +10361,16 @@ await test('panel web 22: webhook pesanan dipasang sekali tekan, tanda tangan di
     const user = web.client('10.0.1.223');
     await user.login('6287700002223');
     assert.equal((await user('/api/admin/webhook', { ganti: true })).status, 403);
+
+    // Kunci yang dibuat sendiri di halaman penyedia.
+    assert.equal((await user('/api/admin/webhook-kunci', { kunci: 'kunci-lain-123' })).status, 403);
+    assert.equal((await owner('/api/admin/webhook-kunci', { kunci: 'ada spasi di sini' })).status, 400);
+    const manual = await owner('/api/admin/webhook-kunci', { kunci: ' kunci-manual-456 ' });
+    assert.ok(manual.status === 200 && !manual.raw.toString().includes('kunci-manual-456'));
+    assert.equal((await send(test)).status, 401);
+    assert.equal((await owner('/api/admin')).json.webhook.alasan, 'kunci-beda');
+    assert.equal((await send(test, 'kunci-manual-456')).status, 200);
+    await owner('/api/admin/webhook-kunci', { kunci: SECRET });
 
     db.addOrder({ refId: 'WH1', jid: '6287700002224@s.whatsapp.net', itemName: 'Diamond', price: 21000, quantity: 1, status: 'processing', lastStatus: 'processing', terminal: false });
     const event = { event: 'order.completed', data: { ref_id: 'WH1', invoice: 'INV1', status: 'completed' } };

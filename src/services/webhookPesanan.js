@@ -11,7 +11,7 @@ const KEY = 'pembayaran.webhook';
 export const WEBHOOK_PATH = '/webhook/pesanan';
 const TEST_WAIT_MS = 8000;
 
-export const readWebhook = () => ({ secret: '', url: '', dipasang: 0, diuji: 0, terakhir: 0, bentrok: '', ...db.getSetting(KEY) });
+export const readWebhook = () => ({ secret: '', url: '', dipasang: 0, diuji: 0, terakhir: 0, ditolak: 0, alasan: '', bentrok: '', ...db.getSetting(KEY) });
 const update = (patch) => db.setSetting(KEY, { ...readWebhook(), ...patch });
 
 let checkOrder = null;
@@ -36,7 +36,11 @@ export function receiveWebhook(raw, signature, { now = Date.now(), logger = null
   if (!body || typeof body !== 'object') return { status: 400, body: { error: 'Invalid payload' } };
   const expected = Buffer.from(secret ? signatureOf(body, secret) : '');
   const given = Buffer.from(String(signature || '').trim().replace(/^sha256=/i, '').toLowerCase());
-  if (!secret || expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return { status: 401, body: { error: 'Invalid signature' } };
+  if (!secret || expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) {
+    // Dicatat paling sering tiap 10 detik supaya kiriman iseng tidak membebani database.
+    if (now - readWebhook().ditolak > 10_000) update({ ditolak: now, alasan: !secret ? 'tanpa-kunci' : given.length ? 'kunci-beda' : 'tanpa-tanda' });
+    return { status: 401, body: { error: 'Invalid signature' } };
+  }
   if (body.event === 'webhook.test') {
     update({ diuji: now });
     return { status: 200, body: { status: 'ok' } };
@@ -66,6 +70,15 @@ export async function installWebhook(api, base, { now = Date.now, replace = fals
   await api.setWebhook({ url, enabled: true });
   update({ url, dipasang: now() });
   return { ok: true };
+}
+
+/** Kunci dan alamat yang dipasang sendiri oleh owner di halaman penyedia. */
+export function saveSecret(value, base, now = Date.now()) {
+  const secret = String(value || '').trim();
+  if (!/^[\x21-\x7e]{8,200}$/.test(secret)) return false;
+  update({ secret, url: `${base}${WEBHOOK_PATH}`, dipasang: now, ditolak: 0, alasan: '', bentrok: '' });
+  flushDatabase();
+  return true;
 }
 
 /** Minta penyedia mengirim uji coba, lalu tunggu sampai benar-benar diterima. */
