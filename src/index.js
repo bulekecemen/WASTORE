@@ -47,6 +47,7 @@ import { buildMenuText, buildMenuSections, menuPageCount } from './plugins/menu.
 import { handleWebhook, readBodyLimited } from './services/paymentGateway.js';
 import http from 'node:http';
 import { SekaliPayClient } from './sekalipay.js';
+import { withSellPrices } from './services/hargaJual.js';
 import { loadPlugins } from './pluginLoader.js';
 import { cleanupSessions, getSession } from './state.js';
 import db, { acquireProcessLock, closeDatabase } from './db.js';
@@ -84,7 +85,7 @@ import { sharesWebhookPort } from './services/jadibot/webPublik.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const logger = pino({ level: config.logging.level });
-const api = new SekaliPayClient({ logger });
+const api = withSellPrices(new SekaliPayClient({ logger }));
 let plugins = [];
 let pluginMap = {};
 let sock = null;

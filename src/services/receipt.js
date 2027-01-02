@@ -6,6 +6,7 @@ import config from '../../config.js';
 import db from '../db.js';
 import { formatDateTimeLoose, formatRupiah } from '../helpers.js';
 import { unwrapData } from '../sekalipay.js';
+import { buyerView } from './hargaJual.js';
 import { cardText, fitText, font, loadCanvas } from './canvas.js';
 
 const SUCCESS = new Set(['completed', 'success', 'succeeded']);
@@ -25,7 +26,7 @@ export function isOrderSuccess(payload) {
 
 /** Ambil hanya data yang aman dibagikan. */
 export function receiptData(payload, record = null) {
-  const data = unwrapData(payload) || {};
+  const data = buyerView(unwrapData(payload) || {});
   const items = (Array.isArray(data.items) ? data.items : []).map((item) => ({
     name: [item.product_name, item.variant_name].filter(Boolean).join(' - ') || record?.itemName || 'Produk',
     quantity: Number(item.qty ?? item.quantity) || 1,

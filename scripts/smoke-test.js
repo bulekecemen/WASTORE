@@ -511,6 +511,9 @@ async function test(name, fn) {
 // ---------- Tests ----------
 console.log('\n▶ Helpers & normalization');
 
+// Tes lain memakai harga penyedia apa adanya; keuntungan diuji sendiri di panel web 18.
+(await import('../src/services/hargaJual.js')).setMargin(0);
+
 await test('catalog normalization handles categories/products/variants', () => {
   const rows = normalizeCatalog(catalogPayload);
   assert.equal(rows.length, 9);
@@ -10032,16 +10035,81 @@ await test('panel web 17: Store Topup membuat pesanan hanya setelah lunas, tanpa
     await poll();
     assert.equal(orders.length, 2);
 
+    // Dengan keuntungan 10%, tagihan pembeli dan catatan pesanan memakai harga jual.
+    const jual = await import('../src/services/hargaJual.js');
+    jual.setMargin(10);
+    jual.withSellPrices(api);
+    assert.equal((await user('/api/topup/cek', { ...buy, jumlah: 1 })).json.total, 22000);
+    const third = (await user('/api/topup/bayar', { ...buy, jumlah: 1, total: 22000 })).json.baru;
+    assert.equal(invoices.get(third).price, 22000);
+    invoices.get(third).status = 'paid';
+    await poll();
+    assert.equal(orders.length, 3);
+    const sold = db.listUserOrders(mine).find((item) => item.refId === orders[2].refId);
+    assert.deepEqual([sold.total, sold.modal], [22000, 20000]);
+
     config.sekalipay.apiKey = '';
     assert.equal((await user('/api/topup')).status, 503);
     assert.match((await user('/app')).raw.toString(), /"topup":false/);
     for (const file of ['src/web/halaman/topup.js', 'src/web/app.js', 'src/web/index.html', 'src/web/depan.html']) assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /sekali\s*pay/i);
   } finally {
     stopPoller();
+    (await import('../src/services/hargaJual.js')).setMargin(0);
     config.sekalipay.apiKey = savedKey;
     for (const record of db.listPendingPurchases()) if (record.web) db.deletePendingPurchase(record.topupRefId);
     await web.close();
     setJadibotRuntime(savedRuntime);
+  }
+});
+
+await test('panel web 18: keuntungan Store Topup masuk ke harga jual dan harga modal tidak terlihat pembeli', async () => {
+  const jual = await import('../src/services/hargaJual.js');
+  const { estimateTotal, formatTransaction } = await import('../src/order.js');
+  const { receiptData } = await import('../src/services/receipt.js');
+  const web = await openJbWeb();
+  const savedKey = config.sekalipay.apiKey;
+  const before = jual.getMargin();
+  try {
+    config.sekalipay.apiKey = 'uji';
+    db.setSetting('topup.untung', null);
+    assert.equal(jual.getMargin(), 5, 'bawaan 5%');
+    const open = { id: 2, price: 1000, providerMeta: { openDenom: true } };
+    const bill = { id: 3, price: 2500, orderProcess: 'postpaid' };
+    const calls = { items: async () => [{ id: 1, price: 20000 }, open, bill, { id: 4, price: 12 }], itemDetail: async (id) => ({ data: { id, price: { 1: 20000, 2: 1000, 3: 2500, 4: 12 }[id] } }) };
+    const api = jual.withSellPrices(calls);
+    assert.deepEqual((await api.items()).map((row) => row.price), [21000, 1000, 2500, 12.6]);
+    assert.deepEqual((await api.items()).map((row) => row.price), [21000, 1000, 2500, 12.6], 'tidak bertumpuk saat dimuat ulang');
+    assert.equal((await api.itemDetail(1)).data.price, 21000);
+    assert.equal((await api.itemDetail(2, { providerQty: 50000 })).data.price, 1000);
+    assert.equal((await api.itemDetail(3)).data.price, 2500);
+    assert.equal(estimateTotal({ id: 1 }, { price: 21000, quantity: 2 }), 42000);
+    assert.equal(estimateTotal(open, { price: 1000, fields: { provider_qty: 50000 } }), 53550);
+    assert.equal(estimateTotal(bill, { price: 2500, inquiry: { total: 150000 } }), 157500, 'pascabayar menagih seluruh tagihan');
+
+    const earlier = jual.profitSince(Date.now() - 30 * 86_400_000);
+    db.addOrder({ refId: 'UNT1', jid: '6287700002181@s.whatsapp.net', itemName: 'Diamond', price: 21000, quantity: 2, ...jual.orderMoney({ orderPrice: 42000 }, { amount: 40000 }), status: 'completed' });
+    const payload = { data: { ref_id: 'UNT1', status: 'completed', amount: 40000, items: [{ product_name: 'Diamond', qty: 2, price: 20000 }] } };
+    const shown = formatTransaction(payload).replace(/\s/g, '');
+    assert.match(shown, /42\.000/);
+    assert.doesNotMatch(shown, /40\.000|20\.000/);
+    assert.deepEqual([receiptData(payload, db.getOrder('UNT1')).total, receiptData(payload, db.getOrder('UNT1')).items[0].price], [42000, null]);
+
+    const owner = web.client('10.0.1.181');
+    await owner.login(config.owner.numbers[0]);
+    assert.equal(jual.profitSince(Date.now() - 30 * 86_400_000) - earlier, 2000);
+    assert.equal((await owner('/api/admin')).json.untung.persen, 5);
+    assert.equal((await owner('/api/admin/untung', { persen: '7.5' })).json.untung.persen, 7.5);
+    assert.equal(jual.sellPrice(20000), 21500);
+    for (const persen of ['', -1, 101, 'abc', null]) assert.equal((await owner('/api/admin/untung', { persen })).status, 400, String(persen));
+    assert.equal((await owner('/api/admin/untung', { persen: 0 })).json.untung.persen, 0);
+    assert.equal(jual.sellPrice(20000), 20000);
+    const user = web.client('10.0.1.182');
+    await user.login('6287700002182');
+    assert.equal((await user('/api/admin/untung', { persen: 1 })).status, 403);
+  } finally {
+    config.sekalipay.apiKey = savedKey;
+    jual.setMargin(before);
+    await web.close();
   }
 });
 

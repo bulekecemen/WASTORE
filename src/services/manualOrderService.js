@@ -15,6 +15,7 @@ import { toUserMessage } from '../errors.js';
 import { unwrapData } from '../sekalipay.js';
 import { sendReceipt } from './receipt.js';
 import { estimateTotal, formatTransaction } from '../order.js';
+import { orderMoney } from './hargaJual.js';
 import { orderFromSnapshot, orderSnapshot, releaseLock, submitOrder } from './orderService.js';
 import { buildUserCtx, notifyOwners, orderKey, tryFetchTransaction } from './paymentService.js';
 import { getSession, updateSession, clearSession } from '../state.js';
@@ -340,6 +341,7 @@ async function processManualApproval(ctx, refId) {
       itemId: record.itemId || order.row?.id,
       itemName: record.itemName || order.row?.displayName || 'Produk',
       price: record.price ?? order.price,
+      ...orderMoney({ orderPrice: record.total }, data),
       quantity: record.quantity || order.quantity,
       status,
       lastStatus: status,
@@ -394,6 +396,7 @@ async function processManualApproval(ctx, refId) {
           itemId: record.itemId || order.row?.id,
           itemName: record.itemName || order.row?.displayName || 'Produk',
           price: record.price ?? order.price,
+          ...orderMoney({ orderPrice: record.total }, data),
           quantity: record.quantity || order.quantity,
           status,
           lastStatus: status,

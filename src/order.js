@@ -1,6 +1,8 @@
 import config from '../config.js';
 import { formatRupiah, formatDateTimeLoose } from './helpers.js';
 import { unwrapData } from './sekalipay.js';
+import { buyerView, roundUp, sellPrice } from './services/hargaJual.js';
+import { isPostpaidProduct } from './services/catalogForm.js';
 
 const PLAIN_NOTE_MAX = 50;
 
@@ -207,17 +209,21 @@ export async function refreshDetail(client, order) {
 }
 
 export function estimateTotal(row, order) {
+  if (isPostpaidProduct(row)) {
+    // Pembeli membayar seluruh tagihannya, bukan hanya harga produk di katalog.
+    return sellPrice(Math.max(Number(order.price) || 0, Number(order.inquiry?.total) || 0));
+  }
   if (row.providerMeta?.openDenom || getRequirements(row).openDenom) {
     const basePrice = Math.max(0, Number(order.price || 0));
     const providerQty = Math.max(0, Number(order.fields?.provider_qty ?? order.providerQty ?? 0));
     if (providerQty > 0) {
       // Harga item open denom adalah biaya/admin produk; nominal provider_qty ditambahkan.
       // Bila API sudah mengembalikan harga total (>= nominal), pakai harga itu.
-      return basePrice < providerQty ? basePrice + providerQty : basePrice;
+      return sellPrice(basePrice < providerQty ? basePrice + providerQty : basePrice);
     }
-    return basePrice;
+    return sellPrice(basePrice);
   }
-  return Number(order.price || 0) * Number(order.quantity || 1);
+  return roundUp(Number(order.price || 0) * Number(order.quantity || 1));
 }
 
 // ---------- Status helpers ----------
@@ -336,7 +342,7 @@ function formatSmm(data) {
 }
 
 export function formatTransaction(payload, { title = '✅ *Pesanan berhasil dibuat*' } = {}) {
-  const data = unwrapData(payload);
+  const data = buyerView(unwrapData(payload));
   const refId = data.ref_id || data.invoice || '-';
   const status = data.status || '-';
   const lines = [title, '', `Ref: *${refId}*`];

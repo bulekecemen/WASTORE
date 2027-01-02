@@ -13,11 +13,13 @@ import { createBackup } from '../backup.js';
 import { sendAnnouncement } from '../kabarPerbaikan.js';
 import { closeTarget, finishMaintenance, openTarget, startMaintenance } from '../kelolaMaintenance.js';
 import { findMaintenanceTarget } from '../maintenanceFitur.js';
+import { MAX_MARGIN, getMargin, profitSince, setMargin } from '../hargaJual.js';
 import { sniffProof } from './bukti.js';
 import { brandFor } from './merekBot.js';
 import { confirmManualOrder, findJbPlan, isValidJbNumber, jbPlans, rejectManualOrder } from './payment.js';
 import { dayOf, readUse } from './statistikBot.js';
 import { WebError } from './webError.js';
+import { topupReady } from './webTopup.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const VOUCHERS = 'jadibot.voucher';
@@ -60,7 +62,7 @@ export async function redeemVoucher({ manager, account, ownerJid, number, code, 
 }
 
 /** Aksi yang hanya boleh dilakukan owner; sisanya boleh admin. */
-const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'voucher', 'hapus-voucher', 'peran', 'maintenance', 'tutup', 'cadangan', 'cadangan-otomatis']);
+const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'untung', 'voucher', 'hapus-voucher', 'peran', 'maintenance', 'tutup', 'cadangan', 'cadangan-otomatis']);
 const ANNOUNCE_DELAY_MS = 4000;
 const DONE = new Set(['completed', 'success', 'paid', 'done']);
 const mask = (value) => String(value || '').replace(/^(\d{4})\d+(\d{4})$/, '$1****$2');
@@ -114,6 +116,7 @@ export function createAdminWeb({ manager, accounts, now, getSock = () => null, l
       owner,
       perawatan: { pesan: maintenance, tutup: [...menu.map((key) => ({ nama: `menu ${key}`, label: `Menu ${key}` })), ...fitur.map((key) => ({ nama: key, label: `Fitur ${key}` }))] },
       cadangan: autoBackup(),
+      untung: owner && topupReady() ? { persen: getMargin(), bulan: formatRupiah(profitSince(at - 30 * 86_400_000)) } : null,
       database: databaseStatus(),
       pembeli: buyers(show, owner),
       harian: weekly(records, paid, at),
@@ -136,7 +139,7 @@ export function createAdminWeb({ manager, accounts, now, getSock = () => null, l
       people.set(id, person);
     };
     for (const order of db.listJbOrders()) if (order.status === 'PAID') add(order.ownerJid, { produk: order.type === 'store' ? 'Add-on Store' : `Paket ${planName(order.paket)}`, harga: Number(order.harga || 0), at: Number(order.paidAt || order.createdAt || 0) });
-    for (const order of db.listOrders()) if (DONE.has(String(order.status || '').toLowerCase())) add(order.jid, { produk: `${order.itemName || 'Produk'}${Number(order.quantity) > 1 ? ` x${order.quantity}` : ''}`, harga: Number(order.price || 0) * (Number(order.quantity) || 1), at: Number(order.createdAt || 0) });
+    for (const order of db.listOrders()) if (DONE.has(String(order.status || '').toLowerCase())) add(order.jid, { produk: `${order.itemName || 'Produk'}${Number(order.quantity) > 1 ? ` x${order.quantity}` : ''}`, harga: Number(order.total || 0) || Number(order.price || 0) * (Number(order.quantity) || 1), at: Number(order.createdAt || 0) });
     const byNumber = new Map(accounts.all().map((item) => [item.nomor, item]));
     const bots = Map.groupBy(db.listJbInstances(), (record) => String(record.ownerJid || '').replace(/@.*/, ''));
     return [...people.values()].sort((a, b) => b.total - a.total).slice(0, 1000).map(({ id, riwayat, total }) => {
@@ -201,6 +204,11 @@ export function createAdminWeb({ manager, accounts, now, getSock = () => null, l
     harga: ({ harga }) => {
       const prices = Object.fromEntries(jbPlans().map((plan) => [plan.id, whole(harga?.[plan.id], 0, 100_000_000, `Harga ${plan.nama}`)]));
       db.setSetting('jadibot.prices', prices);
+    },
+    untung: ({ persen }) => {
+      const value = Number(persen);
+      if (persen === '' || persen === null || !Number.isFinite(value) || value < 0 || value > MAX_MARGIN) throw new WebError(`Keuntungan harus 0 sampai ${MAX_MARGIN} persen.`);
+      setMargin(Math.round(value * 100) / 100);
     },
     voucher: ({ kode, hari, kuota, berlaku }) => {
       const vouchers = loadVouchers();

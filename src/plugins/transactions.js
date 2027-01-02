@@ -105,7 +105,7 @@ export default {
       id: `trx:detail:${record.refId}`,
       title: truncate(record.itemName || record.refId, 24),
       description: truncate(
-        `${record.status || 'pending'} • ${formatRupiah(record.price || 0)} • ${record.refId}`,
+        `${record.status || 'pending'} • ${formatRupiah(record.total || record.price || 0)} • ${record.refId}`,
         72
       )
     }));

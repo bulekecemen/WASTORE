@@ -15,7 +15,8 @@ import { unwrapData, isNotFoundError } from '../sekalipay.js';
 import { sendReceipt } from './receipt.js';
 import { toUserMessage } from '../errors.js';
 import { estimateTotal, formatTopup, formatTransaction, getRequirements, isOrderTerminal, isTopupTerminal } from '../order.js';
-import { estimateInvoiceAmount } from './catalogForm.js';
+import { estimateInvoiceAmount, isPostpaidProduct } from './catalogForm.js';
+import { orderMoney, roundUp } from './hargaJual.js';
 import { renderQrPng } from './qrImage.js';
 import { orderFromSnapshot, orderSnapshot, submitOrder } from './orderService.js';
 import { getPaymentGateway } from './paymentGateway.js';
@@ -346,6 +347,8 @@ async function fetchFinalOrderPrice(ctx, order = {}) {
   const row = order.row;
   const itemId = row.variantId ?? row.itemId ?? row.id;
   if (itemId === undefined || itemId === null || itemId === '') return null;
+  // Nominal pascabayar berasal dari cek tagihan, bukan dari harga produk.
+  if (isPostpaidProduct(row)) return null;
   const req = getRequirements(row);
   const providerQty = Number(order.fields?.provider_qty ?? order.providerQty ?? 0);
   // Open denom: harga bergantung pada nominal, jadi lewati cek bila nominal belum diisi.
@@ -377,7 +380,7 @@ async function fetchFinalOrderPrice(ctx, order = {}) {
     total = estimateTotal({ ...row, price: unitPrice }, { ...order, price: unitPrice });
   } else {
     // itemDetail diminta quantity 1, jadi kalikan sendiri dengan jumlah order.
-    total = unitPrice * Math.max(1, Number(order.quantity) || 1);
+    total = roundUp(unitPrice * Math.max(1, Number(order.quantity) || 1));
   }
   if (!Number.isFinite(total) || total <= 0) return null;
   return { itemId, unitPrice, total };
@@ -1156,6 +1159,7 @@ export async function notifyOrderSuccess(ctx, order, result) {
     itemId: order.row.id,
     itemName: order.row.displayName,
     price: order.price,
+    ...orderMoney(order, data),
     quantity: order.quantity,
     status,
     lastStatus: status,

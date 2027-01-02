@@ -31,6 +31,7 @@ import {
   resolveCategoryKey
 } from '../services/catalogGroups.js';
 import { unwrapData, isNotFoundError } from '../sekalipay.js';
+import { orderMoney } from '../services/hargaJual.js';
 import { sendReceipt } from '../services/receipt.js';
 import db from '../db.js';
 
@@ -1433,6 +1434,7 @@ async function finalizeSuccess(ctx, key, order, result) {
     itemId: order.row.id,
     itemName: order.row.displayName,
     price: order.price,
+    ...orderMoney({ ...order, orderPrice: order.orderPrice ?? estimateTotal(order.row, order) }, data),
     quantity: order.quantity,
     status,
     lastStatus: status,

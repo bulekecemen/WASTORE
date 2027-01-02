@@ -18,6 +18,9 @@ function unduhCsv(nama, kepala, isi) {
   setTimeout(() => URL.revokeObjectURL(alamat), 10_000);
 }
 
+const contohJual = (persen) => `Contoh: harga penyedia Rp 20.000 dijual ${rupiah(Math.ceil(20000 * (1 + (Number(persen) || 0) / 100) - 1e-6))}.`;
+const contoh = teks('p', '');
+const contohUntung = (persen) => { contoh.textContent = contohJual(persen); return contoh; };
 const TAB = ['Ringkasan', 'Pembayaran', 'Pembeli', 'Bot', 'Pengguna', 'Harga & Voucher', 'Pengumuman', 'Maintenance', 'Cadangan', 'Log'];
 let aktif = TAB[0];
 
@@ -59,6 +62,9 @@ export async function admin() {
       item.peran === 'owner' ? '-' : baris(semua.owner && tombol(item.peran === 'admin' ? 'Cabut admin' : 'Jadikan admin', (b) => confirm(`${item.peran === 'admin' ? 'Cabut' : 'Beri'} hak admin untuk ${item.username || item.nomor || item.email}?`) && kirim(b, 'peran', { id: item.id, admin: item.peran !== 'admin' }, 'Peran diubah.'), 'teks'),
         item.nomor && tombol(item.diblokir ? 'Buka blokir' : 'Blokir', (b) => confirm(`${item.diblokir ? 'Buka blokir' : 'Blokir'} ${item.username || item.nomor}? Berlaku di web dan di bot utama.`) && kirim(b, 'blokir', { id: item.id, blokir: !item.diblokir }, item.diblokir ? 'Blokir dibuka.' : 'Akun diblokir.'), 'teks'))]), 'Belum ada akun.')),
     'Harga & Voucher': () => (semua.owner ? [
+      semua.untung && form('Keuntungan Store Topup', 'untung', (f) => ({ persen: nilai(f, 'persen') }), 'Keuntungan disimpan.', 'Simpan keuntungan',
+        isian('persen', 'Tambahan dari harga penyedia (%)', { type: 'number', min: 0, max: 100, step: 0.01, inputMode: 'decimal', value: semua.untung.persen, required: true, oninput: (event) => { contoh.textContent = contohJual(event.target.value); } }, 'Berlaku untuk web dan chat. Isi 0 untuk menjual seharga penyedia.'),
+        contohUntung(semua.untung.persen), teks('p', `Keuntungan 30 hari terakhir: ${semua.untung.bulan}`)),
       form('Harga paket', 'harga', (f) => ({ harga: Object.fromEntries(semua.harga.map((paket) => [paket.id, Number(nilai(f, `harga-${paket.id}`))])) }), 'Harga disimpan.', 'Simpan harga', el('div', { className: 'dua' }, semua.harga.map((paket) => isian(`harga-${paket.id}`, paket.nama, { type: 'number', min: 0, value: paket.harga, required: true })))),
       form('Voucher baru', 'voucher', (f) => ({ kode: nilai(f, 'kode-baru'), hari: Number(nilai(f, 'hari')), kuota: Number(nilai(f, 'kuota')), berlaku: Number(nilai(f, 'berlaku')) }), 'Voucher dibuat.', 'Buat voucher',
         el('div', { className: 'dua' }, isian('kode-baru', 'Kode', { maxLength: 20, autocomplete: 'off' }, 'Kosongkan untuk kode acak.'), isian('hari', 'Masa aktif bot (hari)', { type: 'number', min: 1, max: 365, value: 7, required: true }), isian('kuota', 'Bisa dipakai berapa akun', { type: 'number', min: 1, max: 10000, value: 1, required: true }), isian('berlaku', 'Kode berlaku (hari)', { type: 'number', min: 1, max: 365, value: 30, required: true }))),

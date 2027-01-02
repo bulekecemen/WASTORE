@@ -206,7 +206,7 @@ export function createTopupWeb({ now, logger = null, allowInvoice, qrImage }) {
         // Alamat halaman bayar hanya dipakai bila gateway tidak memberi gambar QRIS.
         link: isOpen(record) && !record.invoice?.qrLink ? record.invoice?.paymentLink || '' : ''
       })),
-      riwayat: db.listUserOrders(jidOf(number)).filter((item) => item.kind === 'order').slice(-30).reverse().map((item) => ({ id: item.refId, nama: clean(item.itemName), jumlah: Number(item.quantity) || 1, harga: formatRupiah(Number(item.price || 0) * (Number(item.quantity) || 1)), at: Number(item.createdAt || 0), status: STATUS[String(item.lastStatus || item.status).toLowerCase()] || 'Diproses' }))
+      riwayat: db.listUserOrders(jidOf(number)).filter((item) => item.kind === 'order').slice(-30).reverse().map((item) => ({ id: item.refId, nama: clean(item.itemName), jumlah: Number(item.quantity) || 1, harga: formatRupiah(item.total || Number(item.price || 0) * (Number(item.quantity) || 1)), at: Number(item.createdAt || 0), status: STATUS[String(item.lastStatus || item.status).toLowerCase()] || 'Diproses' }))
     };
   }
 
