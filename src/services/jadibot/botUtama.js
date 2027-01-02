@@ -5,8 +5,9 @@
 import { baseConfig } from '../../../config.js';
 import db from '../../db.js';
 import { banUser, getAccess, unbanUser, updateAccess } from '../aksesBot.js';
-import { getAntiCall, getAutoBio, getAutoRead, getBotMode, setAntiCall, setAutoBio, setAutoRead, setBotMode } from '../botSettings.js';
+import { getAntiCall, getAutoBio, getAutoRead, getAutoReadStatus, getAutoTyping, getBotMode, setAntiCall, setAutoBio, setAutoRead, setAutoReadStatus, setAutoTyping, setBotMode } from '../botSettings.js';
 import { requestedCommand } from '../maintenanceFitur.js';
+import { isSewaModeEnabled, setSewaMode } from '../rental.js';
 import { MAIN_BOT, runInScope } from '../scope.js';
 import { ALWAYS_ON, botMessage, readRules } from './aturanBot.js';
 import { WebError } from './webError.js';
@@ -54,6 +55,19 @@ export const mainSections = {
   },
   'sewa-hapus': (jid) => db.removeRental(jid)
 };
+/** Sakelar yang hanya ada di bot utama. Kuncinya sama dengan nama perintahnya di chat. */
+const ANTI_KIDNAP = 'bot.anticulik';
+const SWITCHES = {
+  autotyping: [getAutoTyping, setAutoTyping],
+  autoreadsw: [getAutoReadStatus, setAutoReadStatus],
+  anticulik: [() => db.getSetting(ANTI_KIDNAP) === true, (on) => db.setSetting(ANTI_KIDNAP, on)],
+  sewamode: [isSewaModeEnabled, setSewaMode]
+};
+export const readMainSwitches = () => inMain(() => Object.fromEntries(Object.entries(SWITCHES).map(([key, [get]]) => [key, Boolean(get())])));
+export function setMainSwitch(key, on) {
+  if (!Object.hasOwn(SWITCHES, key)) throw new WebError('Setelan tidak dikenal.');
+  inMain(() => SWITCHES[key][1](on));
+}
 export const setMainImage = (file, at) => inMain(() => db.setSetting(MENU_IMAGE, file ? { file, at } : null));
 
 /** Teks bila perintahnya dimatikan owner lewat web, atau ''. Owner tetap bisa memakai semuanya. */

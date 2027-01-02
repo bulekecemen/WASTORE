@@ -8,6 +8,11 @@ import db, { databaseStatus, flushDatabase } from '../../db.js';
 import { formatRupiah } from '../../helpers.js';
 import { banUser, getAccess, unbanUser } from '../aksesBot.js';
 import { listErrors } from '../errorLog.js';
+import { autoBackup, sendBackup, setAutoBackup } from '../cadanganWa.js';
+import { createBackup } from '../backup.js';
+import { sendAnnouncement } from '../kabarPerbaikan.js';
+import { closeTarget, finishMaintenance, openTarget, startMaintenance } from '../kelolaMaintenance.js';
+import { findMaintenanceTarget } from '../maintenanceFitur.js';
 import { sniffProof } from './bukti.js';
 import { brandFor } from './merekBot.js';
 import { confirmManualOrder, findJbPlan, isValidJbNumber, jbPlans, rejectManualOrder } from './payment.js';
@@ -55,11 +60,12 @@ export async function redeemVoucher({ manager, account, ownerJid, number, code, 
 }
 
 /** Aksi yang hanya boleh dilakukan owner; sisanya boleh admin. */
-const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'voucher', 'hapus-voucher', 'peran']);
+const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'voucher', 'hapus-voucher', 'peran', 'maintenance', 'tutup', 'cadangan', 'cadangan-otomatis']);
+const ANNOUNCE_DELAY_MS = 4000;
 const DONE = new Set(['completed', 'success', 'paid', 'done']);
 const mask = (value) => String(value || '').replace(/^(\d{4})\d+(\d{4})$/, '$1****$2');
 
-export function createAdminWeb({ manager, accounts, now }) {
+export function createAdminWeb({ manager, accounts, now, getSock = () => null, logger = null }) {
   /** `account` = akun yang sedang masuk. */
   const guard = (account) => {
     const role = accounts.roleOf(account);
@@ -70,7 +76,7 @@ export function createAdminWeb({ manager, accounts, now }) {
   function overview(account) {
     const owner = guard(account);
     const show = owner ? String : mask;
-    const { banned } = getAccess();
+    const { banned, maintenance, fitur, menu } = getAccess();
     const bannedIds = new Set(Object.values(banned).flatMap((entry) => entry.ids));
     const at = now();
     const records = db.listJbInstances();
@@ -106,6 +112,8 @@ export function createAdminWeb({ manager, accounts, now }) {
       voucher: Object.entries(loadVouchers()).map(([kode, item]) => ({ kode, hari: item.hari, kuota: item.kuota, dipakai: item.dipakai.length, sampai: item.sampai })),
       pengumuman: readNews()?.teks || '',
       owner,
+      perawatan: { pesan: maintenance, tutup: [...menu.map((key) => ({ nama: `menu ${key}`, label: `Menu ${key}` })), ...fitur.map((key) => ({ nama: key, label: `Fitur ${key}` }))] },
+      cadangan: autoBackup(),
       database: databaseStatus(),
       pembeli: buyers(show, owner),
       harian: weekly(records, paid, at),
@@ -208,11 +216,39 @@ export function createAdminWeb({ manager, accounts, now }) {
       delete vouchers[String(kode)];
       db.setSetting(VOUCHERS, vouchers);
     },
+    maintenance({ nyala, pesan }) {
+      if (nyala === true) return void startMaintenance(pesan);
+      if (!getAccess().maintenance) return undefined;
+      return announce(finishMaintenance());
+    },
+    tutup({ nama, tutup }) {
+      const target = findMaintenanceTarget(String(nama || '').trim().split(/\s+/).slice(0, 2));
+      if (!target) throw new WebError('Perintah atau menu itu tidak ditemukan. Contoh: sticker, atau menu grup.');
+      if (tutup === true) return void closeTarget(target);
+      return announce(openTarget(target));
+    },
+    async cadangan() {
+      const sock = getSock();
+      if (!sock) throw new WebError('Bot utama belum tersambung ke WhatsApp. Coba lagi sebentar.', 503);
+      try {
+        createBackup();
+        await sendBackup(sock, { now: now() });
+      } catch (error) {
+        throw new WebError(`Cadangan gagal dikirim: ${String(error.message).slice(0, 160)}`, 502);
+      }
+    },
+    'cadangan-otomatis': ({ nyala }) => void setAutoBackup(nyala === true),
     pengumuman: ({ teks }) => {
       const value = String(teks || '').trim().slice(0, 500);
       db.setSetting(NEWS, value ? { teks: value, at: now() } : null);
     }
   };
+
+  /** Kabari chat yang menunggu, di belakang layar, sama seperti perintah di chat. */
+  function announce({ text, chats }) {
+    const sock = getSock();
+    if (text && sock) void sendAnnouncement({ sock, logger }, [...new Set(chats)], text, ANNOUNCE_DELAY_MS);
+  }
 
   async function run(account, name, body) {
     const owner = guard(account);

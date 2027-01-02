@@ -28,5 +28,6 @@ export const FITUR_BARU = [
   { id: 'sholat', tanggal: '2027-01-02', judul: 'Pengingat waktu sholat', isi: 'Bot mengingatkan grup 5 menit sebelum waktu sholat. Atur di Bot, Pengaturan, Jadwal sholat.' },
   { id: 'top-global', tanggal: '2027-01-02', judul: 'Kartu Top Global', isi: 'Ketik !topglobal level, !topglobal koin, atau !topglobal chat. Tema kartunya bisa dipilih di tiap grup.' },
   { id: 'anti-audio-hf', tanggal: '2027-01-02', judul: 'Anti Audio HF', isi: 'Hapus voice note dan stiker bersuara yang melengking tajam. Nyalakan di Grup, Penjaga grup.' },
-  { id: 'daftar-akun', tanggal: '2027-01-02', judul: 'Masuk dengan username atau email', isi: 'Isi nama, username, email, dan kata sandi di Akun, Profil. Setelah itu bisa masuk tanpa menunggu kode WhatsApp.' }
+  { id: 'daftar-akun', tanggal: '2027-01-02', judul: 'Masuk dengan username atau email', isi: 'Isi nama, username, email, dan kata sandi di Akun, Profil. Setelah itu bisa masuk tanpa menunggu kode WhatsApp.' },
+  { id: 'grup-lengkap', tanggal: '2027-01-02', judul: 'Setelan grup makin lengkap di web', isi: 'Saring kata, situs yang boleh, batas peringatan, kode negara, dan vote kick bisa diatur di Grup, Penjaga grup.' }
 ];

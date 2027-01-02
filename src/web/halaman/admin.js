@@ -1,6 +1,6 @@
 /* global document, confirm */
 /** Halaman owner dan admin. Aksi khusus owner juga diperiksa ulang di server. */
-import { api, baris, catatan, dialog, el, isian, jalankan, nilai, panel, pesan, tabel, teks, tombol, waktu } from '../alat.js';
+import { api, baris, catatan, dialog, el, isian, jalankan, nilai, panel, pesan, saklar, tabel, teks, tombol, waktu } from '../alat.js';
 import { hidupkanAngka } from '../gerak.js';
 import { S, halaman, rangka, tanda } from '../inti.js';
 import { angka, grafik } from './utama.js';
@@ -18,7 +18,7 @@ function unduhCsv(nama, kepala, isi) {
   setTimeout(() => URL.revokeObjectURL(alamat), 10_000);
 }
 
-const TAB = ['Ringkasan', 'Pembayaran', 'Pembeli', 'Bot', 'Pengguna', 'Harga & Voucher', 'Pengumuman', 'Log'];
+const TAB = ['Ringkasan', 'Pembayaran', 'Pembeli', 'Bot', 'Pengguna', 'Harga & Voucher', 'Pengumuman', 'Maintenance', 'Cadangan', 'Log'];
 let aktif = TAB[0];
 
 export async function admin() {
@@ -64,6 +64,18 @@ export async function admin() {
         el('div', { className: 'dua' }, isian('kode-baru', 'Kode', { maxLength: 20, autocomplete: 'off' }, 'Kosongkan untuk kode acak.'), isian('hari', 'Masa aktif bot (hari)', { type: 'number', min: 1, max: 365, value: 7, required: true }), isian('kuota', 'Bisa dipakai berapa akun', { type: 'number', min: 1, max: 10000, value: 1, required: true }), isian('berlaku', 'Kode berlaku (hari)', { type: 'number', min: 1, max: 365, value: 30, required: true }))),
       panel(teks('h2', 'Daftar voucher'), tabel(['Kode', 'Masa aktif', 'Terpakai', 'Berlaku sampai', 'Aksi'], semua.voucher.map((item) => [item.kode, `${item.hari} hari`, `${item.dipakai} dari ${item.kuota}`, waktu(item.sampai, false), tombol('Hapus', (b) => confirm(`Hapus voucher ${item.kode}?`) && kirim(b, 'hapus-voucher', { kode: item.kode }, 'Voucher dihapus.'), 'teks')]), 'Belum ada voucher.'))] : panel(teks('p', 'Bagian ini khusus owner.'))),
     Pengumuman: () => form('Pengumuman', 'pengumuman', (f) => ({ teks: nilai(f, 'pengumuman') }), 'Pengumuman disimpan.', 'Simpan pengumuman', isian('pengumuman', 'Masuk ke lonceng notifikasi semua pengguna', { tag: 'textarea', value: semua.pengumuman, maxLength: 500 }, 'Kosongkan untuk menghapus.')),
+    Maintenance: () => {
+      if (!semua.owner) return panel(teks('p', 'Maintenance hanya bisa diatur owner.'));
+      const { pesan: isiPesan, tutup } = semua.perawatan;
+      return [
+        isiPesan ? panel(teks('h2', 'Bot sedang maintenance'), teks('p', isiPesan), teks('small', 'Hanya owner yang bisa memakai bot dan masuk ke web. Yang tadi mencoba memakai bot dikabari saat dibuka lagi.'), el('div', {}, tombol('Buka bot lagi', (b) => kirim(b, 'maintenance', { nyala: false }, 'Bot dibuka lagi.'), '')))
+          : form('Tutup seluruh bot', 'maintenance', (f) => ({ nyala: true, pesan: nilai(f, 'pesan-mt') }), 'Maintenance aktif.', 'Mulai maintenance', isian('pesan-mt', 'Pesan untuk pengguna', { tag: 'textarea', maxLength: 300, placeholder: 'Ganti server sebentar, kira-kira 30 menit' }, 'Boleh dikosongkan. Pesan ini juga muncul di lonceng notifikasi.')),
+        el('div', { className: 'dua' }, form('Tutup satu fitur atau menu', 'tutup', (f) => ({ nama: nilai(f, 'nama-tutup'), tutup: true }), 'Ditutup sementara.', 'Tutup', isian('nama-tutup', 'Nama perintah atau menu', { required: true, maxLength: 40, autocapitalize: 'none', placeholder: 'sticker' }, 'Untuk satu menu penuh, tulis misalnya: menu sticker')),
+          panel(teks('h2', `Sedang ditutup (${tutup.length})`), tutup.length ? el('ul', { className: 'daftar' }, tutup.map((item) => el('li', { className: 'baris ujung' }, teks('span', item.label), tombol('Buka lagi', (b) => kirim(b, 'tutup', { nama: item.nama, tutup: false }, `${item.label} dibuka lagi.`), 'teks')))) : teks('p', 'Semua fitur terbuka.')))];
+    },
+    Cadangan: () => (semua.owner ? panel(teks('h2', 'Cadangan ke WhatsApp owner'), teks('p', 'Berisi user, pembeli, pesanan, dan pengaturan. Dikirim ke chat pribadi owner pertama, jadi tetap ada walaupun VPS hilang.'),
+      saklar('Kirim otomatis setiap hari', semua.cadangan.terakhir ? `Terakhir dikirim ${waktu(semua.cadangan.terakhir)}.` : 'Belum pernah dikirim.', semua.cadangan.aktif, async (nyala, input) => Boolean(await kirim(input, 'cadangan-otomatis', { nyala }, nyala ? 'Cadangan harian aktif.' : 'Cadangan harian dimatikan.'))),
+      el('div', {}, tombol('Kirim sekarang', (b) => kirim(b, 'cadangan', {}, 'Cadangan dikirim ke WhatsApp owner.'), ''))) : panel(teks('p', 'Cadangan hanya bisa diatur owner.'))),
     Log: () => panel(teks('h2', 'Kesalahan terbaru'), tabel(['Waktu', 'Bagian', 'Pesan'], semua.masalah.map((item) => [waktu(item.at), item.asal, item.pesan]), 'Tidak ada kesalahan tercatat.'))
   };
   let digambar = '';

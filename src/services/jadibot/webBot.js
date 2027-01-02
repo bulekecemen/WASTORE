@@ -11,7 +11,7 @@ import { PREFIXES } from '../prefix.js';
 import { DAFTAR_KOTA, jamKota, waktuSholat } from '../waktuSholat.js';
 import { ALWAYS_ON, MODES, PESAN, clearRules, inBot, readRules, saveRules } from './aturanBot.js';
 import { sniffProof } from './bukti.js';
-import { mainSections, readMainRules, setMainImage } from './botUtama.js';
+import { mainSections, readMainRules, readMainSwitches, setMainImage, setMainSwitch } from './botUtama.js';
 import { brandFor, cleanBotName, isTrialRecord } from './merekBot.js';
 import { isValidJbNumber } from './payment.js';
 import { WebError } from './webError.js';
@@ -69,6 +69,7 @@ export function createBotWeb({ manager, ownBot, instanceOf, groups, now, fetcher
     return {
       nomor: id,
       utama: Boolean(record.utama),
+      sakelarUtama: record.utama ? readMainSwitches() : null,
       nama: brandFor(record).botName,
       namaAsli: record.botName || '',
       prefix: record.prefix || config.jadibot.prefix,
@@ -228,6 +229,10 @@ export function createBotWeb({ manager, ownBot, instanceOf, groups, now, fetcher
         throw new WebError('Reaksi ditolak WhatsApp. Periksa link dan pastikan saluran mengizinkan emoji itu.', 502);
       }
     },
+    'sakelar-utama'(record, data) {
+      if (!record.utama) throw new WebError('Setelan ini hanya untuk bot utama.', 404);
+      setMainSwitch(String(data.kunci), data.nyala === true);
+    },
     'log-bersih': (record) => { saveRules(numberOf(record), { logSejak: now() }); }
   };
 
@@ -327,6 +332,10 @@ export function createBotWeb({ manager, ownBot, instanceOf, groups, now, fetcher
           if (item.temaJuara) saveSection(jid, 'tema', { tema: item.temaJuara });
           saveSection(jid, 'kata', { kata: (Array.isArray(item.kata) ? item.kata : []).join('\n') });
           for (const reply of (Array.isArray(item.balasan) ? item.balasan : []).slice(0, 30)) saveSection(jid, 'balasan', { kata: reply?.kata, jawaban: reply?.jawaban });
+          if (Array.isArray(item.saring)) saveSection(jid, 'saring', { saring: item.saring.join('\n') });
+          if (Array.isArray(item.link)) saveSection(jid, 'link', { link: item.link.join('\n') });
+          if (item.maksPeringatan !== undefined) saveSection(jid, 'peringatan', item);
+          if (Array.isArray(item.kodeNegara)) saveSection(jid, 'negara', { kodeNegara: item.kodeNegara.join(' ') });
           if (isMap(item.jadwal)) saveSection(jid, 'jadwal', item.jadwal);
         }
       });

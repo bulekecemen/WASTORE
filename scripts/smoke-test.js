@@ -9852,6 +9852,84 @@ await test('panel web 15: owner langsung mendapat bot utama tanpa membuat bot', 
   }
 });
 
+await test('panel web 16: setelan bot dan grup di web sama lengkap dengan perintah di chat', async () => {
+  const { getAccess, noteWaiting } = await import('../src/services/aksesBot.js');
+  const { getGroupSettings, defaultGroupSettings } = await import('../src/services/groupStore.js');
+  const { getExtra } = await import('../src/services/penjagaGrup.js');
+  const { readGroup } = await import('../src/services/jadibot/webGrup.js');
+  const { autoBackup } = await import('../src/services/cadanganWa.js');
+  const keys = ['bot.akses', 'bot.autotyping', 'bot.autoreadsw', 'bot.anticulik', 'rental.sewamode', 'backup.otomatis'];
+  const saved = keys.map((key) => [key, db.getSetting(key)]);
+  const group = '120363000000000161@g.us';
+  const extra = { user: { id: '6281100000098@s.whatsapp.net' }, groupFetchAllParticipating: async () => ({ [group]: { subject: 'Grup Uji', participants: [] } }) };
+  Object.assign(jbMainSock, extra);
+  const web = await openJbWeb();
+  try {
+    for (const key of keys) db.setSetting(key, null);
+    const owner = web.client('10.0.1.161');
+    await owner.login(config.owner.numbers[0]);
+
+    // Setiap sakelar grup di bot harus ada di web; sakelar baru yang lupa dipasang ketahuan di sini.
+    const shown = new Set(Object.keys(readGroup(group).aktif));
+    const defaults = defaultGroupSettings();
+    const inBot = [...Object.entries(defaults), ...Object.entries(getExtra(group))].filter(([key, value]) => key !== 'gcSchedule' && (value === false || value?.enabled === false)).map(([key]) => key.toLowerCase());
+    assert.deepEqual(inBot.filter((key) => !shown.has(key)), []);
+    const page = fs.readFileSync('src/web/halaman/grup.js', 'utf8');
+    for (const key of shown) assert.ok(page.includes(`['${key}',`), `${key} tampil di halaman grup`);
+
+    const q = { nomor: 'utama', grup: group };
+    for (const fitur of ['filterkata', 'whitelistlink', 'votekick']) await owner('/api/grup-fitur', { ...q, fitur, nyala: true });
+    const save = (bagian, isi) => owner('/api/grup-simpan', { ...q, bagian, isi });
+    await save('saring', { saring: 'Jelek, kotor\njelek' });
+    await save('link', { link: 'https://www.youtube.com/watch?v=1\ntiktok.com' });
+    await save('peringatan', { maksPeringatan: 5 });
+    await save('negara', { kodeNegara: '+62, 60' });
+    const settings = getGroupSettings(group);
+    assert.deepEqual([settings.filterKata, settings.whitelistLink, settings.maxWarn, getExtra(group).votekick, getExtra(group).antifakeAllow], [{ enabled: true, words: ['jelek', 'kotor'] }, { enabled: true, domains: ['youtube.com', 'tiktok.com'] }, 5, true, ['62', '60']]);
+    for (const [bagian, isi] of [['link', { link: 'bukan alamat' }], ['peringatan', { maksPeringatan: 0 }], ['negara', { kodeNegara: 'abc' }], ['saring', { saring: 'x'.repeat(31) }]]) assert.equal((await save(bagian, isi)).status, 400, bagian);
+
+    for (const kunci of ['autotyping', 'autoreadsw', 'anticulik', 'sewamode']) assert.equal((await owner('/api/atur/sakelar-utama', { nomor: 'utama', kunci, nyala: true })).json.sakelarUtama[kunci], true, kunci);
+    assert.deepEqual([db.getSetting('bot.autotyping'), db.getSetting('bot.autoreadsw'), db.getSetting('bot.anticulik'), db.getSetting('rental.sewamode')], [true, true, true, true]);
+    assert.equal((await owner('/api/atur/sakelar-utama', { nomor: 'utama', kunci: 'lain', nyala: true })).status, 400);
+
+    // Maintenance dari web sama dengan !maintenance: chat yang menunggu dikabari saat dibuka.
+    assert.equal((await owner('/api/admin/maintenance', { nyala: true, pesan: 'Ganti server' })).json.perawatan.pesan, 'Ganti server');
+    noteWaiting('bot', '6281299991111@s.whatsapp.net');
+    jbMainSent.length = 0;
+    assert.equal((await owner('/api/admin/maintenance', { nyala: false })).json.perawatan.pesan, '');
+    await sleep(30);
+    assert.match(jbMainSent.find((item) => item.jid.startsWith('6281299991111')).content.text, /selesai diperbaiki/);
+    assert.deepEqual((await owner('/api/admin/tutup', { nama: 'stiker', tutup: true })).json.perawatan.tutup, [{ nama: 'sticker', label: 'Fitur sticker' }]);
+    assert.deepEqual((await owner('/api/admin/tutup', { nama: 'menu grup', tutup: true })).json.perawatan.tutup.map((item) => item.label).sort(), ['Fitur sticker', 'Menu group']);
+    assert.equal((await owner('/api/admin/tutup', { nama: 'tidakada', tutup: true })).status, 400);
+    for (const { nama } of (await owner('/api/admin')).json.perawatan.tutup) await owner('/api/admin/tutup', { nama, tutup: false });
+    assert.deepEqual([getAccess().fitur, getAccess().menu], [[], []], 'nama dari daftar bisa dipakai untuk membuka');
+
+    assert.equal((await owner('/api/admin/cadangan-otomatis', { nyala: true })).json.cadangan.aktif, true);
+    assert.equal(autoBackup().aktif, true);
+    jbMainSent.length = 0;
+    process.env.BACKUP_DIR = 'data/smoke-backups';
+    assert.equal((await owner('/api/admin/cadangan', {})).status, 200);
+    assert.ok(jbMainSent[0].jid.startsWith(config.owner.numbers[0]) && jbMainSent[0].content.document.length > 100);
+
+    // Admin biasa dan pengguna tidak bisa memakai setelan owner.
+    const user = web.client('10.0.1.162');
+    await user.login('6287700002161');
+    const { id } = (await owner('/api/admin')).json.akun.find((item) => item.nomor === '6287700002161');
+    await owner('/api/admin/peran', { id, admin: true });
+    for (const name of ['maintenance', 'tutup', 'cadangan', 'cadangan-otomatis']) assert.equal((await user(`/api/admin/${name}`, { nyala: true, nama: 'sticker', tutup: true })).status, 403, name);
+    await owner('/api/admin/peran', { id, admin: false });
+    assert.equal((await user('/api/atur/sakelar-utama', { nomor: 'utama', kunci: 'anticulik', nyala: true })).status, 404);
+  } finally {
+    delete process.env.BACKUP_DIR;
+    fs.rmSync('data/smoke-backups', { recursive: true, force: true });
+    for (const key of Object.keys(extra)) delete jbMainSock[key];
+    for (const [key, value] of saved) db.setSetting(key, value);
+    db.deleteGroup(group);
+    await web.close();
+  }
+});
+
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
   assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
   for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');

@@ -328,7 +328,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
 
   const groups = createGroupWeb({ ownBot: anyBot, instanceOf });
   const bots = createBotWeb({ manager, ownBot: anyBot, instanceOf, groups, now, fetcher });
-  const admin = createAdminWeb({ manager, accounts, now });
+  const admin = createAdminWeb({ manager, accounts, now, getSock: () => getSock?.(), logger });
 
   const check = (result) => {
     if (!result.ok) throw new WebError(result.error);

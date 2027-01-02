@@ -4,15 +4,15 @@ import { isOwner, truncate } from '../helpers.js';
 import { banUser, getAccess, unbanUser, updateAccess } from '../services/aksesBot.js';
 import { isBotGroupAdmin, collectBotIds, isBotIdentity, parseGroupCommand, participantCandidates, participantJid, resolveMember, userPart } from '../services/groupStore.js';
 import { getAutoReadStatus, setAutoReadStatus } from '../services/botSettings.js';
-import { findMaintenanceTarget, setMaintenance } from '../services/maintenanceFitur.js';
-import { addRepairNotes, finishAnnouncement, rememberVersion, reopenedAnnouncement, sendAnnouncement, takeWaiting } from '../services/kabarPerbaikan.js';
+import { findMaintenanceTarget } from '../services/maintenanceFitur.js';
+import { addRepairNotes, sendAnnouncement } from '../services/kabarPerbaikan.js';
+import { closeTarget, finishMaintenance, openTarget, startMaintenance, targetName } from '../services/kelolaMaintenance.js';
 import { jpmConfig, jpmTargets, listBotGroups } from './jpm.js';
 import { findMenuGroup } from './menu.js';
 
 /** Kendali akses bot untuk owner: banned, perbaikan, khusus grup/pribadi, anti culik, daftar grup. */
 
 const COMMANDS = ['ban', 'unban', 'listban', 'maintenance', 'onlygc', 'onlypc', 'listgrup', 'anticulik', 'autoreadsw'];
-const DEFAULT_MAINTENANCE = 'Bot sedang maintenance.\nPerbaikan sedang berjalan dan waktu selesainya belum bisa ditentukan.';
 // Salah ketik yang sering terjadi.
 const TYPOS = { maintence: 'maintenance', maintenace: 'maintenance', maintanance: 'maintenance', maintenence: 'maintenance' };
 const ANTI_KIDNAP = 'bot.anticulik';
@@ -78,18 +78,12 @@ const HANDLERS = {
     const words = last ? args.slice(0, -1) : args.slice(1);
     const target = choice && words.length ? findMaintenanceTarget(words) : null;
     if (target) {
-      const key = `${target.type}:${target.key}`;
-      const wasClosed = getAccess()[target.type].includes(target.key);
-      setMaintenance(target, choice === 'on');
-      const name = target.type === 'menu' ? target.label : `Fitur ${target.label}`;
-      const waiting = takeWaiting(key);
-      if (choice === 'off' && wasClosed) {
-        if (getAccess().maintenance) {
-          // Seluruh bot masih ditutup: kabarnya digabung ke pengumuman nanti.
-          addRepairNotes(name);
-          return ctx.sendText(`✅ *${name}* selesai dan akan diumumkan saat *${p}maintenance off*.`);
-        }
-        return announce(ctx, reopenedAnnouncement(name), waiting);
+      const name = targetName(target);
+      if (choice === 'on') closeTarget(target);
+      else {
+        const { text, chats, ditunda } = openTarget(target);
+        if (ditunda) return ctx.sendText(`✅ *${name}* selesai dan akan diumumkan saat *${p}maintenance off*.`);
+        if (text) return announce(ctx, text, chats);
       }
       const hint = target.type === 'fitur' && findMenuGroup(target.key) ? `\nUntuk satu menu penuh: *${p}maintenance menu ${target.key} ${choice}*` : '';
       return ctx.sendText(choice === 'on' ? `🛠️ *${name}* masuk maintenance. Selain owner tidak bisa memakainya.${hint}` : `✅ *${name}* sudah bisa dipakai lagi.${hint}`);
@@ -106,13 +100,10 @@ const HANDLERS = {
     if (choice === 'off') {
       if (!maintenance) return ctx.sendText(`ℹ️ Maintenance seluruh bot tidak sedang aktif.${closed.length ? `\n\nMasih ditutup:\n${closed.join('\n')}` : ''}`);
       const groups = words.length ? (await jpmTargets(ctx.sock)).map((group) => group.id) : [];
-      updateAccess({ maintenance: '' });
-      return announce(ctx, finishAnnouncement(), [...takeWaiting('bot'), ...groups]);
+      const { text, chats } = finishMaintenance();
+      return announce(ctx, text, [...chats, ...groups]);
     }
-    if (!maintenance) takeWaiting('bot');
-    rememberVersion();
-    updateAccess({ maintenance: truncate(rest.slice(2).trim(), 300) || DEFAULT_MAINTENANCE });
-    return ctx.sendText(`🛠️ Maintenance aktif. Hanya owner yang bisa memakai bot.\n\nPesan untuk pengguna:\n${getAccess().maintenance}`);
+    return ctx.sendText(`🛠️ Maintenance aktif. Hanya owner yang bisa memakai bot.\n\nPesan untuk pengguna:\n${startMaintenance(rest.slice(2))}`);
   },
   onlygc: (ctx, { args }, p) =>
     toggle(ctx, args, { label: 'Hanya grup', usage: `${p}onlygc`, get: () => getAccess().only === 'grup', set: (on) => updateAccess({ only: on ? 'grup' : '' }) }),

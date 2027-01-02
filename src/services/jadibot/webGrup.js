@@ -1,6 +1,6 @@
 /** Pengaturan grup jadibot dari web. Setelannya sama dengan yang diubah lewat perintah di grup. */
 import { collectBotIds, getGroupSettings, isBotGroupAdmin, updateGroupSettings } from '../groupStore.js';
-import { clearGroupSchedule, normalizeClock, rescheduleGroupSchedule } from '../groupSecurity.js';
+import { MAX_FILTER_WORDS, MAX_WHITELIST_DOMAINS, clearGroupSchedule, normalizeClock, normalizeDomain, rescheduleGroupSchedule } from '../groupSecurity.js';
 import { BATAS_RENTANG } from '../audioTajam.js';
 import { TEMA, TEMA_BAWAAN } from '../kartuJuara.js';
 import { soundHistory } from '../penjagaAudio.js';
@@ -12,7 +12,9 @@ import { WebError } from './webError.js';
 const CACHE_MS = 60_000;
 const MAX_WORDS = 1000;
 const PLAIN = ['antilink', 'antitoxic', 'antisticker', 'antidocument', 'antimedia', 'antidelete', 'antiedit', 'antivirtex'];
-const EXTRA = ['antispam', 'antijudol', 'antitagsw', 'antiaudiohf', 'antifake', 'antikudeta', 'autosticker', 'notifgrup'];
+const EXTRA = ['antispam', 'antijudol', 'antitagsw', 'antiaudiohf', 'antifake', 'antikudeta', 'autosticker', 'notifgrup', 'votekick'];
+/** Nama di web -> nama setelan grup yang punya daftar sendiri. */
+const LISTED = { filterkata: 'filterKata', whitelistlink: 'whitelistLink' };
 const NESTED = ['welcome', 'goodbye', 'captcha', 'antiraid', 'slowmode'];
 
 const text = (value, max) => String(value ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
@@ -24,6 +26,7 @@ export function readGroup(jid) {
   for (const key of PLAIN) aktif[key] = Boolean(settings[key]);
   for (const key of NESTED) aktif[key] = Boolean(settings[key].enabled);
   for (const key of EXTRA) aktif[key] = Boolean(extra[key]);
+  for (const [key, name] of Object.entries(LISTED)) aktif[key] = Boolean(settings[name].enabled);
   return {
     aktif,
     sambutan: settings.welcome.text,
@@ -31,6 +34,10 @@ export function readGroup(jid) {
     aturan: settings.rules,
     jeda: Number(settings.slowmode.delay) || 30,
     kata: settings.toxicWords,
+    saring: settings.filterKata.words,
+    link: settings.whitelistLink.domains,
+    maksPeringatan: Number(settings.maxWarn) || 3,
+    kodeNegara: extra.antifakeAllow,
     balasan: Object.entries(extra.autoreply).map(([kata, jawaban]) => ({ kata, jawaban })),
     batasHf: extra.batasHf,
     temaJuara: extra.temaJuara || TEMA_BAWAAN,
@@ -42,6 +49,7 @@ export function setToggle(jid, fitur, on) {
   if (PLAIN.includes(fitur)) updateGroupSettings(jid, { [fitur]: on });
   else if (NESTED.includes(fitur)) updateGroupSettings(jid, { [fitur]: { ...getGroupSettings(jid)[fitur], enabled: on } });
   else if (EXTRA.includes(fitur)) updateExtra(jid, { [fitur]: on });
+  else if (Object.hasOwn(LISTED, fitur)) updateGroupSettings(jid, { [LISTED[fitur]]: { ...getGroupSettings(jid)[LISTED[fitur]], enabled: on } });
   else throw new WebError('Fitur grup tidak dikenal.');
 }
 
@@ -56,6 +64,25 @@ export function saveSection(jid, bagian, data) {
     const words = [...new Set(text(data.kata, 40_000).toLowerCase().split(/[\n,]+/).map((word) => word.trim()).filter(Boolean))];
     if (words.length > MAX_WORDS || words.some((word) => word.length > 30)) throw new WebError(`Paling banyak ${MAX_WORDS} kata, masing-masing 30 huruf.`);
     updateGroupSettings(jid, { toxicWords: words });
+  } else if (bagian === 'saring') {
+    const words = [...new Set(text(data.saring, 10_000).toLowerCase().split(/[\n,]+/).map((word) => word.trim()).filter(Boolean))];
+    if (words.length > MAX_FILTER_WORDS || words.some((word) => word.length > 30)) throw new WebError(`Paling banyak ${MAX_FILTER_WORDS} kata, masing-masing 30 huruf.`);
+    updateGroupSettings(jid, { filterKata: { ...settings.filterKata, words } });
+  } else if (bagian === 'link') {
+    const wanted = text(data.link, 10_000).split(/[\s,]+/).filter(Boolean);
+    const wrong = wanted.find((item) => !normalizeDomain(item));
+    if (wrong) throw new WebError(`"${wrong.slice(0, 40)}" bukan alamat situs. Contoh: youtube.com`);
+    const domains = [...new Set(wanted.map(normalizeDomain))];
+    if (domains.length > MAX_WHITELIST_DOMAINS) throw new WebError(`Paling banyak ${MAX_WHITELIST_DOMAINS} situs.`);
+    updateGroupSettings(jid, { whitelistLink: { ...settings.whitelistLink, domains } });
+  } else if (bagian === 'peringatan') {
+    const value = Number(data.maksPeringatan);
+    if (!Number.isInteger(value) || value < 1 || value > 20) throw new WebError('Batas peringatan harus 1 sampai 20.');
+    updateGroupSettings(jid, { maxWarn: value });
+  } else if (bagian === 'negara') {
+    const codes = [...new Set(text(data.kodeNegara, 300).split(/[\s,]+/).map((code) => code.replace(/\D/g, '')).filter((code) => /^[1-9]\d{0,2}$/.test(code)))];
+    if (!codes.length) throw new WebError('Isi minimal satu kode negara. Contoh: 62');
+    updateExtra(jid, { antifakeAllow: codes });
   } else if (bagian === 'jeda') {
     const delay = Number(data.jeda);
     if (!Number.isInteger(delay) || delay < 1 || delay > 3600) throw new WebError('Jeda harus 1 sampai 3600 detik.');
