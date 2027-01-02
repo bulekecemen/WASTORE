@@ -13,7 +13,7 @@ const ALIASES = {
   bratblack: 'brathitam', bratgreen: 'brathijau', bratgif: 'bratvid', bratvideo: 'bratvid', bratremovebg: 'bratrb',
   qcstick: 'qc', memevid: 'smemevid', stickerreply: 'tempelstiker', slock: 'kuncistiker', bratanya: 'bratkarakter', bratwhite: 'bratkertas',
   albumpack: 'tostickerpack', img2sp: 'tostickerpack', pack: 'tostickerpack', caristiker: 'stly', stickersearch: 'stly', telegramsticker: 'fstik',
-  txt2vid: 'aivideo', img2vid: 'gerakfoto', mastermind: 'tebakkode', stickeraudio: 'stikeraudio', audiosticker: 'stikeraudio', start: 'menu', mulai: 'menu', bantuan: 'help'
+  readqr: 'bacaqr', scanqr: 'bacaqr', readpdf: 'bacapdf', img2pdf: 'topdf', fotopdf: 'topdf', mergepdf: 'gabungpdf', txt2vid: 'aivideo', img2vid: 'gerakfoto', mastermind: 'tebakkode', stickeraudio: 'stikeraudio', audiosticker: 'stikeraudio', start: 'menu', mulai: 'menu', bantuan: 'help'
 };
 // Awalan ID tombol yang namanya berbeda dari perintahnya.
 const BUTTON_COMMANDS = { jb: 'jadibot', catalog: 'katalog', fav: 'favorit' };

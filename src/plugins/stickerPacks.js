@@ -1,8 +1,9 @@
 import config from '../../config.js';
-import { footerText, stickerBrand, truncate, userJidOf } from '../helpers.js';
-import { parseGroupCommand, userPart } from '../services/groupStore.js';
+import { footerText, stickerBrand, truncate } from '../helpers.js';
+import { parseGroupCommand } from '../services/groupStore.js';
 import { MAX_PACK, SOURCES, downloadAll } from '../services/cariPack.js';
 import { downloadMedia, findMedia } from '../services/mediaSource.js';
+import { createCollector, userKey } from '../services/mediaTerkumpul.js';
 import { imageToSticker, isWebp, videoToSticker, webpToImage } from '../services/sticker.js';
 import { clearSession, getSession, setSession } from '../state.js';
 
@@ -10,20 +11,12 @@ import { clearSession, getSession, setSession } from '../state.js';
 
 const SEARCH = { stly: 'stickerly', fstik: 'telegram', pinpack: 'pinterest' };
 const ALIASES = { albumpack: 'tostickerpack', img2sp: 'tostickerpack', pack: 'tostickerpack', caristiker: 'stly', stickersearch: 'stly', telegramsticker: 'fstik' };
-const COLLECT_MS = 10 * 60_000;
 const COLLECT_TYPES = ['imageMessage', 'videoMessage', 'stickerMessage'];
-const collected = new Map();
-const userKey = (ctx) => `${ctx.jid}|${userPart(ctx.sender || userJidOf(ctx))}`;
+const collector = createCollector(MAX_PACK);
 
-/** Ingat media terakhir tiap orang. Yang disimpan hanya pesannya; filenya baru diunduh saat diminta. */
 function collect(ctx) {
   const source = findMedia({ message: ctx.message }, COLLECT_TYPES);
-  if (!source) return;
-  const key = userKey(ctx);
-  const recent = (collected.get(key) || []).filter((item) => Date.now() - item.at < COLLECT_MS);
-  collected.delete(key);
-  collected.set(key, [...recent, { source, at: Date.now() }].slice(-MAX_PACK));
-  if (collected.size > 200) collected.delete(collected.keys().next().value);
+  if (source) collector.add(ctx, source);
 }
 
 async function toSticker({ buffer, mimetype }) {
@@ -48,8 +41,7 @@ async function sendPack(ctx, name, files) {
 }
 
 async function makePack(ctx, { rest }, p) {
-  const key = userKey(ctx);
-  const items = (collected.get(key) || []).filter((item) => Date.now() - item.at < COLLECT_MS).map((item) => item.source);
+  const items = collector.list(ctx);
   const quoted = ctx.quoted?.message && findMedia(ctx, COLLECT_TYPES);
   const sources = items.length ? items : [quoted].filter(Boolean);
   if (!sources.length) return ctx.sendText(`*📦 Buat Sticker Pack*\n\n1. Kirim beberapa foto, video pendek, atau stiker\n2. Ketik *${p}tostickerpack <nama pack>* dalam 10 menit\n\nMaksimal ${MAX_PACK} gambar.`);
@@ -59,7 +51,7 @@ async function makePack(ctx, { rest }, p) {
     if (buffer) files.push({ buffer, mimetype: source.media.mimetype || '' });
   }
   await sendPack(ctx, rest || `Stiker ${stickerBrand().packname}`, files);
-  return collected.delete(key);
+  return collector.clear(ctx);
 }
 
 async function searchPack(ctx, { cmd, rest }, p) {

@@ -416,7 +416,11 @@ export const FEATURE_GROUPS = [
       { cmd: 'worldclock', desc: 'Jam dunia: !worldclock tokyo' },
       { cmd: 'pomodoro', desc: 'Timer fokus: !pomodoro 25 belajar' },
       { cmd: 'todo', desc: 'Daftar tugas: !todo add beli galon' },
-      { cmd: 'rvo', desc: 'Buka media view once (reply pesan): !rvo' }
+      { cmd: 'rvo', desc: 'Buka media view once (reply pesan): !rvo' },
+      { cmd: 'bacaqr', desc: 'Baca isi QR atau QRIS (balas foto)' },
+      { cmd: 'bacapdf', desc: 'Ambil teks dari PDF (balas file)' },
+      { cmd: 'topdf', desc: 'Foto jadi PDF: kirim foto, lalu !topdf nama' },
+      { cmd: 'gabungpdf', desc: 'Gabung beberapa PDF jadi satu' }
     ]
   },
   {

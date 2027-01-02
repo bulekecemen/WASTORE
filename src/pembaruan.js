@@ -32,5 +32,6 @@ export const FITUR_BARU = [
   { id: 'grup-lengkap', tanggal: '2027-01-02', judul: 'Setelan grup makin lengkap di web', isi: 'Saring kata, situs yang boleh, batas peringatan, kode negara, dan vote kick bisa diatur di Grup, Penjaga grup.' },
   { id: 'store-topup', tanggal: '2027-01-02', judul: 'Store Topup di web', isi: 'Top up game, pulsa, dan produk lain langsung dari menu Toko. Bayar dengan QRIS, hasilnya dikirim ke WhatsApp.' },
   { id: 'dua-langkah', tanggal: '2027-01-02', judul: 'Verifikasi dua langkah', isi: 'Lindungi akunmu dengan kode WhatsApp setelah kata sandi. Nyalakan di Akun, Profil.' },
-  { id: 'ai-gambar-video', tanggal: '2027-01-02', judul: 'AI, gambar, dan video baru di bot', isi: 'Coba !gemini, !flux, !aivideo, !veo, !suara, dan !deepl. Ada juga !fakewa untuk stiker chat WhatsApp.' }
+  { id: 'ai-gambar-video', tanggal: '2027-01-02', judul: 'AI, gambar, dan video baru di bot', isi: 'Coba !gemini, !flux, !aivideo, !veo, !suara, dan !deepl. Ada juga !fakewa untuk stiker chat WhatsApp.' },
+  { id: 'dokumen', tanggal: '2027-01-02', judul: 'Baca QR dan olah PDF', isi: 'Balas foto QR dengan !bacaqr, ambil teks dengan !bacapdf, ubah foto jadi PDF dengan !topdf, dan satukan dengan !gabungpdf.' }
 ];

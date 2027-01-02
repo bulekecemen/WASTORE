@@ -10959,6 +10959,51 @@ await test('diezy: perintah AI hanya aktif dengan kunci, kunci tidak bocor, dan 
   }
 });
 
+await test('dokumen: baca QR dan QRIS, baca PDF, foto jadi PDF, dan gabung PDF', async () => {
+  const { default: plugin } = await import('../src/plugins/dokumen.js');
+  const { readPdf } = await import('../src/services/dokumen.js');
+  const { PDFDocument } = await import('@cantoo/pdf-lib');
+  const p = config.bot.prefix;
+  let counter = 0;
+  const run = async (text, { buffer, node, quoted = false, who = '6287700002411' } = {}) => {
+    const out = [];
+    const jid = `${who}@s.whatsapp.net`;
+    counter += 1;
+    const media = node && { key: { id: `dok${counter}` }, message: node, isi: buffer };
+    const own = node && !quoted ? media : { key: { id: `dok${counter}` }, message: { conversation: text } };
+    const ctx = { jid, sender: jid, message: own, quoted: quoted ? media : null, downloadMedia: async (source) => files.get(source.key.id), sendText: async (value) => out.push(value), sock: { sendMessage: async (to, content) => out.push(content) }, logger: null };
+    if (node) files.set(media.key.id, buffer);
+    return { handled: await plugin.onMessage(ctx, { text }), out };
+  };
+  const files = new Map();
+  const image = { imageMessage: { mimetype: 'image/png' } };
+  const pdfNode = (fileName) => ({ documentWithCaptionMessage: { message: { documentMessage: { mimetype: 'application/pdf', fileName } } } });
+
+  assert.match((await run(`${p}bacaqr`)).out[0], /balas foto QR/);
+  assert.match((await run(`${p}bacaqr`, { node: image, quoted: true, buffer: renderQrPng('https://contoh.test/a', { width: 300 }) })).out[0], /https:\/\/contoh\.test\/a[\s\S]*Periksa alamatnya/);
+  const qris = '00020101021226180014ID.CO.QRIS.WWW5303360540510000' + '5802ID5910TOKO BUDI 6007MAKASAR6304ABCD';
+  const shown = (await run(`${p}bacaqr`, { node: image, quoted: true, buffer: renderQrPng(qris, { width: 500 }) })).out[0];
+  assert.ok(shown.includes('TOKO BUDI') && shown.includes('MAKASAR') && /10\.000/.test(shown), shown);
+
+  const who = '6287700002412';
+  for (let i = 0; i < 2; i += 1) assert.equal((await run('', { who, node: image, buffer: renderQrPng(`foto ${i}`, { width: 200 }) })).handled, false);
+  const made = (await run(`${p}topdf Nota / Januari`, { who })).out[0];
+  assert.deepEqual([made.fileName, made.caption, (await PDFDocument.load(made.document)).getPageCount()], ['Nota  Januari.pdf', '2 halaman', 2]);
+  assert.match((await run(`${p}topdf`, { who })).out[0], /Kirim satu atau beberapa foto/, 'foto tidak dipakai dua kali');
+
+  const doc = await PDFDocument.create();
+  doc.addPage().drawText('Halo dari PDF', { x: 50, y: 500 });
+  const written = Buffer.from(await doc.save());
+  assert.match((await run(`${p}bacapdf`, { node: pdfNode('surat.pdf'), quoted: true, buffer: written })).out[0], /surat\.pdf[\s\S]*1 halaman[\s\S]*Halo dari PDF/);
+  assert.match((await run(`${p}bacapdf`, { node: pdfNode('kosong.pdf'), quoted: true, buffer: made.document })).out[0], /tidak berisi teks/);
+  assert.match((await run(`${p}bacapdf`, { node: pdfNode('rusak.pdf'), quoted: true, buffer: Buffer.from('bukan pdf') })).out[0], /rusak atau bukan PDF/);
+
+  await run('', { who, node: pdfNode('a.pdf'), buffer: written });
+  await run('', { who, node: pdfNode('b.pdf'), buffer: made.document });
+  const merged = (await run(`${p}gabungpdf`, { who })).out[0];
+  assert.deepEqual([merged.fileName, merged.caption, (await readPdf(merged.document)).total], ['Gabungan.pdf', '2 file, 3 halaman', 3]);
+});
+
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
   assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
   for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');

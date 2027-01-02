@@ -150,6 +150,10 @@ pm2 startup
 
 Jalankan `npm start` sekali dulu sampai pairing selesai sebelum memakai pm2. Jangan menjalankan nomor bot yang sama di Termux dan VPS bersamaan.
 
+### QR dan PDF
+
+`!bacaqr` membaca QR dan menampilkan penerima QRIS, `!bacapdf` mengambil teks PDF, `!topdf` mengubah foto yang baru dikirim menjadi PDF, dan `!gabungpdf` menyatukan beberapa PDF. Semuanya diproses di bot sendiri dengan paket `qr`, `unpdf`, dan `@cantoo/pdf-lib`.
+
 ### Fitur AI lewat API Diezy
 
 Isi `DIEZY_API_KEY` di `.env`, lalu nyalakan ulang bot. Tanpa kunci, perintahnya tidak tampil. Jangan menaruh kuncinya di kode, karena repo ini publik.

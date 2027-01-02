@@ -33,6 +33,10 @@ export const COMMAND_CATALOG = [
   { cmd: 'tovideo', desc: 'Ubah sticker WebP jadi video MP4' },
   { cmd: 'play', desc: 'Cari lagu YouTube dan kirim audionya' },
   { cmd: 'tiktok', desc: 'Unduh video/foto TikTok dari link' },
+  { cmd: 'bacaqr', desc: 'Baca isi QR atau QRIS (balas foto)' },
+  { cmd: 'bacapdf', desc: 'Ambil teks dari PDF (balas file)' },
+  { cmd: 'topdf', desc: 'Foto jadi PDF: kirim foto, lalu !topdf nama' },
+  { cmd: 'gabungpdf', desc: 'Gabung beberapa PDF jadi satu' },
   { cmd: 'ai', desc: 'Tanya AI' },
   ...(config.diezy.apiKey
     ? [
