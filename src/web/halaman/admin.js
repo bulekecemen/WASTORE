@@ -2,7 +2,7 @@
 /** Halaman owner dan admin. Aksi khusus owner juga diperiksa ulang di server. */
 import { api, baris, catatan, dialog, el, isian, jalankan, nilai, panel, pesan, tabel, teks, tombol, waktu } from '../alat.js';
 import { hidupkanAngka } from '../gerak.js';
-import { halaman, rangka, tanda } from '../inti.js';
+import { S, halaman, rangka, tanda } from '../inti.js';
 import { angka, grafik } from './utama.js';
 
 const rupiah = (angkaUang) => `Rp ${Number(angkaUang).toLocaleString('id-ID')}`;
@@ -25,6 +25,10 @@ export async function admin() {
   const wadah = el('div', { className: 'susun' }, rangka());
   const tab = el('div', { className: 'tab', role: 'group', 'aria-label': 'Bagian admin' });
   halaman('Panel Admin', 'Hanya untuk owner dan admin.', tab, wadah);
+  if (!S.data.admin) {
+    return wadah.replaceChildren(panel(teks('h2', 'Akun ini bukan admin'), teks('p', S.data.nomor ? `Kamu masuk dengan nomor ${S.data.nomor}. Masuk dengan nomor owner, atau minta owner menjadikan akun ini admin.` : 'Akun ini belum punya nomor WhatsApp. Hubungkan nomormu dulu.'),
+      el('div', {}, el('a', { className: 'tombol', href: S.data.nomor ? '#/profil' : '#/beranda', textContent: S.data.nomor ? 'Buka Profil' : 'Hubungkan nomor' }))));
+  }
   let semua = await jalankan(null, () => api('admin'));
   if (!semua) return wadah.replaceChildren(panel(teks('p', 'Data gagal dimuat.'), el('div', {}, tombol('Muat ulang', admin))));
   const kirim = (button, nama, body, sukses) => jalankan(button, async () => { semua = await api(`admin/${nama}`, body); pesan(sukses); gambar(); return true; });

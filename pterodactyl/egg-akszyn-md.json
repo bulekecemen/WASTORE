@@ -41,7 +41,7 @@
         },
         {
             "name": "Nomor owner",
-            "description": "Nomor owner, pisahkan dengan koma bila lebih dari satu. Contoh: 6281234567890",
+            "description": "Nomor owner, pisahkan dengan koma bila lebih dari satu. Boleh 081234567890 atau 6281234567890. Nomor ini juga yang membuka Panel Admin di web.",
             "env_variable": "OWNER_NUMBERS",
             "default_value": "",
             "user_viewable": true,

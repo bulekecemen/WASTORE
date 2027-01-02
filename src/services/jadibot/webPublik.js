@@ -128,11 +128,20 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
   }
 
   // ---------- Masuk ----------
-  async function requestOtp({ nomor }, ip) {
+  /** Kode WhatsApp hanya untuk akun yang sudah ada. Owner selalu bisa masuk, juga setelah data kosong. */
+  function mustExist(number, ip = '') {
+    if (config.owner.numbers.includes(number) || accounts.byNumber(number)) return;
+    // Dibatasi supaya halaman ini tidak dipakai untuk mencari nomor siapa saja yang punya akun.
+    if (ip && !otpPerIp(ip, now())) throw new WebError('Terlalu banyak permintaan kode. Coba lagi nanti.', 429);
+    throw new WebError('Nomor ini belum punya akun. Silakan daftar dulu.', 404);
+  }
+
+  async function requestOtp({ nomor, untuk = '' }, ip) {
     const at = now();
     const number = isValidJbNumber(nomor);
     if (!number) throw new WebError('Nomor tidak valid. Contoh: 081234567890.');
     ensureOpen(number);
+    if (untuk === 'masuk') mustExist(number, ip);
     const wait = (otps.get(number)?.nextAt || 0) - at;
     if (wait > 0) throw new WebError(`Kode baru saja dikirim. Minta lagi dalam ${Math.ceil(wait / 1000)} detik.`, 429);
     if (!otpPerIp(ip, at) || !otpPerNumber(number, at) || !otpTotal('semua', at)) throw new WebError('Terlalu banyak permintaan kode. Coba lagi nanti.', 429);
@@ -628,6 +637,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
         // Hanya owner yang dipercaya, karena header Host bisa diisi siapa saja.
         const host = String(req.headers.host || '');
         if (secure && config.owner.numbers.includes(nomor) && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host)) db.setSetting(URL_KEY, `https://${host.toLowerCase()}`);
+        mustExist(nomor);
         return signIn(accounts.forNumber(nomor));
       }
       if (route === '/api/masuk-sandi') {
@@ -639,7 +649,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       if (route === '/api/daftar') {
         if (!loginPerIp(clientIp(req), now())) throw new WebError('Terlalu banyak percobaan. Coba lagi nanti.', 429);
         accounts.checkRegistration(body);
-        return send(200, await requestOtp(body, clientIp(req)));
+        return send(200, await requestOtp({ nomor: body.nomor }, clientIp(req)));
       }
       if (route === '/api/daftar/selesai') {
         // Isian diperiksa dulu supaya kode tidak hangus karena salah isi.

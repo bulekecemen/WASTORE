@@ -8584,6 +8584,9 @@ async function openJbWeb({ fetcher, ...options } = {}) {
       return { status: res.status, headers: res.headers, raw, json };
     };
     call.login = async (number) => {
+      // Kode WhatsApp hanya untuk akun yang sudah ada, jadi akunnya disiapkan dulu.
+      const saved = db.getSetting('web.akun') || {};
+      if (!Object.values(saved).some((item) => item.nomor === number)) db.setSetting('web.akun', { ...saved, [`uji${number}`]: { id: `uji${number}`, nomor: number, dibuat: Date.now() } });
       jbMainSent.length = 0;
       assert.equal((await call('/api/otp', { nomor: number })).status, 200);
       const sent = jbMainSent.find((item) => item.jid === `${number}@s.whatsapp.net`);
@@ -8792,6 +8795,7 @@ await test('web jadibot 6: alamat web dicatat hanya saat owner masuk lewat HTTPS
   };
   try {
     db.setSetting('jadibot.webUrl', null);
+    await web.client('10.0.1.61').login('6287700001061');
     assert.equal(await login('6287700001061', { host: 'palsu.test', 'x-forwarded-proto': 'https' }), 200);
     assert.equal(webUrl(), '');
     assert.equal(await login(owner, { host: 'bot.toko.test', 'x-forwarded-proto': 'https' }), 200);
@@ -9644,6 +9648,49 @@ await test('panel web 13: daftar dengan nama, username, nomor, email, dan lupa k
       assert.equal((await forgot('/api/akun/profil', { nama: 'Budi S', username: 'penyalin', email: '' })).status, 400);
     } finally {
       await web3.close();
+    }
+  } finally {
+    await web.close();
+  }
+});
+
+await test('panel web 14: nomor owner dikenali dalam berbagai tulisan, kode WhatsApp hanya untuk akun yang ada', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const parse = (value) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', "const c = await import('./config.js'); process.stdout.write(JSON.stringify(c.default.owner.numbers));"], { env: { ...process.env, OWNER_NUMBERS: value } }).toString());
+  for (const value of ['081234567890', '81234567890', '+62 812-3456-7890', '6281234567890', ' 0812 3456 7890 ;081234567890']) assert.deepEqual(parse(value), ['6281234567890'], value);
+  assert.deepEqual(parse('081234567890, 6289999999999\n085511112222'), ['6281234567890', '6289999999999', '6285511112222']);
+  assert.deepEqual(parse(''), []);
+
+  const web = await openJbWeb();
+  const fresh = '6287700002141';
+  const owner = config.owner.numbers[0];
+  try {
+    const call = web.client('10.0.1.141');
+    jbMainSent.length = 0;
+    const refused = await call('/api/otp', { nomor: fresh, untuk: 'masuk' });
+    assert.deepEqual([refused.status, jbMainSent.length], [404, 0], 'kode tidak dikirim ke nomor yang belum terdaftar');
+    assert.match(refused.json.error, /daftar dulu/);
+    // Penanda "masuk" bisa dihilangkan pengirim, jadi penolakan diulang saat kodenya dipakai.
+    await call('/api/otp', { nomor: fresh });
+    const kode = jbMainSent.at(-1).content.text.match(/\*(\d{6})\*/)[1];
+    const sneaky = await call('/api/masuk', { nomor: fresh, kode });
+    assert.deepEqual([sneaky.status, sneaky.headers.get('set-cookie')], [404, null]);
+    assert.ok(!Object.values(db.getSetting('web.akun')).some((item) => item.nomor === fresh));
+    let last;
+    for (let i = 0; i < 9; i += 1) last = await call('/api/otp', { nomor: `62877000030${10 + i}`, untuk: 'masuk' });
+    assert.equal(last.status, 429, 'pencarian nomor yang punya akun dibatasi');
+
+    // Owner bisa masuk walaupun data akun kosong, dan langsung mendapat Panel Admin.
+    const saved = db.getSetting('web.akun');
+    db.setSetting('web.akun', {});
+    try {
+      const boss = web.client('10.0.1.142');
+      jbMainSent.length = 0;
+      assert.equal((await boss('/api/otp', { nomor: owner.replace(/^62/, '0'), untuk: 'masuk' })).status, 200);
+      const entry = await boss('/api/masuk', { nomor: owner, kode: jbMainSent.at(-1).content.text.match(/\*(\d{6})\*/)[1] });
+      assert.deepEqual([entry.json.admin, entry.json.akun.peran, (await boss('/api/admin')).status], [true, 'owner', 200]);
+    } finally {
+      db.setSetting('web.akun', saved);
     }
   } finally {
     await web.close();

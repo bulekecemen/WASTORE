@@ -25,12 +25,6 @@ function loadDotEnv() {
 
 loadDotEnv();
 
-const splitNumbers = (value = '') =>
-  value
-    .split(',')
-    .map((item) => item.trim().replace(/[^\d]/g, ''))
-    .filter(Boolean);
-
 const toNumber = (value, fallback) => {
   const number = Number(value);
   return Number.isFinite(number) ? number : fallback;
@@ -41,6 +35,9 @@ const normalizePhone = (value = '') => {
   if (digits.startsWith('0')) digits = `62${digits.slice(1)}`;
   return digits;
 };
+
+/** Nomor owner ditulis bebas: 08xx, 8xx, +62 8xx, atau 628xx, dipisah koma, titik koma, atau baris baru. */
+const splitNumbers = (value = '') => [...new Set(value.split(/[,;\n]/).map((item) => normalizePhone(item).replace(/^8(?=\d{8,})/, '628')).filter(Boolean))];
 
 // Paket sewa bawaan. Bisa diganti lewat SEWA_PLANS (JSON array) di .env.
 const DEFAULT_RENTAL_PLANS = [

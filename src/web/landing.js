@@ -82,9 +82,10 @@ const semuaNilai = (form) => Object.fromEntries([...form.querySelectorAll('input
 
 /**
  * Formulir dua langkah: isian, lalu kode OTP dari WhatsApp. Nama isian sama dengan nama di API.
+ * `untuk: 'masuk'` meminta server menolak nomor yang belum punya akun; `belumAda(nomor)` dipanggil bila ditolak.
  * @param {{bidang: Node[], kirim: string, jalurKode: string, periksa?: Function, jalur: string, tambahan?: Node[], tulisan: string, berhasil: Function}} opsi
  */
-function duaLangkah({ bidang, kirim, jalurKode, periksa = () => '', jalur, tambahan = [], tulisan, berhasil }) {
+function duaLangkah({ bidang, kirim, jalurKode, untuk, belumAda = null, periksa = () => '', jalur, tambahan = [], tulisan, berhasil }) {
   const awal = el('form', { className: 'susun' }, ...bidang, el('div', {}, teks('button', kirim)));
   const tujuan = el('b');
   const akhir = el('form', { className: 'susun', hidden: true }, el('p', {}, 'Cek WhatsApp nomor ', tujuan, '. Bot mengirim kode 6 angka ke sana.'),
@@ -96,12 +97,17 @@ function duaLangkah({ bidang, kirim, jalurKode, periksa = () => '', jalur, tamba
       void jalankan(event.submitter, async () => {
         const salah = periksa(form);
         if (salah) throw new Error(salah);
-        await kerja();
+        try {
+          await kerja();
+        } catch (error) {
+          if (error.status === 404 && belumAda) belumAda(nilai(awal, 'nomor'));
+          throw error;
+        }
       });
     };
   };
   jaga(awal, async () => {
-    const hasil = await api(jalurKode, semuaNilai(awal));
+    const hasil = await api(jalurKode, { ...semuaNilai(awal), untuk });
     $('nomor').value = hasil.nomor;
     tujuan.textContent = hasil.nomor;
     awal.hidden = true;
@@ -117,7 +123,7 @@ const isianNomor = (label, ket) => isian('nomor', label, { type: 'tel', autocomp
 const KET_KODE = `Bot ${INFO.nama} mengirim kode 6 angka ke nomor ini.`;
 
 /** Masuk hanya dengan nomor dan kode OTP. `jalur` = API yang menerima kodenya. */
-export const formOtp = (jalur, berhasil, tulisan = 'Masuk') => duaLangkah({ bidang: [isianNomor('Nomor WhatsApp kamu', KET_KODE)], kirim: 'Kirim kode', jalurKode: 'otp', jalur, tulisan, berhasil });
+export const formOtp = (jalur, berhasil, tulisan = 'Masuk', opsi = {}) => duaLangkah({ bidang: [isianNomor('Nomor WhatsApp kamu', KET_KODE)], kirim: 'Kirim kode', jalurKode: 'otp', jalur, tulisan, berhasil, ...opsi });
 
 const sandiCocok = (form) => {
   const ulang = form.querySelector('[name=ulang]');
@@ -139,7 +145,8 @@ const formDaftar = (berhasil) => duaLangkah({
     pesan(data.sudahAda ? 'Nomor ini sudah punya akun, jadi kamu langsung masuk. Data lamanya tidak diubah.' : 'Akun berhasil dibuat.');
   }
 });
-const formLupa = (berhasil) => duaLangkah({
+const formLupa = (berhasil, belumAda) => duaLangkah({
+  untuk: 'masuk', belumAda,
   bidang: [isianNomor('Nomor WhatsApp akunmu', KET_KODE)], kirim: 'Kirim kode', jalurKode: 'otp', periksa: sandiCocok, jalur: 'lupa-sandi',
   tambahan: sandiBaru('baru'), tulisan: 'Simpan dan masuk',
   berhasil: (data) => { berhasil(data); pesan('Kata sandi diganti. Perangkat lain sudah dikeluarkan.'); }
@@ -157,7 +164,9 @@ export function halamanMasuk(berhasil, alasan = '') {
     form.onsubmit = (event) => { event.preventDefault(); void jalankan(event.submitter, async () => berhasil(await api('masuk-sandi', { siapa: nilai(form, 'siapa'), sandi: nilai(form, 'sandi') }))); };
     return form;
   };
-  const ISI = { kode: () => formOtp('masuk', berhasil), sandi, daftar: () => formDaftar(berhasil), lupa: () => formLupa(berhasil) };
+  // Nomor yang belum terdaftar langsung dibawa ke formulir daftar.
+  const keDaftar = (nomor) => { pilih('daftar'); $('nomor').value = nomor; $('nama').focus(); };
+  const ISI = { kode: () => formOtp('masuk', berhasil, 'Masuk', { untuk: 'masuk', belumAda: keDaftar }), sandi, daftar: () => formDaftar(berhasil), lupa: () => formLupa(berhasil, keDaftar) };
   const JUDUL = { daftar: 'Buat akun', lupa: 'Ganti kata sandi' };
   const pilih = (id) => {
     judul.textContent = JUDUL[id] || 'Masuk';
@@ -168,7 +177,7 @@ export function halamanMasuk(berhasil, alasan = '') {
   return el('div', { className: 'ruang' }, el('div', { className: 'pintu' },
     el('div', { className: 'susun polos-isi' }, judul, PESAN_MASUK[alasan] && catatan(PESAN_MASUK[alasan], 'perlu'), tab, cara,
       INFO.google && el('a', { className: 'tombol polos google', href: '/auth/google' }, gambarSvg(LOGO_GOOGLE, 'currentColor'), 'Lanjutkan dengan Google'),
-      teks('p', 'Masuk pertama kali dengan kode WhatsApp atau Google juga langsung membuat akun.'),
+      teks('p', 'Kode WhatsApp dan kata sandi hanya untuk yang sudah punya akun. Belum punya? Pilih Daftar.'),
       catatan('Nomor yang dijadikan bot tertaut ke server seperti WhatsApp Web. Server bisa membaca dan mengirim pesan dari nomor itu, dan WhatsApp bisa memblokirnya. Pakai nomor cadangan. Tautannya bisa diputus kapan saja dari Perangkat Tertaut.')),
     el('img', { className: 'hias', src: '/gambar', alt: '' })));
 }

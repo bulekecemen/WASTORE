@@ -142,7 +142,7 @@ export function createAccounts({ now, logger = null, fetcher = (...args) => fetc
   /** Nomornya sudah dibuktikan lewat kode. Semua perangkat lama dikeluarkan. */
   async function resetPassword(number, baru) {
     const account = byNumber(number);
-    if (!account) throw new WebError('Nomor ini belum punya akun. Silakan daftar dulu.');
+    if (!account) throw new WebError('Nomor ini belum punya akun. Silakan daftar dulu.', 404);
     const sandi = await hashPassword(baru);
     closeAll(account.id);
     return save({ ...get(account.id), sandi });
@@ -272,5 +272,5 @@ export function createAccounts({ now, logger = null, fetcher = (...args) => fetc
     nomor: account.nomor, nama: account.nama || '', username: account.username || '', email: account.email || '', google: Boolean(account.googleId), sandi: Boolean(account.sandi), token: Boolean(account.token), peran: roleOf(account), dibuat: account.dibuat
   });
 
-  return { all, get, save, forNumber, open, session, close, closeAll, loginPassword, checkRegistration, register, resetPassword, cleanPassword, setProfile, setPassword, setUsername, createToken, byToken, attachNumber, googleStart, googleFinish, unlinkGoogle, roleOf, describe };
+  return { all, get, save, byNumber, forNumber, open, session, close, closeAll, loginPassword, checkRegistration, register, resetPassword, cleanPassword, setProfile, setPassword, setUsername, createToken, byToken, attachNumber, googleStart, googleFinish, unlinkGoogle, roleOf, describe };
 }

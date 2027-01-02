@@ -980,6 +980,9 @@ loadPlugins({ api, config, logger, getSock: () => (connected ? sock : null) })
     }
     if (!config.owner.numbers.length) {
       logger.warn('OWNER_NUMBERS belum diisi. Perintah owner tidak akan bisa dipakai siapa pun.');
+    } else {
+      // Membantu memeriksa kenapa menu owner atau Panel Admin tidak muncul.
+      console.log(`👑 Nomor owner: ${config.owner.numbers.map((number) => number.replace(/^(\d{5})\d+(\d{3})$/, '$1****$2')).join(', ')}`);
     }
 
     const publicIp = await getPublicIp({ force: true });
