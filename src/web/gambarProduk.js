@@ -78,15 +78,27 @@ const svg = (tag, sifat, ...anak) => {
   node.append(...anak);
   return node;
 };
-/** Hiasan saja: nama produk sudah tertulis di sebelahnya, jadi disembunyikan dari pembaca layar. */
-export function gambarProduk(nama, kategori) {
+/** `logo` = alamat logo asli bila server sudah punya; bila gagal dimuat, motifnya tetap tampil.
+ * Hiasan saja: nama produk sudah tertulis di sebelahnya, jadi disembunyikan dari pembaca layar. */
+export function gambarProduk(nama, kategori, logo = '') {
   const { motif, warna } = pilihGambar(nama, kategori);
   const [latar, garis, a] = W[warna];
   const isi = { p: '#ffffff', a, d: '#14122b' };
-  return svg('svg', { viewBox: '0 0 160 100', class: 'gambar-produk', 'aria-hidden': 'true', preserveAspectRatio: 'xMidYMid slice' },
+  const wadah = document.createElement('div');
+  wadah.className = 'gambar-produk';
+  wadah.append(svg('svg', { viewBox: '0 0 160 100', 'aria-hidden': 'true', preserveAspectRatio: 'xMidYMid slice' },
     svg('path', { d: 'M0 0h160v100H0z', fill: latar }),
     svg('path', { d: 'M62 0h62L92 100H30z', fill: garis }),
     svg('path', { d: 'M136 0h10l-32 100h-10zM20 0h6L-6 100h-6z', fill: garis }),
     svg('path', { d: 'M138 62l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM18 20l2 5 5 2-5 2-2 5-2-5-5-2 5-2z', fill: a }),
-    svg('g', { transform: 'translate(43 13) scale(1.16)' }, ...MOTIF[motif].map(([w, d, transform]) => svg('path', { d, fill: isi[w], 'fill-rule': 'evenodd', ...(transform ? { transform } : {}) }))));
+    svg('g', { transform: 'translate(43 13) scale(1.16)' }, ...MOTIF[motif].map(([w, d, transform]) => svg('path', { d, fill: isi[w], 'fill-rule': 'evenodd', ...(transform ? { transform } : {}) })))));
+  if (logo) {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.onload = () => wadah.classList.add('ada-logo');
+    img.onerror = () => img.remove();
+    img.src = logo;
+    wadah.append(img);
+  }
+  return wadah;
 }

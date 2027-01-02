@@ -8622,10 +8622,10 @@ await test('review 106: penjalan panel memperbarui dengan aman dan egg sah', asy
 const { createWebHandler, sharesWebhookPort } = await import('../src/services/jadibot/webPublik.js');
 const { brandFor, cleanBotName, setBotName } = await import('../src/services/jadibot/merekBot.js');
 
-async function openJbWeb({ fetcher, ...options } = {}) {
+async function openJbWeb({ fetcher, logos = { url: () => '', read: () => null, isOwn: () => false }, ...options } = {}) {
   const http = await import('node:http');
   const { manager, fake } = newJbManager(options);
-  const server = http.createServer(createWebHandler({ manager, getSock: () => jbMainSock, now: options.now, fetcher }));
+  const server = http.createServer(createWebHandler({ manager, getSock: () => jbMainSock, now: options.now, fetcher, logos }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const client = (ip = '10.0.0.1') => {
@@ -10126,6 +10126,80 @@ await test('panel web 19: setiap produk Store Topup punya gambar', async () => {
     }
   }
   assert.deepEqual([pilihGambar('Mobile Legends', 'game').motif, pilihGambar('PUBG Mobile', 'game').motif, pilihGambar('Telkomsel', 'pulsa').motif, pilihGambar('Telkomsel Internet', 'data').motif, pilihGambar('DANA', 'ewallet').motif], ['pedang', 'helm', 'sim', 'sinyal', 'dompet']);
+});
+
+await test('panel web 20: logo asli diambil sekali, dicocokkan judulnya, dan bisa diganti owner', async () => {
+  const { createLogos, logoQuery } = await import('../src/services/logoProduk.js');
+  const { normalizeCatalog } = await import('../src/sekalipay.js');
+  const { getJadibotRuntime, setJadibotRuntime } = await import('../src/services/jadibot/runtime.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'logo-'));
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(40, 1)]);
+  const calls = [];
+  let down = false;
+  const fetcher = async (url) => {
+    calls.push(url);
+    if (down) throw new Error('putus');
+    if (url.includes('mzstatic')) return new Response(png);
+    const term = new URL(url).searchParams.get('term');
+    const art = { artworkUrl512: 'https://is1-ssl.mzstatic.com/a/512x512bb.jpg' };
+    if (term === 'Mobile Legends Bang Bang') return Response.json({ results: [{ trackName: 'Guide for Mobile Legends', artworkUrl512: 'https://is1-ssl.mzstatic.com/salah/512x512bb.jpg' }, { trackName: 'Mobile Legends: Bang Bang', ...art }] });
+    if (term === 'Game Jahat') return Response.json({ results: [{ trackName: 'Game Jahat', artworkUrl512: 'https://contoh.test/512x512bb.jpg' }] });
+    return Response.json({ results: [{ trackName: 'Aplikasi lain', ...art }] });
+  };
+  assert.equal(logoQuery('Voucher Aneh', 'voucher'), null, 'produk yang tidak dikenal tidak ditebak');
+  const logos = createLogos({ dir, fetcher, gapMs: 1 });
+  assert.equal(logos.url('Mobile Legends', 'game'), '');
+  for (const name of ['Game Jahat', 'Ludo Seru']) logos.url(name, 'game');
+  await logos.idle();
+  const url = logos.url('Mobile Legends Indonesia', 'game');
+  assert.match(url, /^\/api\/topup\/logo\?id=[0-9a-f]{20}&v=\d+$/);
+  assert.ok(!calls.some((item) => /salah|contoh\.test/.test(item)), 'hanya judul yang cocok dan alamat App Store');
+  assert.ok(calls.some((item) => item.endsWith('/256x256bb.jpg')));
+  const total = calls.length;
+  assert.deepEqual([logos.url('Ludo Seru', 'game'), logos.url('Game Jahat', 'game')], ['', '']);
+  await logos.idle();
+  assert.equal(calls.length, total, 'yang tidak ditemukan tidak dicari terus');
+  assert.ok(createLogos({ dir, fetcher }).url('MLBB', 'game'), 'tetap ada setelah bot dinyalakan ulang');
+  down = true;
+  logos.url('Free Fire', 'game');
+  await logos.idle();
+  down = false;
+  logos.url('Free Fire', 'game');
+  await logos.idle();
+  assert.ok(calls.length > total + 1, 'gangguan jaringan dicoba lagi');
+  for (const id of ['../../config.js', '__proto__', '', undefined, 'f'.repeat(20)]) assert.equal(logos.read(id), null);
+
+  const savedKey = config.sekalipay.apiKey;
+  const savedRuntime = getJadibotRuntime();
+  config.sekalipay.apiKey = 'uji';
+  const web = await openJbWeb({ logos });
+  const rows = normalizeCatalog({ data: [{ id: 1, name: 'Game', products: [{ id: 11, name: 'Mobile Legends', variants: [{ id: 101, name: '86 Diamonds', price: 20000 }] }] }] });
+  setJadibotRuntime({ ...savedRuntime, manager: web.manager, api: { items: async () => rows } });
+  try {
+    const user = web.client('10.0.1.201');
+    await user.login('6287700002201');
+    const item = (await user('/api/topup')).json[0].produk[0];
+    const image = await user(item.logo);
+    assert.deepEqual([image.status, image.headers.get('content-type')], [200, 'image/png']);
+    assert.ok(image.raw.equals(png));
+    const target = '/api/topup/logo?kategori=game&nama=Mobile%20Legends';
+    assert.equal((await user(target, png)).status, 403);
+    assert.equal((await web.client('10.0.1.203')(item.logo)).status, 401);
+    const owner = web.client('10.0.1.202');
+    await owner.login(config.owner.numbers[0]);
+    assert.equal((await owner(target, Buffer.from('<svg onload=alert(1)>bukan gambar</svg>'))).status, 400);
+    assert.equal((await owner('/api/topup/logo?kategori=game&nama=Tidak%20Ada', png)).status, 404);
+    const own = Buffer.concat([png, Buffer.from('milik owner')]);
+    const changed = (await owner(target, own)).json;
+    assert.equal(changed.logoSendiri, true);
+    assert.ok((await user(changed.logo)).raw.equals(own));
+    assert.equal((await owner(target, Buffer.alloc(0))).json.logo, item.logo, 'kembali ke logo otomatis');
+  } finally {
+    config.sekalipay.apiKey = savedKey;
+    setJadibotRuntime(savedRuntime);
+    await web.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {

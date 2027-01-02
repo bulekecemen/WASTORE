@@ -14,6 +14,7 @@ import { FITUR_BARU } from '../../pembaruan.js';
 import { getAccess } from '../aksesBot.js';
 import { MAIN_BOT, runInScope } from '../scope.js';
 import { TEMA, sampleChampions } from '../kartuJuara.js';
+import { createLogos } from '../logoProduk.js';
 import { renderQrPng } from '../qrImage.js';
 import { PROOF_MAX_BYTES, saveProof, sendProofToOwners, sniffProof } from './bukti.js';
 import { mainPhone, mainRecord, ownsMain, showsMain } from './botUtama.js';
@@ -40,6 +41,7 @@ const MAX_BOTS = 5;
 const JSON_MAX_BYTES = 128 * 1024;
 const BACKUP_MAX_BYTES = 4 * 1024 * 1024;
 const MEDIA_MAX_BYTES = 7 * 1024 * 1024;
+const LOGO_MAX_BYTES = 1024 * 1024;
 const NEW_FEATURE_MS = 30 * 24 * 60 * MINUTE;
 const COOKIE = 'jb_web';
 const STATE_COOKIE = 'jb_google';
@@ -96,7 +98,7 @@ export function sharesWebhookPort(cfg = config) {
   return Boolean(cfg.jadibot.web.enabled && cfg.payment.webhook?.enabled && cfg.jadibot.web.port === cfg.payment.webhook.port);
 }
 
-export function createWebHandler({ manager, getSock = () => null, logger = null, now = () => Date.now(), web = config.jadibot.web, fetcher } = {}) {
+export function createWebHandler({ manager, getSock = () => null, logger = null, now = () => Date.now(), web = config.jadibot.web, fetcher, logos = createLogos({ logger }), prepareLogos = false } = {}) {
   const accounts = createAccounts({ now, logger, fetcher });
   const otps = new Map(); // nomor -> { hash, until, tries, nextAt }
   const otpPerNumber = createLimiter(5, 60 * MINUTE);
@@ -331,7 +333,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
   const bots = createBotWeb({ manager, ownBot: anyBot, instanceOf, groups, now, fetcher });
   const admin = createAdminWeb({ manager, accounts, now, getSock: () => getSock?.(), logger });
 
-  const topup = createTopupWeb({ now, logger, allowInvoice: (number) => invoicePerNumber(number, now()), qrImage: paymentQr });
+  const topup = createTopupWeb({ now, logger, allowInvoice: (number) => invoicePerNumber(number, now()), qrImage: paymentQr, logos });
 
   const check = (result) => {
     if (!result.ok) throw new WebError(result.error);
@@ -525,6 +527,9 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     }
   }
 
+  // Logo diambil lebih dulu supaya sudah ada saat pembeli pertama datang.
+  if (prepareLogos) setTimeout(() => void topup.catalog().catch(() => {}), MINUTE).unref();
+
   return async function handle(req, res) {
     const send = (status, body, type = 'application/json; charset=utf-8', headers = {}) => {
       res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', ...headers });
@@ -612,7 +617,11 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
           case '/api/topup':
             return send(200, await topup.catalog());
           case '/api/topup/produk':
-            return send(200, await topup.product(query));
+            return send(200, await topup.product(query, accounts.roleOf(account) === 'owner'));
+          case '/api/topup/logo': {
+            const image = topup.logo(query.id);
+            return image ? send(200, image, sniffProof(image), { 'Cache-Control': 'private, max-age=604800' }) : send(404, '', 'text/plain');
+          }
           case '/api/topup/pesanan':
             return send(200, topup.list(number));
           case '/api/topup/qr': {
@@ -658,7 +667,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       // Header khusus tidak bisa dikirim situs lain tanpa izin CORS, yang tidak pernah diberikan.
       if (req.headers['x-jadibot-web'] !== '1') throw new WebError('Permintaan ditolak.', 403);
 
-      const raw = { '/api/bukti': PROOF_MAX_BYTES, '/api/gambar-bot': PROOF_MAX_BYTES, '/api/media': MEDIA_MAX_BYTES }[route];
+      const raw = { '/api/bukti': PROOF_MAX_BYTES, '/api/gambar-bot': PROOF_MAX_BYTES, '/api/media': MEDIA_MAX_BYTES, '/api/topup/logo': LOGO_MAX_BYTES }[route];
       if (raw) {
         if (!number) throw new WebError('Silakan masuk.', 401);
         ensureOpen(number);
@@ -666,6 +675,11 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
         if (route === '/api/bukti') {
           await uploadProof(number, req, url);
           return send(200, state(account));
+        }
+        if (route === '/api/topup/logo') {
+          if (accounts.roleOf(account) !== 'owner') throw new WebError('Gambar produk hanya bisa diganti owner.', 403);
+          const image = await readBody(req, raw);
+          return send(200, await topup.setLogo(query, image.length ? image : null));
         }
         const buffer = await readBody(req, raw);
         return send(200, route === '/api/media' ? bots.holdMedia(number, buffer) : await bots.uploadImage(number, query.nomor, buffer));

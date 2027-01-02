@@ -889,7 +889,7 @@ export default {
       logger: ctx.logger || null,
       getUserSock: ctx.getSock || (() => null)
     });
-    setJadibotRuntime({ manager, api: ctx.api || null, logger: ctx.logger || null, getSock: ctx.getSock || (() => null), webHandler: config.jadibot.web.enabled ? createWebHandler({ manager, getSock: ctx.getSock, logger: ctx.logger }) : null });
+    setJadibotRuntime({ manager, api: ctx.api || null, logger: ctx.logger || null, getSock: ctx.getSock || (() => null), webHandler: config.jadibot.web.enabled ? createWebHandler({ manager, getSock: ctx.getSock, logger: ctx.logger, prepareLogos: true }) : null });
 
     startWebServer({ handler: getJadibotRuntime().webHandler, logger: ctx.logger });
     adminServer = startJadibotAdminServer({ manager, logger: ctx.logger || null });

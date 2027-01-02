@@ -1,5 +1,5 @@
 /** Store Topup: pilih produk, isi tujuan, bayar QRIS. Pesanan dibuat otomatis setelah lunas. */
-import { api, baris, catatan, el, isian, jalankan, nilai, panel, pesan, tabel, teks, tombol, waktu } from '../alat.js';
+import { api, baris, catatan, el, isian, jalankan, nilai, panel, pesan, tabel, teks, tombol, unggah, waktu } from '../alat.js';
 import { gambarProduk } from '../gambarProduk.js';
 import { cap } from '../gerak.js';
 import { S, halaman, rangka, tanda } from '../inti.js';
@@ -74,7 +74,7 @@ export async function topup() {
       const cocok = katalog.filter((item) => kata || item.id === aktif).flatMap((item) => item.produk.filter((produk) => produk.nama.toLowerCase().includes(kata)).map((produk) => ({ ...produk, kategori: item })));
       tab.replaceChildren(...katalog.map((item) => el('button', { type: 'button', 'aria-pressed': String(!kata && item.id === aktif), onclick: () => { aktif = item.id; kata = ''; cari.querySelector('input').value = ''; batas = SEKALI_TAMPIL; gambar(); } }, item.nama)));
       kisi.replaceChildren(...cocok.slice(0, batas).map((produk) => el('button', { type: 'button', onclick: (event) => void pilih(event.currentTarget, produk.kategori.id, produk.nama) },
-        gambarProduk(produk.nama, produk.kategori.id), teks('b', produk.nama), teks('small', kata ? produk.kategori.nama : `${produk.pilihan} pilihan`), teks('span', `Mulai ${rupiah(produk.mulai)}`))));
+        gambarProduk(produk.nama, produk.kategori.id, produk.logo), teks('b', produk.nama), teks('small', kata ? produk.kategori.nama : `${produk.pilihan} pilihan`), teks('span', `Mulai ${rupiah(produk.mulai)}`))));
       if (!cocok.length) kisi.replaceChildren(teks('p', 'Tidak ada produk yang cocok. Coba kata lain.'));
       bawah.replaceChildren(...(cocok.length > batas ? [tombol(`Tampilkan lagi (${cocok.length - batas})`, () => { batas += SEKALI_TAMPIL; gambar(); })] : []));
     };
@@ -86,6 +86,14 @@ export async function topup() {
   const pilih = async (button, kategori, nama) => {
     const produk = await jalankan(button, () => api(`topup/produk?kategori=${encodeURIComponent(kategori)}&nama=${encodeURIComponent(nama)}`));
     if (!produk || !isiToko.isConnected) return;
+    const gantiGambar = async (button, file) => {
+      const baru = await jalankan(button, () => api(`topup/logo?kategori=${encodeURIComponent(kategori)}&nama=${encodeURIComponent(nama)}`, file));
+      if (!baru || !isiToko.isConnected) return;
+      pesan('Gambar produk diperbarui.');
+      const asal = katalog.find((item) => item.id === kategori)?.produk.find((item) => item.nama === nama);
+      if (asal) asal.logo = baru.logo;
+      void pilih(null, kategori, nama);
+    };
     const kotakIsi = el('div', { className: 'susun' });
     const isianLama = {};
     const pasang = (id) => {
@@ -97,7 +105,7 @@ export async function topup() {
         item.jumlah && isian('jumlah', 'Jumlah', { type: 'number', min: 1, value: 1, required: true, inputMode: 'numeric' }), el('div', {}, teks('button', 'Periksa pesanan'))].filter(Boolean));
     };
     const form = el('form', { className: 'dua' },
-      panel(gambarProduk(produk.nama, kategori), teks('h2', produk.nama), el('div', { className: 'pilih etalase-pilihan' }, produk.pilihan.map((item) => el('label', {}, el('input', { type: 'radio', name: 'varian', value: item.id, disabled: item.habis }), el('span', {}, teks('b', item.nama), item.habis ? 'Stok habis' : item.bebas ? 'Isi nominal sendiri' : rupiah(item.harga)))))),
+      panel(gambarProduk(produk.nama, kategori, produk.logo), teks('h2', produk.nama), produk.owner && el('details', {}, teks('summary', 'Ganti gambar (hanya owner)'), unggah(['Pilih gambar', 'JPG, PNG, atau WEBP. Paling besar 1 MB, sebaiknya persegi.'], 'image/jpeg,image/png,image/webp', (file) => (file.size > 1048576 ? pesan('Gambar paling besar 1 MB.', true) : void gantiGambar(null, file))), produk.logoSendiri && el('div', {}, tombol('Pakai logo otomatis', (b) => void gantiGambar(b, new Blob([])))) ), el('div', { className: 'pilih etalase-pilihan' }, produk.pilihan.map((item) => el('label', {}, el('input', { type: 'radio', name: 'varian', value: item.id, disabled: item.habis }), el('span', {}, teks('b', item.nama), item.habis ? 'Stok habis' : item.bebas ? 'Isi nominal sendiri' : rupiah(item.harga)))))),
       panel(teks('h2', 'Tujuan'), kotakIsi));
     form.onchange = (event) => { if (event.target.name === 'varian') pasang(event.target.value); };
     form.onsubmit = async (event) => {

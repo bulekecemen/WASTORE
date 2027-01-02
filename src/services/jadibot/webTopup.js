@@ -13,6 +13,7 @@ import { groupByCategory, groupCatalog } from '../catalogGroups.js';
 import { orderSnapshot } from '../orderService.js';
 import { ensurePoller, fetchActiveChannels, tryFetchTransaction } from '../paymentService.js';
 import { getPaymentGateway } from '../paymentGateway.js';
+import { sniffProof } from './bukti.js';
 import { getJadibotRuntime } from './runtime.js';
 import { WebError } from './webError.js';
 
@@ -29,7 +30,7 @@ const safeLink = (value) => (/^https:\/\//.test(value || '') ? value : '');
 const isOut = (row) => row.stock !== null && row.stock !== undefined && Number(row.stock) <= 0;
 const allowsQuantity = (req) => !req.openDenom && !req.isSmm;
 
-export function createTopupWeb({ now, logger = null, allowInvoice, qrImage }) {
+export function createTopupWeb({ now, logger = null, allowInvoice, qrImage, logos }) {
   const busy = new Set();
   const jidOf = (number) => `${number}@s.whatsapp.net`;
 
@@ -62,15 +63,15 @@ export function createTopupWeb({ now, logger = null, allowInvoice, qrImage }) {
     return groupByCategory(await items()).map(({ key, label, items: rows }) => ({
       id: key,
       nama: label,
-      produk: groupCatalog(rows).map((group) => ({ nama: clean(group.name), pilihan: group.items.length, mulai: Math.min(...group.items.map(({ item }) => Number(item.price))) }))
+      produk: groupCatalog(rows).map((group) => ({ nama: clean(group.name), logo: logos.url(clean(group.name), key), pilihan: group.items.length, mulai: Math.min(...group.items.map(({ item }) => Number(item.price))) }))
     }));
   }
 
-  async function product({ kategori, nama }) {
+  async function product({ kategori, nama }, owner = false) {
     const bucket = groupByCategory(await items()).find(({ key }) => key === kategori);
     const group = bucket && groupCatalog(bucket.items).find((entry) => clean(entry.name) === nama);
     if (!group) throw new WebError('Produk tidak ditemukan.', 404);
-    return { nama: clean(group.name), pilihan: group.items.map(({ item }) => describeRow(item)).sort((a, b) => Number(a.habis) - Number(b.habis) || a.harga - b.harga) };
+    return { nama: clean(group.name), logo: logos.url(nama, kategori), ...(owner ? { owner, logoSendiri: logos.isOwn(nama) } : {}), pilihan: group.items.map(({ item }) => describeRow(item)).sort((a, b) => Number(a.habis) - Number(b.habis) || a.harga - b.harga) };
   }
 
   /** Periksa isian dan ambil harga terbaru. Harga dari halaman tidak pernah dipakai. */
@@ -216,9 +217,20 @@ export function createTopupWeb({ now, logger = null, allowInvoice, qrImage }) {
     return record;
   }
 
+  /** Gambar pilihan owner untuk satu produk. Tanpa `image`, kembali ke logo otomatis. */
+  async function setLogo({ kategori, nama }, image = null) {
+    await product({ kategori, nama });
+    if (image && !sniffProof(image)) throw new WebError('Kirim gambar JPG, PNG, atau WEBP.');
+    if (image) logos.setOwn(nama, image);
+    else logos.removeOwn(nama);
+    return product({ kategori, nama }, true);
+  }
+
   return {
     catalog,
     product,
+    setLogo,
+    logo: logos.read,
     list,
     qr: (number, id) => {
       const record = bill(number, id);

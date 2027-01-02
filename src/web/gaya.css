@@ -139,10 +139,14 @@ button.baris-grup:hover:enabled{color:var(--utama)}
 
 /* pilihan, sakelar, bagian */
 .etalase{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
-.gambar-produk{display:block;width:100%;aspect-ratio:8/5;border-radius:4px}
+.gambar-produk{position:relative;width:100%;aspect-ratio:8/5;border-radius:4px;overflow:hidden}
+.gambar-produk svg{display:block;width:100%;height:100%}
+.gambar-produk img{position:absolute;inset:0;margin:auto;height:72%;aspect-ratio:1;object-fit:cover;border-radius:22%;opacity:0}
+.gambar-produk.ada-logo img{opacity:1}
+.gambar-produk.ada-logo g{display:none}
 .panel>.gambar-produk{aspect-ratio:auto;height:150px}
 .etalase>button .gambar-produk{border-radius:0;margin-bottom:8px}
-.etalase>button>:not(svg){padding-inline:14px}
+.etalase>button>:not(.gambar-produk){padding-inline:14px}
 .etalase>button{display:grid;gap:4px;grid-template-columns:minmax(0,1fr);align-content:start;justify-items:start;text-align:left;overflow:hidden;background:var(--kartu);color:var(--tinta);border:0;border-bottom:5px solid var(--garis);border-radius:4px;padding:0 0 12px;white-space:normal;transform:none}
 .etalase>button::before{content:none}
 .etalase>button:hover:enabled{border-color:var(--utama);background:var(--muda)}
