@@ -519,20 +519,22 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       const number = account?.nomor || '';
       if (req.method === 'GET' && route === '/api/bot') return account ? send(200, state(account)) : send(401, { error: 'Silakan masuk.' });
 
-      if (req.method === 'GET' && route.startsWith('/auth/google')) {
-        const go = (target, cookies = []) => send(302, '', 'text/plain', { Location: target, 'Set-Cookie': [`${STATE_COOKIE}=; HttpOnly; SameSite=Lax; Path=/auth/google; Max-Age=0${secure}`, ...cookies] });
+      // Google mengembalikan pengunjung lewat GET (dengan Secret) atau formulir POST (tanpa Secret).
+      if (route === '/auth/google/balik' || (req.method === 'GET' && route === '/auth/google')) {
+        const go = (target, cookies = []) => send(303, '', 'text/plain', { Location: target, 'Set-Cookie': [`${STATE_COOKIE}=; HttpOnly; SameSite=Lax; Path=/auth/google; Max-Age=0${secure}`, ...cookies] });
         try {
           if (route === '/auth/google') {
             const base = baseUrl(req, Boolean(secure));
             if (!base) throw new WebError('belum-siap');
             if (!loginPerIp(clientIp(req), now())) throw new WebError('gagal');
-            const { state: value, url: target } = accounts.googleStart({ base, link: query.hubungkan === '1' && account ? account.id : '' });
-            return send(302, '', 'text/plain', { Location: target, 'Set-Cookie': `${STATE_COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/auth/google; Max-Age=600${secure}` });
+            const { state: value, url: target, direct } = accounts.googleStart({ base, link: query.hubungkan === '1' && account ? account.id : '' });
+            return send(302, '', 'text/plain', { Location: target, 'Set-Cookie': `${STATE_COOKIE}=${value}; HttpOnly; ${direct ? 'SameSite=None; Secure' : `SameSite=Lax${secure}`}; Path=/auth/google; Max-Age=600` });
           }
-          if (route === '/auth/google/balik') {
-            if (query.error) return go('/#/masuk/batal');
+          if (req.method === 'GET' || req.method === 'POST') {
+            const reply = req.method === 'POST' ? Object.fromEntries(new URLSearchParams((await readBody(req, 32 * 1024)).toString('utf8'))) : query;
+            if (reply.error) return go('/#/masuk/batal');
             const cookieState = String(req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${STATE_COOKIE}=([\\w-]+)`))?.[1] || '';
-            const signed = await accounts.googleFinish({ state: query.state, code: query.code, cookieState });
+            const signed = await accounts.googleFinish({ state: reply.state, code: reply.code, idToken: reply.id_token, cookieState });
             if (signed.nomor) ensureOpen(signed.nomor);
             return go('/#/dashboard', [cookie(accounts.open(signed), SESSION_MS / 1000)]);
           }

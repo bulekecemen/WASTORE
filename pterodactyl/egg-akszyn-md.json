@@ -131,7 +131,7 @@
         },
         {
             "name": "Google Client Secret",
-            "description": "Opsional, pasangan dari Google Client ID.",
+            "description": "Boleh dikosongkan. Login Google cukup memakai Client ID.",
             "env_variable": "GOOGLE_CLIENT_SECRET",
             "default_value": "",
             "user_viewable": true,

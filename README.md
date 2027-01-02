@@ -175,7 +175,7 @@ Panel berjalan di proses yang sama dengan bot dan memakai database yang sama (`d
 1. Buka [Google Cloud Console](https://console.cloud.google.com/), buat project, lalu isi **OAuth consent screen** (jenis External, lalu Publish).
 2. **Credentials → Create credentials → OAuth client ID → Web application**.
 3. Di **Authorized redirect URIs** isi `https://bot.domain.com/auth/google/balik` dengan domain webmu. Google menolak alamat IP dan `http`.
-4. Salin hasilnya ke `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET`, pastikan `JADIBOT_WEB_URL` berisi domain yang sama, lalu nyalakan ulang bot.
+4. Salin **Client ID** ke `GOOGLE_CLIENT_ID` (`GOOGLE_CLIENT_SECRET` boleh dikosongkan), pastikan `JADIBOT_WEB_URL` berisi domain yang sama, lalu nyalakan ulang bot.
 
 **API.** Token dibuat di Profil. `GET /api/v1/bot` untuk daftar bot dan `POST /api/v1/kirim` untuk mengirim teks, paling banyak 20 permintaan per menit.
 

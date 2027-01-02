@@ -9321,6 +9321,56 @@ await test('panel web 7: Top Global, tema per grup, dan halaman webnya', async (
   }
 });
 
+await test('panel web 8: login Google tanpa Client Secret memeriksa tanda tangan Google', async () => {
+  const http = await import('node:http');
+  const saved = { ...config.jadibot.web };
+  Object.assign(config.jadibot.web, { googleId: 'klien-uji', googleSecret: '', url: 'https://bot.toko.test' });
+  const pair = () => crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const [asli, palsu] = [pair(), pair()];
+  const jwk = { ...asli.publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256' };
+  const fetched = [];
+  const web = await openJbWeb({ fetcher: async (url) => { fetched.push(url); return new Response(JSON.stringify({ keys: [jwk] })); } });
+  const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const sign = (claims, { key = asli.privateKey, header = { alg: 'RS256', kid: 'k1' } } = {}) => {
+    const body = `${b64(header)}.${b64(claims)}`;
+    return `${body}.${header.alg === 'none' ? '' : crypto.sign('RSA-SHA256', Buffer.from(body), key).toString('base64url')}`;
+  };
+  const request = (method, path, { cookie = '', form = null } = {}) => new Promise((resolve) => {
+    const req = http.request(`${web.base}${path}`, { method, headers: { cookie, origin: 'https://accounts.google.com', 'content-type': 'application/x-www-form-urlencoded' } }, (res) => res.resume().on('end', () => resolve({ status: res.statusCode, location: res.headers.location || '', raw: res.headers['set-cookie'] || [] })));
+    req.end(form ? new URLSearchParams(form).toString() : undefined);
+  });
+  const attempt = async ({ change = {}, options = {}, tamper = null, dropCookie = false } = {}) => {
+    const start = await request('GET', '/auth/google');
+    const target = new URL(start.location);
+    let token = sign({ sub: 'g-langsung', email: 'cici@contoh.test', email_verified: true, aud: 'klien-uji', iss: 'https://accounts.google.com', exp: Date.now() / 1000 + 600, nonce: target.searchParams.get('nonce'), ...change }, options);
+    if (tamper) token = tamper(token);
+    const res = await request('POST', '/auth/google/balik', { cookie: dropCookie ? '' : start.raw[0].split(';')[0], form: { state: target.searchParams.get('state'), id_token: token } });
+    return { ...res, target, startCookie: start.raw[0], signedIn: res.raw.some((item) => item.startsWith('jb_web=')) };
+  };
+  try {
+    const ok = await attempt();
+    assert.deepEqual(['response_type', 'response_mode'].map((key) => ok.target.searchParams.get(key)), ['id_token', 'form_post']);
+    assert.match(ok.startCookie, /SameSite=None; Secure/, 'cookie harus ikut terkirim saat Google mengirim formulir');
+    assert.deepEqual([ok.status, ok.location, ok.signedIn], [303, '/#/dashboard', true]);
+    const forged = [
+      { options: { key: palsu.privateKey } },
+      { options: { header: { alg: 'none', kid: 'k1' } } },
+      { options: { header: { alg: 'RS256', kid: 'lain' } } },
+      { tamper: (token) => { const parts = token.split('.'); return [parts[0], b64({ ...JSON.parse(Buffer.from(parts[1], 'base64url')), sub: 'korban' }), parts[2]].join('.'); } },
+      { tamper: () => 'bukan.token' },
+      { change: { aud: 'aplikasi-lain' } }, { change: { nonce: 'lama' } }, { change: { exp: 1 } }, { change: { email_verified: false } }, { dropCookie: true }
+    ];
+    for (const item of forged) {
+      const res = await attempt(item);
+      assert.deepEqual([res.location, res.signedIn], ['/#/masuk/gagal', false], JSON.stringify(item));
+    }
+    assert.ok(fetched.every((url) => url === 'https://www.googleapis.com/oauth2/v3/certs') && fetched.length <= 2, 'kunci Google disimpan, tidak diambil terus');
+  } finally {
+    Object.assign(config.jadibot.web, saved);
+    await web.close();
+  }
+});
+
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
   assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
   for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');

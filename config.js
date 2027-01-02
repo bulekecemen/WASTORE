@@ -479,9 +479,9 @@ const config = {
       // Nama yang tampil di web. Nama bot tetap dari BOT_NAME.
       jedaSiaran: Math.max(0, toNumber(process.env.JADIBOT_JEDA_SIARAN_MS, 3000)),
       brand: process.env.WEB_BRAND || 'AkszynStore',
-      // Login Google. Kosong = tombolnya tidak ditampilkan.
-      googleId: process.env.GOOGLE_CLIENT_ID || '',
-      googleSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+      // Login Google. Cukup Client ID; kosong = tombolnya tidak ditampilkan.
+      googleId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
+      googleSecret: (process.env.GOOGLE_CLIENT_SECRET || '').trim(),
       // Reverse proxy di mesin yang sama dikenali sendiri; true hanya untuk proxy di komputer lain.
       trustProxy: process.env.JADIBOT_WEB_TRUST_PROXY === 'true'
     },

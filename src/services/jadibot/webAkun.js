@@ -22,7 +22,18 @@ const b64 = (buffer) => buffer.toString('base64url');
 const isMap = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const load = (key) => (isMap(db.getSetting(key)) ? db.getSetting(key) : {});
 
-export const googleReady = () => Boolean(config.jadibot.web.googleId && config.jadibot.web.googleSecret);
+export const googleReady = () => Boolean(config.jadibot.web.googleId);
+/** Tanpa Client Secret, Google mengirim ID token langsung lewat formulir dan tanda tangannya diperiksa di sini. */
+export const googleDirect = () => !config.jadibot.web.googleSecret;
+const GOOGLE_KEYS = 'https://www.googleapis.com/oauth2/v3/certs';
+
+const decodePart = (part) => {
+  try {
+    return JSON.parse(Buffer.from(String(part), 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+};
 
 async function hashPassword(password) {
   const salt = crypto.randomBytes(16);
@@ -35,6 +46,7 @@ async function checkPassword(password, stored) {
 }
 
 export function createAccounts({ now, fetcher = (...args) => fetch(...args) }) {
+  let keys = { at: 0, list: [] };
   const pending = new Map(); // state OAuth -> { verifier, nonce, until, link }
 
   const all = () => Object.values(load(ACCOUNTS));
@@ -109,7 +121,38 @@ export function createAccounts({ now, fetcher = (...args) => fetch(...args) }) {
     return save({ ...owner, googleId: account.googleId, email: account.email });
   }
 
-  // ---------- Google (OAuth 2.0, kode otorisasi + PKCE) ----------
+  /** Isi ID token bila benar-benar ditandatangani Google (RS256), atau null. */
+  async function verifyIdToken(token) {
+    const parts = String(token || '').split('.');
+    const header = decodePart(parts[0]);
+    if (parts.length !== 3 || header?.alg !== 'RS256' || !header.kid) return null;
+    const find = () => keys.list.find((key) => key.kid === header.kid);
+    // Google mengganti kuncinya berkala; kunci yang belum dikenal diambil ulang paling sering tiap menit.
+    if ((!find() && now() - keys.at > 60_000) || now() - keys.at > 6 * 3_600_000) {
+      const res = await fetcher(GOOGLE_KEYS, { signal: AbortSignal.timeout(15_000) });
+      const body = res.ok ? await res.json().catch(() => null) : null;
+      if (Array.isArray(body?.keys)) keys = { at: now(), list: body.keys };
+    }
+    const key = find();
+    if (!key) return null;
+    const publicKey = crypto.createPublicKey({ key: { kty: 'RSA', n: key.n, e: key.e }, format: 'jwk' });
+    const signed = crypto.verify('RSA-SHA256', Buffer.from(`${parts[0]}.${parts[1]}`), publicKey, Buffer.from(parts[2], 'base64url'));
+    return signed ? decodePart(parts[1]) : null;
+  }
+
+  /** Tukar kode dengan ID token. Jawabannya langsung dari Google lewat HTTPS, jadi cukup dibaca. */
+  async function exchangeCode(code, entry) {
+    const res = await fetcher('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ code, client_id: config.jadibot.web.googleId, client_secret: config.jadibot.web.googleSecret, redirect_uri: entry.redirect, grant_type: 'authorization_code', code_verifier: entry.verifier }).toString(),
+      signal: AbortSignal.timeout(15_000)
+    });
+    const body = await res.json().catch(() => null);
+    return res.ok ? decodePart(String(body?.id_token).split('.')[1]) : null;
+  }
+
+  // ---------- Google (OpenID Connect) ----------
   function googleStart({ base, link = '' }) {
     if (!googleReady()) throw new WebError('belum-siap');
     const at = now();
@@ -118,41 +161,27 @@ export function createAccounts({ now, fetcher = (...args) => fetch(...args) }) {
     const state = b64(crypto.randomBytes(24));
     const verifier = b64(crypto.randomBytes(32));
     const nonce = b64(crypto.randomBytes(16));
-    pending.set(state, { verifier, nonce, link, until: at + STATE_MS, redirect: `${base}/auth/google/balik` });
+    const direct = googleDirect();
+    pending.set(state, { verifier, nonce, link, direct, until: at + STATE_MS, redirect: `${base}/auth/google/balik` });
     const query = new URLSearchParams({
       client_id: config.jadibot.web.googleId,
       redirect_uri: `${base}/auth/google/balik`,
-      response_type: 'code',
+      ...(direct ? { response_type: 'id_token', response_mode: 'form_post' } : { response_type: 'code', code_challenge: b64(crypto.createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256' }),
       scope: 'openid email profile',
       state,
       nonce,
-      code_challenge: b64(crypto.createHash('sha256').update(verifier).digest()),
-      code_challenge_method: 'S256',
       prompt: 'select_account'
     });
-    return { state, url: `https://accounts.google.com/o/oauth2/v2/auth?${query}` };
+    return { state, direct, url: `https://accounts.google.com/o/oauth2/v2/auth?${query}` };
   }
 
   /** @returns akun yang masuk. `cookieState` mengikat jawaban Google ke browser yang memulai. */
-  async function googleFinish({ state, code, cookieState }) {
+  async function googleFinish({ state, code, idToken, cookieState }) {
     const entry = pending.get(state);
     pending.delete(state);
-    if (!entry || entry.until <= now() || state !== cookieState || !code) throw new WebError('gagal');
-    const res = await fetcher('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ code, client_id: config.jadibot.web.googleId, client_secret: config.jadibot.web.googleSecret, redirect_uri: entry.redirect, grant_type: 'authorization_code', code_verifier: entry.verifier }).toString(),
-      signal: AbortSignal.timeout(15_000)
-    });
-    const body = await res.json().catch(() => null);
-    // ID token diterima langsung dari Google lewat HTTPS, jadi cukup isinya yang diperiksa.
-    let claims = null;
-    try {
-      claims = JSON.parse(Buffer.from(String(body?.id_token).split('.')[1], 'base64url').toString('utf8'));
-    } catch {
-      // Ditangani di bawah.
-    }
-    const valid = res.ok && claims?.sub && claims.aud === config.jadibot.web.googleId && ['https://accounts.google.com', 'accounts.google.com'].includes(claims.iss) && claims.exp * 1000 > now() && claims.nonce === entry.nonce && claims.email_verified === true;
+    if (!entry || entry.until <= now() || state !== cookieState || !(entry.direct ? idToken : code)) throw new WebError('gagal');
+    const claims = entry.direct ? await verifyIdToken(idToken) : await exchangeCode(code, entry);
+    const valid = claims?.sub && claims.aud === config.jadibot.web.googleId && ['https://accounts.google.com', 'accounts.google.com'].includes(claims.iss) && claims.exp * 1000 > now() && claims.nonce === entry.nonce && claims.email_verified === true;
     if (!valid) throw new WebError('gagal');
     const google = { googleId: String(claims.sub), email: String(claims.email || '').slice(0, 200) };
     const known = all().find((item) => item.googleId === google.googleId);
