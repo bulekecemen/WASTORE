@@ -197,6 +197,17 @@ Bawaannya semua data ada di `data/db.json`. Isi `MYSQL_URL` supaya data juga dis
 
 Isinya bisa dilihat di phpMyAdmin lewat tampilan `akun_web`, `pengguna_bot`, `bot`, `pembelian_paket`, dan `pesanan_toko`. Mengubah data langsung di sana tidak memengaruhi bot yang sedang berjalan; ubah lewat Panel Admin. Bila MySQL mati, bot tetap berjalan dari berkas lokal dan menyamakan datanya lagi sendiri. Bila berkas lokal hilang, data dipulihkan dari MySQL. Sesi WhatsApp dan kunci enkripsi tidak ikut disimpan di sana.
 
+### Pindah VPS
+
+Yang harus ikut pindah: `.env`, `data/`, `sessions/`, dan `auth_info_baileys/`. Kode bot tidak perlu disalin.
+
+1. Matikan server bot lama (**Stop**) dan biarkan mati. Dua bot dengan sesi yang sama saling mengeluarkan dari WhatsApp.
+2. Di tab **Files** server lama, pilih keempatnya, **Archive**, lalu unduh.
+3. Buat server baru dari egg yang sama. Setelah pemasangan selesai, jangan dinyalakan dulu: unggah arsipnya, lalu **Unarchive**.
+4. Di VPS baru, arahkan DNS subdomain ke IP baru, nyalakan bot, lalu jalankan `scripts/pasang-domain.sh` dan `scripts/pasang-mysql.sh`. Database baru terisi otomatis dari `data/`.
+
+Arsip itu berisi kata sandi, sesi WhatsApp, dan data pembeli. Simpan sendiri dan hapus setelah selesai.
+
 ### Menjalankan di panel Pterodactyl
 
 1. Admin panel: **Nests → Import Egg**, pilih `pterodactyl/egg-akszyn-md.json`.
