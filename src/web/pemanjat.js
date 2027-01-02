@@ -3,33 +3,58 @@
  * Maskot yang ronda sambil memanjat tali di tepi kiri atau kanan layar. Dipakai panel dan halaman depan, jadi berkas
  * ini berdiri sendiri. Ia hiasan: tidak dibaca pembaca layar, dan tidak pernah menutupi tombol di bawahnya.
  */
-const LAJU = 30;            // piksel per detik
+/** Satuan gambar per detik. Sama dengan kecepatan tangan di pemanjat.css, supaya genggamannya tidak meleset dari tali. */
+const LAJU = 43.6;
+const LEBAR_GAMBAR = 120;
 const LAMA_UCAP = 3600;
 const INGAT_TEGUR = 7000;   // disentuh lagi dalam waktu ini berarti dijatuhkan
 const KALIMAT = { tegur: 'Jangan sentuh gw, lagi ronda! Nanti gw jatuh.', jatuh: 'Kan dibilangin!', senter: 'Gua bantuin senterin!' };
 const KONTROL = 'a, button, input, select, textarea, label, summary, dialog, [role=button]';
 const KETIK = 'input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea, select';
-const GAMBAR = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 176">
-<defs><pattern id="pm-kotak" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(28)"><rect class="pm-sarung" width="10" height="10"/><path class="pm-garis" d="M0 3h10M3 0v10"/></pattern></defs>
-<g class="pm-kaki pm-b"><path class="pm-celana" d="M58 126L72 146 92 142"/><circle class="pm-sepatu" cx="95" cy="141" r="8"/></g>
-<g class="pm-tangan pm-a"><path class="pm-lengan" d="M64 92L92 66"/><circle class="pm-putih" cx="96" cy="62" r="7.500"/></g>
+const GAMBAR = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 196">
+<defs>
+<radialGradient id="pm-kepala" cx=".34" cy=".22" r=".95"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#e6e4f4"/><stop offset="1" stop-color="#9a94c4"/></radialGradient>
+<linearGradient id="pm-kaca" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#3a3170"/><stop offset=".45" stop-color="#150e2c"/><stop offset="1" stop-color="#0a0618"/></linearGradient>
+<linearGradient id="pm-kain" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a5fd2"/><stop offset=".45" stop-color="#4438ab"/><stop offset="1" stop-color="#241c66"/></linearGradient>
+<linearGradient id="pm-jaket" x1="0" y1="0" x2="1" y2=".25"><stop offset="0" stop-color="#2b2276"/><stop offset=".4" stop-color="#584cc4"/><stop offset="1" stop-color="#2a2172"/></linearGradient>
+<linearGradient id="pm-celana" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b5672"/><stop offset=".5" stop-color="#37334c"/><stop offset="1" stop-color="#1b182a"/></linearGradient>
+<linearGradient id="pm-sepatu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9ac8"/><stop offset="1" stop-color="#b02a70"/></linearGradient>
+<linearGradient id="pm-logam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#c9c5de"/><stop offset="1" stop-color="#7f79a6"/></linearGradient>
+<linearGradient id="pm-peci" x1="0" y1="0" x2="1" y2=".2"><stop offset="0" stop-color="#15102b"/><stop offset=".42" stop-color="#453b78"/><stop offset="1" stop-color="#100b22"/></linearGradient>
+<linearGradient id="pm-teduh" x1="0" y1="0" x2=".25" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#3a0726" stop-opacity=".6"/></linearGradient>
+<radialGradient id="pm-nyala"><stop offset="0" stop-color="#6fe3ea" stop-opacity=".75"/><stop offset="1" stop-color="#6fe3ea" stop-opacity="0"/></radialGradient>
+<linearGradient id="pm-cahaya" x1="1" x2="0" y1="0" y2="0"><stop offset="0" stop-color="#ffeFb4" stop-opacity=".8"/><stop offset="1" stop-color="#ffe9a6" stop-opacity="0"/></linearGradient>
+<pattern id="pm-kotak" width="11" height="11" patternUnits="userSpaceOnUse" patternTransform="rotate(24)"><rect width="11" height="11" fill="#e45a9c"/><path d="M0 2.500h11M2.500 0v11" stroke="#8d1d57" stroke-width="2.600"/><path d="M0 7.500h11M7.500 0v11" stroke="#ffc4de" stroke-width=".9"/></pattern>
+</defs>
+<g class="pm-tangan pm-jauh" transform="translate(62 98)"><g class="pm-r1"><rect x="-8" y="-8" width="46" height="16" rx="8" fill="url(#pm-kain)"/><path class="pm-lipat" d="M14-7q3 7 0 14M19-7q3 7 0 14"/><g transform="translate(31 0)"><g class="pm-r2"><rect x="-7" y="-7" width="33" height="14" rx="7" fill="url(#pm-kain)"/><rect x="21" y="-7.500" width="6" height="15" rx="2.500" class="pm-manset"/><g transform="translate(30 0)"><g class="pm-r3"><rect x="-8" y="-7" width="13" height="14" rx="5" fill="url(#pm-logam)"/><path class="pm-jari" d="M1-5.500h6M1-1h7M1 3.500h6"/></g></g></g></g></g></g>
+<g class="pm-kaki pm-jauh" transform="translate(56 146)"><g class="pm-r1"><rect x="-10" y="-10" width="46" height="20" rx="10" fill="url(#pm-celana)"/><g transform="translate(29 0)"><g class="pm-r2"><rect x="-9" y="-9" width="40" height="17" rx="8.500" fill="url(#pm-celana)"/><ellipse cx="0" cy="-1" rx="6.500" ry="7" class="pm-lutut"/><g transform="translate(29 0)"><g class="pm-r3"><path d="M-10-9h11q11 1 12 9v3h-23z" fill="url(#pm-sepatu)"/><path class="pm-sol" d="M-10 3h23v4h-23z"/><path class="pm-tali-sepatu" d="M-1-7l4 4M3-7l4 4"/></g></g></g></g></g></g>
 <g class="pm-badan">
-<rect class="pm-jaket" x="32" y="80" width="44" height="54" rx="17"/><path class="pm-resleting" d="M66 88v42"/>
-<path fill="url(#pm-kotak)" d="M29 92q-2-9 8-11l38 2q6 8-2 14L39 107q-8-4-10-15z"/>
-<path class="pm-putih" d="M28 20h46q20 0 20 20v15q0 20-20 20H42L27 87q3-8 1-13Q12 71 12 55V40q0-20 16-20z"/>
-<rect class="pm-layar" x="30" y="33" width="58" height="29" rx="13"/>
-<g class="pm-mata"><rect x="46" y="40" width="8" height="14" rx="4"/><rect x="68" y="40" width="8" height="14" rx="4"/></g>
-<path class="pm-pusing" d="M44 41l11 12M55 41L44 53M66 41l11 12M77 41L66 53"/>
-<path class="pm-peci" d="M30 23L34 5q19-5 38 0l5 18q-24-6-47 0z"/>
+<path d="M38 92q16-9 32 0 8 8 7 28l-2 26q-1 9-10 10H46q-10 0-12-10l-3-26q-1-20 7-28z" fill="url(#pm-jaket)"/>
+<path class="pm-lipat" d="M36 128q10 6 18 2M35 138q12 7 24 3M73 124q-6 5-10 3"/><path class="pm-resleting" d="M61 98q4 28 1 57"/><path class="pm-pantul" d="M33 118q22 8 44 0"/>
+<path class="pm-saku" d="M39 134l13 2-1 11-12-2z"/>
+<g class="pm-ekor"><path d="M35 98q-12 20-8 46l17-4q-6-20 5-36z" fill="url(#pm-kotak)"/><path d="M35 98q-12 20-8 46l17-4q-6-20 5-36z" fill="url(#pm-teduh)"/><path class="pm-rumbai" d="M28 144l-1 6M33 143v6M38 142l1 6M43 140l1 6"/></g>
+<path d="M30 94q2-13 24-13t25 11q3 9-7 13-20 9-37 2-7-5-5-13z" fill="url(#pm-kotak)"/><path d="M30 94q2-13 24-13t25 11q3 9-7 13-20 9-37 2-7-5-5-13z" fill="url(#pm-teduh)"/>
 </g>
-<g class="pm-kaki pm-a"><path class="pm-celana" d="M46 128L66 158 92 154"/><circle class="pm-sepatu" cx="95" cy="153" r="8"/></g>
-<g class="pm-tangan pm-b"><path class="pm-lengan" d="M62 104L90 96"/><circle class="pm-putih" cx="95" cy="94" r="7.500"/></g>
-<g class="pm-senter"><path class="pm-sinar" d="M14 110L-46 78v66L14 120z"/><path class="pm-lengan" d="M42 100L30 114"/><rect class="pm-gagang" x="15" y="108" width="20" height="13" rx="4"/><path class="pm-gagang" d="M16 106l-8-3v23l8-3z"/><circle class="pm-putih" cx="31" cy="115" r="7"/></g>
+<g class="pm-senter"><path class="pm-sinar" d="M-15-6L-82-30v60L-15 6z" fill="url(#pm-cahaya)"/><rect x="-10" y="-5" width="23" height="10" rx="3" fill="url(#pm-logam)"/><path d="M-10-5l-6-3v16l6-3z" fill="url(#pm-peci)"/><path class="pm-gagang" d="M-16-7v14" /><rect x="0" y="-7" width="6" height="14" rx="2" class="pm-manset"/></g>
+<g class="pm-kepala">
+<path d="M27 20h54q20 0 20 20v17q0 20-20 20H43L28 90q3-9 1-14Q10 73 10 57V40q0-20 17-20z" fill="url(#pm-kepala)"/>
+<path class="pm-tepi" d="M27 20h54q20 0 20 20v17q0 20-20 20H43L28 90q3-9 1-14Q10 73 10 57V40q0-20 17-20z"/>
+<path class="pm-sekrup" d="M15 47h5M17.500 44.500v5"/>
+<rect x="30" y="32" width="66" height="32" rx="14" fill="url(#pm-kaca)"/><rect class="pm-bingkai" x="30" y="32" width="66" height="32" rx="14"/>
+<g class="pm-mata"><ellipse cx="53" cy="48" rx="13" ry="14" fill="url(#pm-nyala)"/><ellipse cx="79" cy="48" rx="13" ry="14" fill="url(#pm-nyala)"/><rect x="49" y="40" width="8" height="15" rx="4"/><rect x="75" y="40" width="8" height="15" rx="4"/><circle class="pm-kilat" cx="51.500" cy="44" r="1.500"/><circle class="pm-kilat" cx="77.500" cy="44" r="1.500"/></g>
+<path class="pm-pusing" d="M47 42l11 12M58 42L47 54M73 42l11 12M84 42L73 54"/>
+<path d="M36 35q22-4 46 0-20 2-44 13-5-9-2-13z" fill="#fff" opacity=".17"/>
+<path d="M28 24L32 5q24-7 48 0l5 19q-28-7-57 0z" fill="url(#pm-peci)"/><path class="pm-jahit" d="M30 19q27-7 54 0M46 3q-4 8-5 17"/><ellipse cx="56" cy="4" rx="23" ry="3" fill="#5a4f92" opacity=".55"/>
+</g>
+<g class="pm-bintang"><path d="M34 2l2 5 5 .500-4 3.500 1 5-4-3-4 3 1-5-4-3.500 5-.500zM80-6l2 5 5 .500-4 3.500 1 5-4-3-4 3 1-5-4-3.500 5-.500zM58-14l1.500 4 4 .400-3 2.800.800 4-3.300-2.400-3.300 2.400.800-4-3-2.800 4-.400z"/></g>
+<g class="pm-kaki pm-dekat" transform="translate(58 148)"><g class="pm-r1"><rect x="-10" y="-10" width="46" height="20" rx="10" fill="url(#pm-celana)"/><g transform="translate(29 0)"><g class="pm-r2"><rect x="-9" y="-9" width="40" height="17" rx="8.500" fill="url(#pm-celana)"/><ellipse cx="0" cy="-1" rx="6.500" ry="7" class="pm-lutut"/><g transform="translate(29 0)"><g class="pm-r3"><path d="M-10-9h11q11 1 12 9v3h-23z" fill="url(#pm-sepatu)"/><path class="pm-sol" d="M-10 3h23v4h-23z"/><path class="pm-tali-sepatu" d="M-1-7l4 4M3-7l4 4"/></g></g></g></g></g></g>
+<g class="pm-tangan pm-dekat" transform="translate(66 100)"><g class="pm-r1"><rect x="-8" y="-8" width="46" height="16" rx="8" fill="url(#pm-kain)"/><path class="pm-lipat" d="M14-7q3 7 0 14M19-7q3 7 0 14"/><g transform="translate(31 0)"><g class="pm-r2"><rect x="-7" y="-7" width="33" height="14" rx="7" fill="url(#pm-kain)"/><rect x="21" y="-7.500" width="6" height="15" rx="2.500" class="pm-manset"/><g transform="translate(30 0)"><g class="pm-r3"><rect x="-8" y="-7" width="13" height="14" rx="5" fill="url(#pm-logam)"/><path class="pm-jari" d="M1-5.500h6M1-1h7M1 3.500h6"/></g></g></g></g></g></g>
 </svg>`;
 
 const akar = document.documentElement;
 let badan = null;      // pembungkus yang bergerak naik turun
 let ucapan = null;
+let tali = null;
 let gerak = null;      // animasi yang sedang berjalan
 let y = 0;
 let naik = true;
@@ -87,18 +112,17 @@ async function ronda() {
   badan.classList.add('memanjat');
   const tujuan = naik ? atas() : lantai();
   badan.classList.toggle('turun', !naik);
-  if (!(await ke(tujuan, (Math.abs(tujuan - y) / LAJU) * 1000))) return;
+  if (!(await ke(tujuan, (Math.abs(tujuan - y) / ((LAJU * badan.offsetWidth) / LEBAR_GAMBAR)) * 1000))) return;
   const ini = giliran;
   badan.classList.remove('memanjat');
   await jeda(900);
   if (ini !== giliran) return;
   if (!naik) {
-    badan.classList.add('pergi');
+    for (const node of [badan, tali]) node.classList.add('pergi');
     await jeda(450);
-    if (ini !== giliran) return void badan.classList.remove('pergi');
-    badan.classList.toggle('kiri');
+    if (ini === giliran) for (const node of [badan, tali]) node.classList.toggle('kiri');
     void badan.offsetWidth;
-    badan.classList.remove('pergi');
+    for (const node of [badan, tali]) node.classList.remove('pergi');
     await jeda(400);
     if (ini !== giliran) return;
   }
@@ -138,6 +162,11 @@ async function disentuh() {
   badan.classList.add('jatuh');
   const dasar = lantai();
   await ke(dasar, diam() ? 1 : 220 + Math.sqrt(Math.max(0, dasar - y)) * 26, 'cubic-bezier(.5,0,.9,.5)');
+  // Terpental sedikit sebelum terduduk.
+  if (!diam()) {
+    await ke(dasar - 16, 130, 'cubic-bezier(.2,.7,.4,1)');
+    await ke(dasar, 130, 'cubic-bezier(.6,0,.8,.4)');
+  }
   badan.classList.replace('jatuh', 'mendarat');
   await jeda(500);
   ucap(KALIMAT.jatuh, true);
@@ -158,9 +187,14 @@ const svg = (tag, sifat, ...anak) => {
 /** Sorotkan cahaya dari senter maskot ke kotak yang ditekan. */
 export function sorot(kotak) {
   if (!badan || sibuk || !gelap() || diam()) return;
-  const senter = badan.querySelector('.pm-gagang').getBoundingClientRect();
+  const lampu = badan.querySelector('.pm-senter');
+  const senter = lampu.querySelector('.pm-gagang').getBoundingClientRect();
   const dari = [senter.left + senter.width / 2, senter.top + senter.height / 2];
   const pusat = [kotak.left + kotak.width / 2, kotak.top + kotak.height / 2];
+  // Senternya ikut menoleh ke arah tombol. Gambar di sisi kiri dicerminkan, jadi sudutnya juga.
+  const cermin = badan.classList.contains('kiri') ? -1 : 1;
+  lampu.style.setProperty('--bidik', `${((Math.atan2(pusat[1] - dari[1], (pusat[0] - dari[0]) * cermin) * 180) / Math.PI - 180).toFixed(1)}deg`);
+  setTimeout(() => lampu.style.removeProperty('--bidik'), 1250);
   const jari = Math.min(150, Math.max(46, Math.hypot(kotak.width, kotak.height) / 2 + 14));
   const jarak = Math.hypot(pusat[0] - dari[0], pusat[1] - dari[1]) || 1;
   const tegak = [-(pusat[1] - dari[1]) / jarak, (pusat[0] - dari[0]) / jarak];
@@ -187,7 +221,9 @@ export function pasangPemanjat({ senter = true } = {}) {
   badan.setAttribute('aria-hidden', 'true');
   ucapan = buat('span', 'pm-ucapan');
   badan.append(document.importNode(new DOMParser().parseFromString(GAMBAR, 'image/svg+xml').documentElement, true), ucapan);
-  document.body.append(badan);
+  tali = buat('div', 'pm-tali');
+  tali.setAttribute('aria-hidden', 'true');
+  document.body.append(tali, badan);
   taruh(lantai());
   void ronda();
   document.addEventListener('click', (event) => {

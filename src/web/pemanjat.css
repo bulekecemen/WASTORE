@@ -1,57 +1,91 @@
 /* Maskot pemanjat dan cahaya senternya. Dipakai panel dan halaman depan. */
-.pemanjat{position:fixed;z-index:6;top:0;right:0;width:66px;pointer-events:none;will-change:transform}
-.pemanjat::before{content:"";position:absolute;right:7px;top:-100vh;height:200vh;width:3px;background:repeating-linear-gradient(160deg,#a396f5 0 5px,#6a5bd0 5px 10px);opacity:.55}
-.pemanjat>svg{position:relative;display:block;width:100%;overflow:visible;transition:transform .35s ease-in}
+.pemanjat{position:fixed;z-index:6;top:0;right:0;width:74px;pointer-events:none;will-change:transform}
+.pemanjat>svg{display:block;width:100%;overflow:visible;transition:transform .4s ease-in-out}
 .pemanjat svg *{transform-box:view-box}
 .pemanjat.kiri{right:auto;left:0}
 .pemanjat.kiri>svg{scale:-1 1}
-.pemanjat.kiri::before{right:auto;left:7px}
-.pemanjat.pergi>svg,.pemanjat.sembunyi>svg{transform:translateX(130%)}
+.pemanjat.pergi>svg,.pemanjat.sembunyi>svg{transform:translateX(125%)}
 .pemanjat.sembunyi .pm-ucapan{visibility:hidden}
 .dipinjam .pemanjat{opacity:0}
-.pm-putih{fill:#fff;stroke:#241a52;stroke-width:2.5}.pm-layar{fill:#1a1236}.pm-mata{fill:#6fe3ea;transform-origin:61px 47px}
-.pm-pusing{fill:none;stroke:#ff7ab8;stroke-width:3.5;stroke-linecap:round;visibility:hidden}
-.pm-jaket{fill:#3f33a0}.pm-resleting{stroke:#6fe3ea;stroke-width:3}.pm-sarung{fill:#ff7ab8}.pm-garis{stroke:#a82468;stroke-width:2.4}
-.pm-lengan,.pm-celana{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:13}.pm-lengan{stroke:#3f33a0}.pm-celana{stroke:#7467d8}
-.pm-sepatu,.pm-peci,.pm-gagang{fill:#241a52;stroke:#a396f5;stroke-width:2}
-.pm-senter{visibility:hidden}.pm-sinar{fill:#ffe9a6;opacity:.28}
+/* Tali tambang: pilinan dan bayangannya digambar dengan dua gradien. Diam di tempat, maskotnya yang bergerak. */
+.pm-tali{position:fixed;z-index:6;inset:-10px 9px -10px auto;width:6px;border-radius:3px;pointer-events:none;background:linear-gradient(90deg,#3b240f99,transparent 35%,transparent 55%,#3b240faa),repeating-linear-gradient(152deg,#d9b27c 0 3px,#b98a52 3px 6px,#8a5f31 6px 7.5px);box-shadow:-3px 2px 5px #0003;transition:transform .4s ease-in-out}
+.pm-tali.kiri{inset:-10px auto -10px 9px}
+.pm-tali.pergi{transform:translateX(30px)}.pm-tali.kiri.pergi{transform:translateX(-30px)}
+.pm-tangan.pm-dekat .pm-r1{transform:rotate(-83.4deg)}.pm-tangan.pm-dekat .pm-r2{transform:rotate(72.1deg)}.pm-tangan.pm-dekat .pm-r3{transform:rotate(11.3deg)}
+.pm-tangan.pm-jauh .pm-r1{transform:rotate(-93.2deg)}.pm-tangan.pm-jauh .pm-r2{transform:rotate(116.0deg)}.pm-tangan.pm-jauh .pm-r3{transform:rotate(-22.8deg)}
+.pm-kaki.pm-dekat .pm-r1{transform:rotate(-15.7deg)}.pm-kaki.pm-dekat .pm-r2{transform:rotate(85.4deg)}.pm-kaki.pm-dekat .pm-r3{transform:rotate(-69.7deg)}
+.pm-kaki.pm-jauh .pm-r1{transform:rotate(15.9deg)}.pm-kaki.pm-jauh .pm-r2{transform:rotate(66.7deg)}.pm-kaki.pm-jauh .pm-r3{transform:rotate(-82.6deg)}
+.pm-jauh{filter:brightness(.66)}
+.pm-tepi,.pm-bingkai{fill:none;stroke:#4a4378;stroke-width:1.6;opacity:.75}.pm-bingkai{stroke:#8d86b8;opacity:.9}
+.pm-sekrup{stroke:#7d76a8;stroke-width:1.6}.pm-jahit{fill:none;stroke:#8f84c4;stroke-width:1;opacity:.6}
+.pm-lipat{fill:none;stroke:#120c3a;stroke-width:1.5;opacity:.45;stroke-linecap:round}.pm-resleting{fill:none;stroke:#c9c5de;stroke-width:2;stroke-dasharray:2 1.3}
+.pm-pantul{fill:none;stroke:#e9f7b0;stroke-width:4.5;opacity:.85}.pm-saku{fill:#1d165333;stroke:#120c3a;stroke-width:1.1}
+.pm-manset{fill:#1c1548}.pm-jari{stroke:#5d5786;stroke-width:3.6;stroke-linecap:round}.pm-lutut{fill:#6f6a8a;opacity:.55}
+.pm-sol{fill:#f2f0fa}.pm-tali-sepatu{stroke:#fff;stroke-width:1.5}.pm-rumbai{stroke:#ffc4de;stroke-width:1.5}
+.pm-mata rect{fill:#a9f6fa}.pm-kilat{fill:#fff}.pm-mata{transform-origin:66px 48px}
+.pm-pusing{fill:none;stroke:#ff7ab8;stroke-width:3.5;stroke-linecap:round;visibility:hidden}.pm-bintang{fill:#ffd95e;stroke:#a86b00;stroke-width:.8;visibility:hidden}
+.pm-gagang{stroke:#fff3c4;stroke-width:3.5;stroke-linecap:round}
+.pm-senter{transform:translate(36px,112px) rotate(var(--bidik,-24deg));visibility:hidden;transition:transform .16s ease-out}
 :root:not([data-tema=terang]):not([data-tema=siang]) .pm-senter{visibility:visible}
-.pemanjat.jatuh .pm-sinar,.pemanjat.mendarat .pm-sinar{visibility:hidden}
+.pemanjat.jatuh .pm-sinar,.pemanjat.mendarat .pm-sinar,body:has(.sorotan) .pm-sinar{visibility:hidden}
 .pemanjat.jatuh .pm-mata,.pemanjat.mendarat .pm-mata{visibility:hidden}
-.pemanjat.jatuh .pm-pusing,.pemanjat.mendarat .pm-pusing{visibility:visible}
-.pm-ucapan{position:absolute;right:calc(100% + 4px);top:-4px;width:max-content;max-width:min(230px,58vw);padding:9px 15px;border-radius:16px 16px 3px 16px;background:#fff;color:#1c1440;font-size:15px;font-weight:700;line-height:1.35;box-shadow:0 0 0 2px #241a52;visibility:hidden}
-.pemanjat.kiri .pm-ucapan{right:auto;left:calc(100% + 4px);border-radius:16px 16px 16px 3px}
+.pemanjat.jatuh .pm-pusing,.pemanjat.mendarat .pm-pusing,.pemanjat.mendarat .pm-bintang{visibility:visible}
+/* Terduduk: kaki lurus ke depan, satu tangan memegang kepala. */
+.pemanjat.mendarat .pm-kaki .pm-r1{transform:rotate(28deg)}.pemanjat.mendarat .pm-kaki .pm-r2{transform:rotate(14deg)}.pemanjat.mendarat .pm-kaki .pm-r3{transform:rotate(-112deg)}
+.pemanjat.mendarat .pm-dekat.pm-kaki .pm-r1{transform:rotate(44deg)}.pemanjat.mendarat .pm-dekat.pm-kaki .pm-r2{transform:rotate(6deg)}
+.pemanjat.mendarat .pm-tangan .pm-r1{transform:rotate(118deg)}.pemanjat.mendarat .pm-tangan .pm-r2{transform:rotate(-30deg)}.pemanjat.mendarat .pm-tangan .pm-r3{transform:rotate(0deg)}
+.pemanjat.mendarat .pm-dekat.pm-tangan .pm-r1{transform:rotate(-18deg)}.pemanjat.mendarat .pm-dekat.pm-tangan .pm-r2{transform:rotate(-78deg)}
+.pm-ucapan{position:absolute;right:calc(100% + 6px);top:-4px;width:max-content;max-width:min(230px,56vw);padding:9px 15px;border-radius:16px 16px 3px 16px;background:#fff;color:#1c1440;font-size:15px;font-weight:700;line-height:1.35;box-shadow:0 0 0 2px #241a52;visibility:hidden}
+.pemanjat.kiri .pm-ucapan{right:auto;left:calc(100% + 6px);border-radius:16px 16px 16px 3px}
 .pemanjat.bicara .pm-ucapan{visibility:visible}
 .sorotan,.sorotan>*{position:fixed;inset:0;pointer-events:none}
 .sorotan{z-index:24;opacity:0}
 .sorotan>.remang{background:radial-gradient(circle at var(--sx) var(--sy),transparent var(--sr),#06031cb8 calc(var(--sr)*1.7))}
 .sorotan>svg{mix-blend-mode:screen}
-body:has(.sorotan) .pemanjat{z-index:25}
-@media(min-width:901px){.pemanjat{width:88px}.pm-ucapan{font-size:16px}}
-@media print{.pemanjat,.sorotan{display:none}}
+body:has(.sorotan) :is(.pemanjat,.pm-tali){z-index:25}
+@media(min-width:901px){.pemanjat{width:100px}.pm-tali{width:7px;right:13px}.pm-tali.kiri{right:auto;left:13px}.pm-ucapan{font-size:16px}}
+@media print{.pemanjat,.sorotan,.pm-tali{display:none}}
 
 /* Maskot tetap bergerak walaupun perangkat meminta sedikit gerak; hanya pilihan "Matikan animasi" yang menghentikannya. */
 :root:not([data-efek=mati]){
-  .pemanjat.memanjat .pm-tangan{animation:pm-raih .56s ease-in-out infinite alternate}
-  .pemanjat.memanjat .pm-kaki{animation:pm-injak .56s ease-in-out infinite alternate}
-  .pemanjat.memanjat .pm-b{animation-direction:alternate-reverse}
-  .pemanjat.memanjat .pm-badan{animation:pm-goyang .56s ease-in-out infinite alternate;transform-origin:54px 110px}
-  .pm-mata{animation:pm-kedip 3.4s infinite}
-  .pemanjat.kaget>svg{animation:pm-gemetar .12s linear 8}
-  .pemanjat.jatuh .pm-tangan{animation:pm-kepak .16s linear infinite alternate;transform-origin:62px 96px}
-  .pemanjat.jatuh .pm-kaki{animation:pm-kepak .2s linear infinite alternate-reverse;transform-origin:54px 126px}
-  .pemanjat.jatuh .pm-badan{animation:pm-oleng .3s linear infinite alternate;transform-origin:54px 90px}
-  .pemanjat.mendarat>svg{animation:pm-gepeng .45s ease-out;transform-origin:50% 100%}
+  .pemanjat{--irama:1.3s}
+  .pm-tangan .pm-r1{animation:pm-t1 var(--irama) linear infinite paused}.pm-tangan .pm-r2{animation:pm-t2 var(--irama) linear infinite paused}.pm-tangan .pm-r3{animation:pm-t3 var(--irama) linear infinite paused}
+  .pm-kaki .pm-r1{animation:pm-k1 var(--irama) linear infinite paused}.pm-kaki .pm-r2{animation:pm-k2 var(--irama) linear infinite paused}.pm-kaki .pm-r3{animation:pm-k3 var(--irama) linear infinite paused}
+  /* Tangan dekat bergerak bersama kaki jauh, seperti orang memanjat. */
+  :is(.pm-tangan.pm-jauh,.pm-kaki.pm-dekat) :is(.pm-r1,.pm-r2,.pm-r3){animation-delay:calc(var(--irama)/-2)}
+  .pm-badan{animation:pm-badan var(--irama) ease-in-out infinite paused;transform-origin:56px 150px}
+  .pm-kepala{animation:pm-kepala var(--irama) ease-in-out infinite paused;transform-origin:52px 86px}
+  .pm-ekor{animation:pm-ekor calc(var(--irama)*1.5) ease-in-out infinite;transform-origin:42px 98px}
+  .pemanjat.memanjat :is(.pm-r1,.pm-r2,.pm-r3,.pm-badan,.pm-kepala){animation-play-state:running}
+  .pemanjat.turun :is(.pm-r1,.pm-r2,.pm-r3){animation-direction:reverse}
+  .pm-mata{animation:pm-lirik 7s ease-in-out infinite}
+  .pemanjat.kaget>svg{animation:pm-gemetar .1s linear 8}
+  .pemanjat.jatuh .pm-r1{animation:pm-kepak1 .22s ease-in-out infinite alternate}.pemanjat.jatuh .pm-r2{animation:pm-kepak2 .17s ease-in-out infinite alternate}.pemanjat.jatuh .pm-r3{animation:none}
+  .pemanjat.jatuh .pm-jauh .pm-r1{animation-delay:-.11s}
+  .pemanjat.jatuh>svg{animation:pm-oleng .5s ease-in-out infinite alternate;transform-origin:50% 45%}
+  .pemanjat.mendarat :is(.pm-r1,.pm-r2,.pm-r3){animation:none;transition:transform .25s ease-out}
+  .pemanjat.mendarat>svg{animation:pm-gepeng .4s ease-out;transform-origin:50% 100%}
+  .pemanjat.mendarat .pm-kepala{animation:pm-goyang-kepala .9s ease-in-out 3}
+  .pemanjat.mendarat .pm-bintang{animation:pm-putar 1.1s linear infinite;transform-origin:58px 2px}
   .pemanjat.bicara .pm-ucapan{animation:pm-ucap .24s cubic-bezier(.2,1.5,.5,1)}
   .sorotan{animation:pm-sorot 1.2s ease-out}
 }
-@keyframes pm-raih{from{transform:translateY(7px)}to{transform:translateY(-12px)}}
-@keyframes pm-injak{from{transform:translateY(6px)}to{transform:translateY(-9px)}}
-@keyframes pm-goyang{from{transform:rotate(-3deg)}to{transform:rotate(3deg)}}
-@keyframes pm-kedip{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.08)}}
-@keyframes pm-gemetar{50%{translate:-4px 0}}
-@keyframes pm-kepak{from{transform:rotate(-60deg)}to{transform:rotate(-15deg)}}
-@keyframes pm-oleng{from{transform:rotate(-16deg)}to{transform:rotate(14deg)}}
-@keyframes pm-gepeng{0%{transform:scale(1.25,.62)}45%{transform:scale(.92,1.1)}100%{transform:none}}
+@keyframes pm-t1{0%{transform:rotate(-72.5deg)}5%{transform:rotate(-76.9deg)}10%{transform:rotate(-79.9deg)}15%{transform:rotate(-82deg)}20%{transform:rotate(-83.4deg)}25%{transform:rotate(-84.2deg)}30%{transform:rotate(-84.4deg)}35%{transform:rotate(-84.2deg)}40%{transform:rotate(-83.5deg)}45%{transform:rotate(-82.3deg)}50%{transform:rotate(-80.6deg)}55%{transform:rotate(-78.4deg)}60%{transform:rotate(-75.7deg)}65%{transform:rotate(-83.7deg)}70%{transform:rotate(-93.2deg)}75%{transform:rotate(-100.6deg)}80%{transform:rotate(-103deg)}85%{transform:rotate(-100.2deg)}90%{transform:rotate(-93.1deg)}95%{transform:rotate(-83.3deg)}100%{transform:rotate(-72.5deg)}}
+@keyframes pm-t2{0%{transform:rotate(34.5deg)}5%{transform:rotate(47deg)}10%{transform:rotate(56.7deg)}15%{transform:rotate(64.9deg)}20%{transform:rotate(72.1deg)}25%{transform:rotate(78.4deg)}30%{transform:rotate(84.2deg)}35%{transform:rotate(89.3deg)}40%{transform:rotate(94deg)}45%{transform:rotate(98.2deg)}50%{transform:rotate(102deg)}55%{transform:rotate(105.2deg)}60%{transform:rotate(108deg)}65%{transform:rotate(114.5deg)}70%{transform:rotate(116deg)}75%{transform:rotate(111.6deg)}80%{transform:rotate(101.5deg)}85%{transform:rotate(87.2deg)}90%{transform:rotate(70.1deg)}95%{transform:rotate(51.6deg)}100%{transform:rotate(34.5deg)}}
+@keyframes pm-t3{0%{transform:rotate(37.9deg)}5%{transform:rotate(29.9deg)}10%{transform:rotate(23.2deg)}15%{transform:rotate(17.1deg)}20%{transform:rotate(11.3deg)}25%{transform:rotate(5.7deg)}30%{transform:rotate(0.3deg)}35%{transform:rotate(-5.1deg)}40%{transform:rotate(-10.5deg)}45%{transform:rotate(-15.9deg)}50%{transform:rotate(-21.3deg)}55%{transform:rotate(-26.8deg)}60%{transform:rotate(-32.3deg)}65%{transform:rotate(-30.8deg)}70%{transform:rotate(-22.8deg)}75%{transform:rotate(-11deg)}80%{transform:rotate(1.5deg)}85%{transform:rotate(13deg)}90%{transform:rotate(23deg)}95%{transform:rotate(31.7deg)}100%{transform:rotate(37.9deg)}}
+@keyframes pm-k1{0%{transform:rotate(-36.1deg)}5%{transform:rotate(-31.1deg)}10%{transform:rotate(-26.1deg)}15%{transform:rotate(-20.9deg)}20%{transform:rotate(-15.7deg)}25%{transform:rotate(-10.4deg)}30%{transform:rotate(-5deg)}35%{transform:rotate(0.5deg)}40%{transform:rotate(6.2deg)}45%{transform:rotate(12.3deg)}50%{transform:rotate(18.7deg)}55%{transform:rotate(26.1deg)}60%{transform:rotate(35.4deg)}65%{transform:rotate(26.3deg)}70%{transform:rotate(15.9deg)}75%{transform:rotate(4.5deg)}80%{transform:rotate(-7.9deg)}85%{transform:rotate(-20.5deg)}90%{transform:rotate(-30.9deg)}95%{transform:rotate(-36.5deg)}100%{transform:rotate(-36.1deg)}}
+@keyframes pm-k2{0%{transform:rotate(95.9deg)}5%{transform:rotate(94.1deg)}10%{transform:rotate(91.7deg)}15%{transform:rotate(88.8deg)}20%{transform:rotate(85.4deg)}25%{transform:rotate(81.3deg)}30%{transform:rotate(76.7deg)}35%{transform:rotate(71.4deg)}40%{transform:rotate(65.3deg)}45%{transform:rotate(58.3deg)}50%{transform:rotate(50deg)}55%{transform:rotate(39.6deg)}60%{transform:rotate(24.9deg)}65%{transform:rotate(46.6deg)}70%{transform:rotate(66.7deg)}75%{transform:rotate(84deg)}80%{transform:rotate(97.4deg)}85%{transform:rotate(105.5deg)}90%{transform:rotate(107.4deg)}95%{transform:rotate(103.7deg)}100%{transform:rotate(95.9deg)}}
+@keyframes pm-k3{0%{transform:rotate(-59.9deg)}5%{transform:rotate(-63deg)}10%{transform:rotate(-65.7deg)}15%{transform:rotate(-67.9deg)}20%{transform:rotate(-69.7deg)}25%{transform:rotate(-70.9deg)}30%{transform:rotate(-71.7deg)}35%{transform:rotate(-71.9deg)}40%{transform:rotate(-71.6deg)}45%{transform:rotate(-70.5deg)}50%{transform:rotate(-68.7deg)}55%{transform:rotate(-65.7deg)}60%{transform:rotate(-60.3deg)}65%{transform:rotate(-72.9deg)}70%{transform:rotate(-82.6deg)}75%{transform:rotate(-88.5deg)}80%{transform:rotate(-89.5deg)}85%{transform:rotate(-85deg)}90%{transform:rotate(-76.5deg)}95%{transform:rotate(-67.2deg)}100%{transform:rotate(-59.9deg)}}
+@keyframes pm-badan{0%,100%{transform:rotate(1.5deg)}50%{transform:rotate(-2deg)}}
+@keyframes pm-kepala{0%,100%{transform:rotate(-2.5deg)}50%{transform:rotate(2.5deg) translateY(1px)}}
+@keyframes pm-ekor{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(8deg)}}
+@keyframes pm-lirik{0%,40%{transform:none}42%{transform:scaleY(.08)}44%,58%{transform:none}64%,82%{transform:translateX(-7px)}88%,94%{transform:none}96%{transform:scaleY(.08)}98%,100%{transform:none}}
+@keyframes pm-gemetar{50%{translate:-3px 0}}
+@keyframes pm-kepak1{from{transform:rotate(-120deg)}to{transform:rotate(-20deg)}}
+@keyframes pm-kepak2{from{transform:rotate(-50deg)}to{transform:rotate(35deg)}}
+@keyframes pm-oleng{from{transform:rotate(-24deg)}to{transform:rotate(18deg)}}
+@keyframes pm-gepeng{0%{transform:scale(1.18,.72)}50%{transform:scale(.95,1.06)}100%{transform:none}}
+@keyframes pm-goyang-kepala{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}}
+@keyframes pm-putar{0%{transform:scaleX(1)}50%{transform:scaleX(-1)}100%{transform:scaleX(1)}}
 @keyframes pm-ucap{from{transform:scale(.6);opacity:0}}
 @keyframes pm-sorot{0%{opacity:0}12%{opacity:1}22%{opacity:.55}32%,70%{opacity:1}100%{opacity:0}}
