@@ -23,7 +23,7 @@ import { topupReady } from './webTopup.js';
 import { webUrl } from './alamatWeb.js';
 import { getJadibotRuntime } from './runtime.js';
 import { toUserMessage } from '../../errors.js';
-import { CASAKU_APPS, CASAKU_WEBHOOK_PATH, casakuRequest, readCasaku, writeCasaku } from '../casaku.js';
+import { CASAKU_APPS, CASAKU_WEBHOOK_PATH, casakuActive, casakuRequest, casakuUsable, readCasaku, resetCasakuHealth, writeCasaku } from '../casaku.js';
 import { WEBHOOK_PATH, installWebhook, noteFailure, readWebhook, saveSecret, testWebhook } from '../webhookPesanan.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -263,10 +263,16 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
       if (!/^[\w-]{8,64}$/.test(next.qrId)) throw new WebError('ID QRIS tidak valid. Salin dari halaman QRIS Saya di Casaku.');
       if (!CASAKU_APPS.some(([id]) => id === next.aplikasi)) throw new WebError('Pilih aplikasi penerima uangnya.');
       await checkCasaku(next);
-      writeCasaku({ ...next, aktif: true });
+      writeCasaku({ ...next, aktif: true, alih: 0, alasan: '' });
+      resetCasakuHealth();
     },
     'casaku-mati': () => void writeCasaku({ aktif: false }),
-    'casaku-cek': () => checkCasaku(readCasaku(), true),
+    'casaku-cek': async () => {
+      await checkCasaku(readCasaku(), true);
+      resetCasakuHealth();
+      if (casakuActive() && !(await casakuUsable())) throw new WebError('HP dengan aplikasi Casaku sedang mati atau tidak tersambung internet. Pembeli sementara memakai QRIS penyedia.', 502);
+      writeCasaku({ alih: 0, alasan: '' });
+    },
     async webhook({ ganti }) {
       const base = webUrl();
       if (!base.startsWith('https://')) throw new WebError('Alamat web belum memakai HTTPS. Buka web lewat domain https, masuk sekali, lalu coba lagi.');

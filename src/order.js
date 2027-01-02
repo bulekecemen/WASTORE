@@ -1,7 +1,6 @@
 import config from '../config.js';
 import { formatRupiah, formatDateTimeLoose } from './helpers.js';
 import { unwrapData } from './sekalipay.js';
-import { casakuActive } from './services/casaku.js';
 import { buyerView, roundUp, sellPrice } from './services/hargaJual.js';
 import { isPostpaidProduct } from './services/catalogForm.js';
 
@@ -173,8 +172,8 @@ export function buildNote(row, { target = '', zoneId = '', providerQty = null } 
 export function isNeutralCheck(check) {
   if (!check || typeof check !== 'object') return true;
   if (check.purchasable !== false) return true;
-  // QRIS penyedia mengisi saldo saat dibayar, jadi saldo yang kurang sebelum bayar bukan halangan.
-  if (check.code === 'BALANCE_IS_INSUFFICIENT' && !casakuActive()) return true;
+  // QRIS penyedia mengisi saldo saat dibayar, jadi saldo yang kurang sebelum bayar bukan halangan. Jalurnya dipilih di routeChannel.
+  if (check.code === 'BALANCE_IS_INSUFFICIENT') return true;
   return NEUTRAL_CHECK_CODES.has(String(check.code || ''));
 }
 

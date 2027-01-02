@@ -10445,13 +10445,16 @@ await test('panel web 23: Casaku mengganti QRIS, saldo penyedia dijaga, dan pesa
   const LICENSE = 'lisensi-uji-123456';
   const trx = new Map();
   let deviceOnline = true;
+  let deviceReply = {};
+  let generateFails = false;
   casaku.setCasakuFetcher(async (url, options) => {
     const reply = (status, data, message) => Response.json({ status, data, message }, { status });
     if (options.headers['x-license-key'] !== LICENSE) return reply(401, null, 'License tidak valid');
     const body = options.body ? JSON.parse(options.body) : null;
     if (url.endsWith('/api/profile')) return reply(200, { storeName: 'Uji' });
-    if (url.endsWith('/api/device/check')) return deviceOnline ? reply(200, {}) : reply(403, null, 'Tidak ada perangkat online');
+    if (url.endsWith('/api/device/check')) return deviceOnline ? reply(200, deviceReply) : reply(403, null, 'Tidak ada perangkat online');
     if (url.endsWith('/api/generate/v2/qris')) {
+      if (generateFails) return reply(500, null, 'Server error');
       assert.deepEqual([body.qr_id, body.packageIds, body.useUniqueCode], ['986b2a0a-5c95-4177-9800-02d84a35338e', ['id.dana'], true]);
       const id = `txn_${trx.size + 1}`;
       trx.set(id, { transactionId: id, totalAmount: body.amount + 24, status: 'pending' });
@@ -10466,8 +10469,8 @@ await test('panel web 23: Casaku mengganti QRIS, saldo penyedia dijaga, dan pesa
     items: async () => [{ id: 501, itemId: 501, price: 20000, stock: null, orderProcess: 'h2h', displayName: 'Diamond', productName: 'Mobile Legends', variantName: 'Diamond', category: 'Game', requiredFields: [{ key: 'target', label: 'User ID', required: true }], raw: {} }],
     itemDetail: async () => ({ data: { price: 20000 } }),
     balance: async () => ({ data: { balance } }),
-    channels: async () => { throw new Error('channel penyedia tidak dipakai'); },
-    topupBalance: async () => { throw new Error('QRIS penyedia tidak dipakai'); },
+    channels: async () => ({ data: [{ service: 'QRIS_CUSTOM', status: 'on', minimum: 1000 }] }),
+    topupBalance: async ({ refId, code, amount }) => { assert.equal(code, 'QRIS_CUSTOM'); return { data: { ref_id: refId, amount, price: amount, status: 'pending', qr_link: 'https://x.test/q.png' } }; },
     transaction: async () => { throw Object.assign(new Error('x'), { code: 'NOT_FOUND', status: 404 }); },
     createOrder: async (order) => {
       if (balance < 20000) throw Object.assign(new Error('x'), { code: 'BALANCE_IS_INSUFFICIENT' });
@@ -10501,6 +10504,8 @@ await test('panel web 23: Casaku mengganti QRIS, saldo penyedia dijaga, dan pesa
     assert.equal((await owner('/api/admin/casaku', { ...form, lisensi: '', rahasia: '' })).status, 200, 'kunci lama tetap dipakai');
     deviceOnline = false;
     assert.match((await owner('/api/admin/casaku-cek', {})).json.error, /Tidak ada perangkat online/);
+    deviceOnline = true;
+    casaku.resetCasakuHealth();
 
     const buy = { id: '501', jumlah: 1, isian: { target: '12345' } };
     const total = (await user('/api/topup/cek', buy)).json.total;
@@ -10509,10 +10514,36 @@ await test('panel web 23: Casaku mengganti QRIS, saldo penyedia dijaga, dan pesa
     const image = await user(`/api/topup/qr?id=${first.baru}`);
     assert.deepEqual([image.status, image.headers.get('content-type')], [200, 'image/png']);
 
-    // Saldo tinggal cukup untuk tagihan yang sudah terbuka: tagihan baru ditolak sebelum ada yang membayar.
+    // Saldo tinggal cukup untuk tagihan yang sudah terbuka: tagihan baru memakai QRIS penyedia, yang mengisi saldo.
+    const bill = async (nomor) => {
+      const res = await user('/api/topup/bayar', { ...buy, isian: { target: nomor }, total });
+      assert.equal(res.status, 200, res.raw.toString());
+      const record = db.getPendingPurchase(res.json.baru);
+      assert.equal((await user('/api/topup/batal', { id: res.json.baru })).status, 200);
+      db.deletePendingPurchase(res.json.baru);
+      return record.channel;
+    };
     balance = 30_000;
-    assert.equal((await user('/api/topup/bayar', { ...buy, isian: { target: '999' }, total })).status, 503);
+    assert.equal(await bill('999'), 'QRIS_CUSTOM');
     assert.equal(trx.size, 1);
+    // HP pendeteksi mati, lalu pulih.
+    balance = 500_000;
+    for (const reply of [{ online: false }, { devices: [] }, [{ status: 'offline' }]]) {
+      deviceReply = reply;
+      casaku.resetCasakuHealth();
+      assert.equal(await bill('998'), 'QRIS_CUSTOM', JSON.stringify(reply));
+    }
+    assert.match((await owner('/api/admin')).json.casaku.alasan, /HP dengan aplikasi Casaku/);
+    assert.equal(sent.filter((item) => /Casaku tidak bisa dipakai/.test(item.text)).length, config.owner.numbers.length, 'owner dikabari sekali');
+    deviceReply = { devices: [{ online: true }, { online: false }] };
+    casaku.resetCasakuHealth();
+    // Casaku menolak saat QRIS dibuat: pembeli langsung mendapat QRIS penyedia.
+    generateFails = true;
+    assert.equal(await bill('997'), 'QRIS_CUSTOM');
+    generateFails = false;
+    assert.equal(await bill('996'), 'QRIS_CUSTOM', 'diistirahatkan sebentar setelah gagal');
+    casaku.resetCasakuHealth();
+    sent.length = 0;
 
     // Kabar lunas palsu ditolak, kabar asli tetap dicek ulang ke Casaku.
     const payload = Buffer.from(JSON.stringify({ transactionId: 'txn_1', amount: 20024, status: 'paid' }));
@@ -10539,12 +10570,28 @@ await test('panel web 23: Casaku mengganti QRIS, saldo penyedia dijaga, dan pesa
     await poll();
     assert.deepEqual([orders.length, balance, db.getPendingPurchase(first.baru)], [1, 5000, null], 'diproses sekali setelah saldo terisi');
 
+    // HP mati saat pembeli membayar: laporannya baru datang setelah tagihan kedaluwarsa, dan tetap diproses.
+    balance = 500_000;
+    const late = (await user('/api/topup/bayar', { ...buy, isian: { target: '555' }, total })).json.baru;
+    const lateId = [...trx.keys()].at(-1);
+    assert.equal(db.getPendingPurchase(late).channel, 'CASAKU_QRIS');
+    db.updatePendingPurchase(late, { expiresAt: Date.now() - 600_000 });
+    trx.get(lateId).status = 'expired';
+    await poll();
+    await poll();
+    assert.equal(db.getPendingPurchase(late).status, 'cancel_requested');
+    assert.ok(!(await user('/api/topup/pesanan')).json.tagihan.some((item) => item.id === late), 'tidak ditampilkan lagi');
+    assert.equal(orders.length, 1);
+    trx.get(lateId).status = 'paid';
+    await poll();
+    assert.deepEqual([orders.length, db.getPendingPurchase(late)], [2, null]);
+
     // Paket jadibot memakai QRIS yang sama.
     db.setJbInstance('6287700002234', { ownerJid: '6287700002232@s.whatsapp.net', number: '6287700002234', status: 'EXPIRED', expiresAt: 1 });
     const plan = (await user('/api/bot')).json && config.jadibot && (await import('../src/services/jadibot/payment.js')).jbPlans()[0];
     assert.equal((await user('/api/pesan', { nomor: '6287700002234', paket: plan.id, metode: 'auto' })).status, 200);
     assert.equal((await user('/api/qris?nomor=6287700002234')).headers.get('content-type'), 'image/png');
-    trx.get('txn_2').status = 'paid';
+    trx.get([...trx.keys()].at(-1)).status = 'paid';
     const { pollPendingJbOrders } = await import('../src/services/jadibot/payment.js');
     await pollPendingJbOrders({ api, manager: web.manager });
     assert.equal(db.listJbOrders().findLast((item) => item.number === '6287700002234').status, 'PAID');

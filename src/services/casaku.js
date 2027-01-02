@@ -32,7 +32,7 @@ export function readCasaku() {
       cached = {};
     }
   }
-  return { aktif: false, lisensi: '', qrId: '', aplikasi: 'id.dana', rahasia: '', webhook: 0, ...cached };
+  return { aktif: false, lisensi: '', qrId: '', aplikasi: 'id.dana', rahasia: '', webhook: 0, alih: 0, alasan: '', ...cached };
 }
 export function writeCasaku(patch) {
   const next = { ...readCasaku(), ...patch };
@@ -60,14 +60,14 @@ let fetcher = null;
 /** Hanya untuk tes. */
 export const setCasakuFetcher = (fn) => { fetcher = fn; cached = null; };
 
-export async function casakuRequest(route, body, state = readCasaku()) {
+export async function casakuRequest(route, body, state = readCasaku(), timeoutMs = 20_000) {
   let res;
   try {
     res = await (fetcher || globalThis.fetch)(`${BASE}${route}`, {
       method: body ? 'POST' : 'GET',
       headers: { Accept: 'application/json', 'x-license-key': state.lisensi, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(20_000)
+      signal: AbortSignal.timeout(timeoutMs)
     });
   } catch (error) {
     throw new CasakuError('Casaku tidak bisa dihubungi.', error?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK_ERROR');
@@ -102,7 +102,7 @@ async function create(ref, amount) {
   const minutes = Math.min(1440, Math.max(5, Math.ceil(config.payment.pollTimeoutMs / MINUTE)));
   const at = Date.now();
   // Kode unik membuat setiap nominal berbeda, sehingga pembayaran tidak tertukar antar pembeli.
-  const data = await casakuRequest('/api/generate/v2/qris', { paymentMethod: 'qris', qr_id: state.qrId, amount, packageIds: [state.aplikasi], qrType: 'dynamic', useQris: true, useUniqueCode: true, expiredInMinutes: minutes });
+  const data = await casakuRequest('/api/generate/v2/qris', { paymentMethod: 'qris', qr_id: state.qrId, amount, packageIds: [state.aplikasi], qrType: 'dynamic', useQris: true, useUniqueCode: true, expiredInMinutes: minutes }, state, 12_000);
   const paid = Number(data.totalAmount);
   if (!data.transactionId || !data.qr_string || !Number.isFinite(paid) || paid < amount) throw new CasakuError('Jawaban Casaku tidak lengkap.', 'HTTP_5XX', 502);
   const bill = { id: String(data.transactionId), harga: amount, bayar: paid, qr: String(data.qr_string), at, sampai: at + minutes * MINUTE };
@@ -110,9 +110,64 @@ async function create(ref, amount) {
   return asInvoice(ref, bill, 'pending');
 }
 
-/** Buat tagihan pembeli: Casaku bila aktif, selain itu QRIS penyedia. Ref yang sama tidak membuat tagihan kedua. */
-export async function createBill(api, { refId, code, amount }) {
-  if (!casakuActive()) return api.topupBalance({ refId, code, amount });
+// ---------- Cadangan: QRIS penyedia dipakai saat Casaku bermasalah ----------
+const REST_MS = MINUTE;
+const CHECK_MS = 30_000;
+let restUntil = 0;
+let lastCheck = { at: 0, ok: true };
+let onSwitch = null;
+/** `fn(alasan)` mengabari owner. Diisi paymentService. */
+export const setSwitchNotifier = (fn) => { onSwitch = fn; };
+export const resetCasakuHealth = () => { restUntil = 0; lastCheck = { at: 0, ok: true }; };
+
+export function noteSwitch(reason) {
+  const text = String(reason || 'tidak bisa dihubungi').slice(0, 200);
+  // Tidak ditulis ke berkas pada setiap pembeli selama gangguan yang sama.
+  const state = readCasaku();
+  if (state.alasan !== text || Date.now() - state.alih > MINUTE) writeCasaku({ alih: Date.now(), alasan: text });
+  onSwitch?.(text);
+}
+/** Dokumentasi tidak merinci jawabannya, jadi hanya tanda mati yang jelas yang dianggap mati. */
+const saysOffline = (data) => {
+  const list = Array.isArray(data) ? data : Array.isArray(data?.devices) ? data.devices : null;
+  const off = (item) => item?.online === false || item?.isOnline === false || item?.is_online === false || item?.active === false || String(item?.status ?? '').toLowerCase() === 'offline';
+  return list ? !list.length || list.every(off) : off(data);
+};
+/** Casaku siap menerima pembayaran: aktif, tidak baru saja gagal, dan HP pendeteksinya menyala. */
+export async function casakuUsable() {
+  if (!casakuActive()) return false;
+  const at = Date.now();
+  if (at < restUntil) return false;
+  if (at - lastCheck.at < CHECK_MS) return lastCheck.ok;
+  let reason = '';
+  try {
+    if (saysOffline(await casakuRequest('/api/device/check', null, readCasaku(), 6000))) reason = 'HP dengan aplikasi Casaku sedang mati atau tidak tersambung internet';
+  } catch (error) {
+    reason = error.message;
+  }
+  lastCheck = { at, ok: !reason };
+  if (reason) noteSwitch(reason);
+  return !reason;
+}
+
+/**
+ * Buat tagihan pembeli. `code` CASAKU_CHANNEL memakai Casaku, dan pindah ke QRIS penyedia (`fallback`) bila gagal.
+ * QR Casaku yang gagal dibuat tidak pernah dilihat pembeli, jadi tidak ada yang bisa membayar dua kali.
+ */
+export async function createBill(api, { refId, code, amount, fallback = config.payment.auto.customerTopup.defaultChannel }) {
+  if (code !== CASAKU_CHANNEL) return api.topupBalance({ refId, code, amount });
+  try {
+    return await createCasaku(refId, amount);
+  } catch (error) {
+    restUntil = Date.now() + REST_MS;
+    noteSwitch(error.message);
+    if (!config.sekalipay.apiKey) throw error;
+    return api.topupBalance({ refId, code: fallback, amount });
+  }
+}
+
+/** Ref yang sama tidak membuat tagihan kedua. */
+async function createCasaku(refId, amount) {
   const known = bills()[refId];
   if (known && known.sampai > Date.now()) return asInvoice(refId, known, 'pending');
   if (!creating.has(refId)) creating.set(refId, create(refId, Math.ceil(Number(amount))).finally(() => creating.delete(refId)));

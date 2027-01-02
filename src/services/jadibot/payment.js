@@ -10,7 +10,7 @@ import { getJadibotRuntime } from './runtime.js';
 import { runInScope } from '../scope.js';
 import { unwrapData } from '../../sekalipay.js';
 import { verifyWebhookSignature } from '../paymentGateway.js';
-import { casakuActive, createBill, getBill } from '../casaku.js';
+import { CASAKU_CHANNEL, casakuActive, casakuUsable, createBill, getBill } from '../casaku.js';
 
 export const DAY_MS = 86_400_000;
 const PENDING_ORDER_TTL_MS = 24 * 3_600_000;
@@ -101,7 +101,8 @@ async function createAutoInvoice(order, api) {
   try {
     const response = await createBill(api, {
       refId,
-      code: config.jadibot.autoChannel,
+      code: (await casakuUsable()) || !config.sekalipay.apiKey ? (casakuActive() ? CASAKU_CHANNEL : config.jadibot.autoChannel) : config.jadibot.autoChannel,
+      fallback: config.jadibot.autoChannel,
       amount: order.harga
     });
     const data = unwrapData(response);

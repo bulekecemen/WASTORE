@@ -11,9 +11,10 @@ import { unwrapData } from '../../sekalipay.js';
 import { applyFieldValue, getFormRequirements, parseFieldInput } from '../catalogForm.js';
 import { groupByCategory, groupCatalog } from '../catalogGroups.js';
 import { orderSnapshot, releaseLock, submitOrder } from '../orderService.js';
+import { CASAKU_CHANNEL, isCasakuBill } from '../casaku.js';
 import { checkAccount, hasDelivered, isFailedStatus } from '../pesananGagal.js';
 import { getMargin, orderMoney } from '../hargaJual.js';
-import { ensurePoller, fetchActiveChannels, supplierCanFill, tryFetchTransaction } from '../paymentService.js';
+import { ensurePoller, routeChannel, tryFetchTransaction } from '../paymentService.js';
 import { getPaymentGateway } from '../paymentGateway.js';
 import { sniffProof } from './bukti.js';
 import { getJadibotRuntime } from './runtime.js';
@@ -114,9 +115,7 @@ export function createTopupWeb({ now, logger = null, allowInvoice, qrImage, logo
   const summary = (order) => ({ nama: clean(order.row.displayName), jumlah: order.quantity, total: order.orderPrice, totalTeks: formatRupiah(order.orderPrice), akun: order.validation?.name || '' });
 
   async function channelFor(api, amount) {
-    const active = await ask(() => fetchActiveChannels(api));
-    const wanted = config.payment.auto.customerTopup.defaultChannel;
-    const channel = active.find((entry) => entry.service === wanted) || active.find((entry) => /qris/i.test(`${entry.service} ${entry.type}`));
+    const channel = await ask(() => routeChannel(api, amount, logger));
     if (!channel) throw new WebError('Pembayaran QRIS sedang tidak tersedia. Coba lagi nanti.', 503);
     if (channel.minimum && amount < channel.minimum) throw new WebError(`Pembayaran paling sedikit ${formatRupiah(channel.minimum)}. Pilih produk lain atau tambah jumlahnya.`);
     if (channel.maximum && amount > channel.maximum) throw new WebError(`Pembayaran paling banyak ${formatRupiah(channel.maximum)}.`);
@@ -139,7 +138,6 @@ export function createTopupWeb({ now, logger = null, allowInvoice, qrImage, logo
       if (same) return { ...list(number), baru: same.topupRefId };
       if (ownBills(number).filter(isOpen).length >= MAX_OPEN) throw new WebError(`Masih ada ${MAX_OPEN} tagihan yang belum dibayar. Bayar atau batalkan dulu.`);
       const channel = await channelFor(api, order.orderPrice);
-      if (!(await supplierCanFill(api, order.orderPrice, logger))) throw new WebError('Toko sedang mengisi ulang stok. Coba lagi beberapa saat.', 503);
       if (!allowInvoice(number)) throw new WebError('Terlalu banyak tagihan dibuat. Coba lagi dalam satu jam.', 429);
 
       const refId = makeRefId('TP');
@@ -158,8 +156,10 @@ export function createTopupWeb({ now, logger = null, allowInvoice, qrImage, logo
       if (!qrLink && !paymentLink && !qrString) throw new WebError('QRIS gagal dibuat. Coba lagi.', 502);
       const at = now();
       const ends = new Date(data.expired_at || data.expires_at || NaN).getTime();
+      const billRef = data.ref_id || refId;
+      const usedChannel = isCasakuBill(billRef) ? CASAKU_CHANNEL : channel.service === CASAKU_CHANNEL ? config.payment.auto.customerTopup.defaultChannel : channel.service;
       const record = {
-        topupRefId: data.ref_id || refId,
+        topupRefId: billRef,
         jid: jidOf(number),
         web: true,
         invoice: { qrLink, paymentLink, qrString },
@@ -170,14 +170,14 @@ export function createTopupWeb({ now, logger = null, allowInvoice, qrImage, logo
         topupCredit: 0,
         amount: data.amount ?? order.orderPrice,
         price: data.price ?? null,
-        channel: channel.service,
+        channel: usedChannel,
         status: 'pending',
         expiresAt: Math.min(Number.isNaN(ends) ? Infinity : ends, at + config.payment.pollTimeoutMs),
         orderRefId: null,
         createdAt: at,
         nextPollAt: at + Math.max(25, config.payment.pollIntervalMs)
       };
-      db.addTopup({ refId: record.topupRefId, jid: record.jid, code: channel.service, amount: record.amount, price: record.price, status: 'pending', lastStatus: 'pending', terminal: false, purpose: 'purchase' });
+      db.addTopup({ refId: record.topupRefId, jid: record.jid, code: usedChannel, amount: record.amount, price: record.price, status: 'pending', lastStatus: 'pending', terminal: false, purpose: 'purchase' });
       db.addPendingPurchase(record);
       flushDatabase();
       ensurePoller();

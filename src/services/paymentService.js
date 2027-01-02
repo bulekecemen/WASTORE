@@ -16,7 +16,7 @@ import { sendReceipt } from './receipt.js';
 import { toUserMessage } from '../errors.js';
 import { estimateTotal, formatTopup, formatTransaction, getRequirements, isOrderTerminal, isTopupTerminal } from '../order.js';
 import { estimateInvoiceAmount, isPostpaidProduct } from './catalogForm.js';
-import { CASAKU_CHANNEL, casakuActive, casakuChannel, getBill, setBillChecker } from './casaku.js';
+import { CASAKU_CHANNEL, casakuActive, casakuChannel, casakuUsable, getBill, isCasakuBill, setBillChecker, setSwitchNotifier } from './casaku.js';
 import { getMargin, orderMoney, roundUp } from './hargaJual.js';
 import { renderQrPng } from './qrImage.js';
 import { orderFromSnapshot, orderSnapshot, releaseLock, submitOrder } from './orderService.js';
@@ -219,7 +219,7 @@ export async function fetchChannels(api) {
 }
 
 export async function fetchActiveChannels(api) {
-  if (casakuActive()) return [casakuChannel()];
+  if (await casakuUsable()) return [casakuChannel()];
   const channels = await fetchChannels(api);
   return channels.filter((channel) => channel.status === 'on');
 }
@@ -411,9 +411,25 @@ export async function supplierCanFill(api, price, logger = null) {
   if (balance >= needed) return true;
   if (Date.now() - lastLowBalance > 30 * 60_000) {
     lastLowBalance = Date.now();
-    notifyOwners(api, activeSock(), logger, `⚠️ Saldo penyedia tinggal ${formatRupiah(balance)}, tidak cukup untuk pesanan baru. Toko menolak pembayaran sampai saldonya diisi.`);
+notifyOwners(api, activeSock(), logger, `⚠️ Saldo penyedia tinggal ${formatRupiah(balance)}, tidak cukup untuk pesanan baru. Sampai diisi, pembeli dialihkan ke QRIS penyedia, yang sekaligus mengisi saldo itu.`);
   }
   return false;
+}
+
+let lastSwitchNotice = 0;
+setSwitchNotifier((reason) => {
+  if (Date.now() - lastSwitchNotice < 30 * 60_000) return;
+  lastSwitchNotice = Date.now();
+  notifyOwners(runtime.api, activeSock(), runtime.logger, `⚠️ *Casaku tidak bisa dipakai*\n\nAlasan: ${reason}\n\nPembeli sementara memakai QRIS penyedia, jadi uangnya masuk ke saldo penyedia. Kembali ke Casaku otomatis setelah pulih.`);
+});
+
+/** Jalur pembayaran untuk satu pesanan: Casaku bila sehat dan saldo cukup, selain itu QRIS penyedia. Null bila keduanya tidak bisa. */
+export async function routeChannel(api, price, logger = null) {
+  if ((await casakuUsable()) && (await supplierCanFill(api, price, logger))) return casakuChannel();
+  if (!config.sekalipay.apiKey) return null;
+  const active = (await fetchChannels(api)).filter((channel) => channel.status === 'on');
+  const wanted = config.payment.auto.customerTopup.defaultChannel;
+  return active.find((channel) => channel.service === wanted) || active.find((channel) => /qris/i.test(`${channel.service} ${channel.type}`)) || null;
 }
 
 export async function selectChannelForOrder(ctx, order, service) {
@@ -422,8 +438,9 @@ export async function selectChannelForOrder(ctx, order, service) {
 
   let channel;
   try {
-    const channels = await fetchActiveChannels(ctx.api);
-    channel = channels.find((entry) => entry.service === String(service));
+    channel = String(service) === CASAKU_CHANNEL
+      ? await routeChannel(ctx.api, Number(order.orderPrice ?? estimateTotal(order.row, order)), ctx.logger)
+      : (await fetchActiveChannels(ctx.api)).find((entry) => entry.service === String(service));
   } catch (error) {
     ctx.logger?.warn?.({ code: error.code, status: error.status }, 'Gagal ambil channel');
     await ctx.sendText(`Gagal memuat channel: ${toUserMessage(error)}`);
@@ -474,11 +491,6 @@ export async function selectChannelForOrder(ctx, order, service) {
       )}). Pilih channel lain atau hubungi admin.`
     );
     await showChannelPicker(ctx, order, flow);
-    return false;
-  }
-
-  if (!(await supplierCanFill(ctx.api, orderPrice, ctx.logger))) {
-    await ctx.sendText('Toko sedang mengisi ulang stok. Coba lagi beberapa saat, belum ada pembayaran yang dibuat.');
     return false;
   }
 
@@ -550,6 +562,8 @@ export async function selectChannelForOrder(ctx, order, service) {
   const data = unwrapData(response);
   const finalRefId = data.ref_id || refId;
   const status = lower(data.status || 'pending');
+  // Casaku bisa gagal saat tagihan dibuat, jadi jalur yang benar-benar dipakai dibaca dari tagihannya.
+  const usedChannel = isCasakuBill(finalRefId) ? CASAKU_CHANNEL : channel.service === CASAKU_CHANNEL ? config.payment.auto.customerTopup.defaultChannel : channel.service;
   const now = Date.now();
   const invoiceExpiry = toTimestamp(data.expired_at || data.expires_at, now + config.payment.pollTimeoutMs);
   const expiresAt = Math.min(invoiceExpiry, now + config.payment.pollTimeoutMs);
@@ -557,7 +571,7 @@ export async function selectChannelForOrder(ctx, order, service) {
   order.topupRefId = finalRefId;
   order.topupAmount = data.amount ?? amount;
   order.topupPrice = data.price ?? null;
-  order.topupChannel = channel.service;
+  order.topupChannel = usedChannel;
   order.step = 'topup_waiting';
   order.submitting = false;
 
@@ -570,7 +584,7 @@ export async function selectChannelForOrder(ctx, order, service) {
       topupRefId: finalRefId,
       topupAmount: order.topupAmount,
       topupPrice: order.topupPrice,
-      topupChannel: channel.service,
+      topupChannel: usedChannel,
       orderPrice
     },
     sessionTtl()
@@ -579,7 +593,7 @@ export async function selectChannelForOrder(ctx, order, service) {
   db.addTopup({
     refId: finalRefId,
     jid: userJidOf(ctx),
-    code: data.payment_code || channel.service,
+    code: data.payment_code || usedChannel,
     amount: order.topupAmount,
     price: order.topupPrice,
     status,
@@ -598,7 +612,7 @@ export async function selectChannelForOrder(ctx, order, service) {
     topupCredit: credit,
     amount: order.topupAmount,
     price: order.topupPrice,
-    channel: channel.service,
+    channel: usedChannel,
     status: 'pending',
     expiresAt,
     orderRefId: order.orderRefId || null,
@@ -688,7 +702,8 @@ async function processPendingRecord(record, { api, sock, logger }) {
   }
 
   // Pembayaran di detik terakhir baru terbaca sesudahnya, jadi tagihan Casaku ditunggu sebentar lagi.
-  if (record.expiresAt && now > Number(record.expiresAt) + (record.channel === CASAKU_CHANNEL ? 2 * 60_000 : 0)) {
+  if (record.expiresAt && now > Number(record.expiresAt) + (record.channel === CASAKU_CHANNEL ? 2 * 60_000 : 0) && !(record.lateUntil > now)) {
+    if (record.channel === CASAKU_CHANNEL && !record.lateUntil) return keepForLate(record, { userCtx });
     await expirePendingRecord(record, { api, sock, logger, userCtx });
     return;
   }
@@ -713,6 +728,12 @@ async function processPendingRecord(record, { api, sock, logger }) {
 
   if (TERMINAL_PAID.has(status)) {
     await handlePaid(record, data, { api, sock, logger });
+    return;
+  }
+
+  if (status === 'expired' && record.channel === CASAKU_CHANNEL) {
+    if (!record.lateUntil) return keepForLate(record, { userCtx });
+    db.updatePendingPurchase(record.topupRefId, { nextPollAt: now + 5 * 60_000 });
     return;
   }
 
@@ -743,6 +764,17 @@ async function processPendingRecord(record, { api, sock, logger }) {
 
 /** Tagihan dari web tidak punya sesi di chat, jadi tombolnya tidak ditampilkan. */
 const retryButtons = (record) => (record.web ? [] : [{ id: 'payment:retry', text: '🔄 Coba Bayar' }, { id: 'order:cancel', text: '❌ Batal' }]);
+
+/**
+ * Pembayaran yang terjadi saat HP Casaku mati baru dilaporkan setelah HP menyala lagi, mungkin sesudah tagihannya
+ * kedaluwarsa. Tagihannya disembunyikan dari pembeli, tetapi tetap diperiksa 6 jam supaya uangnya tidak hilang.
+ */
+async function keepForLate(record, { userCtx }) {
+  const cancelled = record.status === 'cancel_requested';
+  const now = Date.now();
+  db.updatePendingPurchase(record.topupRefId, { status: 'cancel_requested', lateUntil: now + 6 * 3_600_000, nextPollAt: now + 5 * 60_000 });
+  if (!cancelled) await notifyUser(userCtx, { title: 'Pembayaran Kedaluwarsa', body: `Tagihan *${record.topupRefId}* sudah kedaluwarsa. Jangan dibayar lagi. Kalau kamu terlanjur membayar, pesanannya diproses otomatis begitu pembayarannya terbaca.` });
+}
 
 async function expirePendingRecord(record, { api, sock, logger, userCtx }) {
   db.updateTopup(record.topupRefId, { status: 'expired', lastStatus: 'expired', terminal: true });
