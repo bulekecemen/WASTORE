@@ -41,7 +41,7 @@ export async function admin() {
       el('p', {}, teks('b', item.harga), ` ${item.paket} untuk ${item.nomor}`, el('br'), teks('small', item.id)),
       baris(tombol('Terima', (b) => kirim(b, 'terima', { id: item.id }, 'Pembayaran diterima.'), ''), tombol('Tolak', (b) => confirm(`Tolak pembayaran ${item.id}?`) && kirim(b, 'tolak', { id: item.id }, 'Pembayaran ditolak.'), 'bahaya'))))) : teks('p', 'Tidak ada bukti yang perlu diperiksa.'));
   const kartuWebhook = (hook) => {
-    const pasang = (tulisan, ganti, utama) => tombol(tulisan, (b) => (!ganti || confirm(`Ganti webhook ${hook.bentrok} dengan alamat web ini? Aplikasi yang memakai alamat lama tidak akan dikabari lagi.`)) && kirim(b, 'webhook', { ganti }, 'Permintaan diproses. Periksa statusnya di bawah.'), utama ? '' : 'polos');
+    const pasang = (tulisan, ganti, utama) => tombol(tulisan, (b) => (!ganti || confirm(`Ganti webhook ${hook.bentrok} dengan alamat web ini? Aplikasi yang memakai alamat lama tidak akan dikabari lagi.`)) && kirim(b, 'webhook', { ganti }, 'Permintaan diproses. Periksa statusnya di sini.'), utama ? '' : 'polos');
     const siap = hook.dipasang > 0;
     const ALASAN = { 'tanpa-kunci': 'bot belum punya kunci rahasianya. Tekan Pasang otomatis, atau tempel kuncinya di bawah.', 'kunci-beda': 'kunci di bot tidak sama dengan di penyedia. Tekan Pasang ulang, atau tempel kunci yang terbaru di bawah.', 'tanpa-tanda': 'kirimannya tidak membawa tanda tangan, jadi kemungkinan bukan dari penyedia.' };
     const ditolak = hook.ditolak > Math.max(hook.diuji, hook.terakhir);
@@ -49,6 +49,7 @@ export async function admin() {
       teks('p', 'Penyedia langsung mengabari bot saat pesanan selesai, dibatalkan, atau kodenya terkirim, jadi pembeli dikabari lebih cepat. Bot memasangnya sendiri di akun penyediamu.'),
       hook.alamat && teks('p', hook.alamat, 'token'),
       ditolak && catatan(`Kiriman terakhir ditolak ${waktu(hook.ditolak)}: ${ALASAN[hook.alasan]}`, 'salah'),
+      hook.gagal && !ditolak && catatan(`Uji coba gagal: ${hook.gagal}`, 'salah'),
       hook.bentrok && catatan(`Akun penyedia sudah memakai webhook lain: ${hook.bentrok}`, 'perlu'),
       siap && teks('small', `Dipasang ${waktu(hook.dipasang)}. ${hook.diuji ? `Uji coba terakhir diterima ${waktu(hook.diuji)}. ` : 'Uji coba belum diterima. '}${hook.terakhir ? `Kabar pesanan terakhir ${waktu(hook.terakhir)}.` : 'Belum ada kabar pesanan.'}`),
       baris(hook.bentrok ? pasang('Ganti dengan alamat ini', true, true) : pasang(siap ? 'Pasang ulang' : 'Pasang otomatis', false, !siap), siap && tombol('Kirim uji coba', (b) => kirim(b, 'webhook-uji', {}, 'Uji coba diterima.'))),

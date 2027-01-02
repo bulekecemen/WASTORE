@@ -23,7 +23,7 @@ import { topupReady } from './webTopup.js';
 import { webUrl } from './alamatWeb.js';
 import { getJadibotRuntime } from './runtime.js';
 import { toUserMessage } from '../../errors.js';
-import { WEBHOOK_PATH, installWebhook, readWebhook, saveSecret, testWebhook } from '../webhookPesanan.js';
+import { WEBHOOK_PATH, installWebhook, noteFailure, readWebhook, saveSecret, testWebhook } from '../webhookPesanan.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const VOUCHERS = 'jadibot.voucher';
@@ -256,14 +256,14 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
       if (!base.startsWith('https://')) throw new WebError('Alamat web belum memakai HTTPS. Buka web lewat domain https, masuk sekali, lalu coba lagi.');
       const result = await gateway((api) => installWebhook(api, base, { now, replace: ganti === true }));
       // Alamat lama ditampilkan di halaman, jadi owner yang memutuskan.
-      if (result.ok) await gateway((api) => testWebhook(api, { now })).catch(() => false);
+      if (result.ok) await tryWebhook().catch((error) => noteFailure(error.message));
     },
     'webhook-kunci'({ kunci }) {
       if (!saveSecret(kunci, webUrl(), now())) throw new WebError('Kunci webhook harus 8 sampai 200 karakter tanpa spasi.');
     },
     async 'webhook-uji'() {
       if (!readWebhook().dipasang) throw new WebError('Webhook belum dipasang.');
-      if (!(await gateway((api) => testWebhook(api, { now })))) throw new WebError('Uji coba dikirim, tetapi tidak sampai ke web ini. Pastikan alamat webnya bisa dibuka dari luar.', 502);
+      await tryWebhook();
     },
     async audit() {
       try {
@@ -290,8 +290,17 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
       return await job(api);
     } catch (error) {
       logger?.warn?.({ code: error?.code, status: error?.status }, 'Webhook: permintaan ke penyedia gagal');
-      throw new WebError(`Penyedia menolak: ${toUserMessage(error)}`, 502);
+      // Halaman ini hanya untuk owner, jadi jawaban aslinya ditampilkan supaya penyebabnya jelas.
+      const detail = [error?.status && `HTTP ${error.status}`, error?.code, error?.message !== error?.code && error?.message].filter(Boolean).join(', ').slice(0, 200);
+      throw new WebError(`Penyedia menolak: ${toUserMessage(error)}${detail ? ` (${detail})` : ''}`, 502);
     }
+  }
+
+  async function tryWebhook() {
+    const result = await gateway((api) => testWebhook(api, { now }));
+    if (result.ok) return;
+    const answer = result.answer ? ` Jawaban penyedia: ${result.answer}` : '';
+    throw new WebError(result.rejected ? 'Uji coba sampai, tetapi kuncinya berbeda. Tekan Pasang ulang.' : `Uji coba diminta, tetapi tidak sampai ke web ini.${answer}`, 502);
   }
 
   /** Kabari chat yang menunggu, di belakang layar, sama seperti perintah di chat. */

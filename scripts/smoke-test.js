@@ -10370,7 +10370,20 @@ await test('panel web 22: webhook pesanan dipasang sekali tekan, tanda tangan di
     assert.equal((await send(test)).status, 401);
     assert.equal((await owner('/api/admin')).json.webhook.alasan, 'kunci-beda');
     assert.equal((await send(test, 'kunci-manual-456')).status, 200);
+    const mismatch = await owner('/api/admin/webhook-uji', {});
+    assert.ok(mismatch.status === 502 && /kuncinya berbeda/.test(mismatch.json.error));
     await owner('/api/admin/webhook-kunci', { kunci: SECRET });
+    // Uji coba yang ditandatangani dengan bentuk lain tetap butuh kunci yang benar.
+    const other = (secret) => post(hook.WEBHOOK_PATH, { data: { ref_id: 'T', invoice: 'I', status: 'completed' } }, { 'x-event': 'webhook.test', 'x-signature': crypto.createHash('sha256').update(`T:I:webhook.test:${secret}`).digest('hex') });
+    assert.deepEqual([(await other(SECRET)).status, (await other('salah')).status], [200, 401]);
+    const normalTest = api.testWebhook;
+    api.testWebhook = async () => { throw Object.assign(new Error('IP belum terdaftar'), { status: 401, code: 'INVALID_IP' }); };
+    assert.match((await owner('/api/admin/webhook-uji', {})).json.error, /whitelist.*HTTP 401, INVALID_IP, IP belum terdaftar/);
+    const failed = (await owner('/api/admin/webhook', {})).json.webhook;
+    assert.ok(failed.dipasang > 0 && /INVALID_IP/.test(failed.gagal), 'alasan gagal tampil setelah dipasang');
+    api.testWebhook = normalTest;
+    await owner('/api/admin/webhook-uji', {});
+    assert.equal(hook.readWebhook().gagal, '');
 
     db.addOrder({ refId: 'WH1', jid: '6287700002224@s.whatsapp.net', itemName: 'Diamond', price: 21000, quantity: 1, status: 'processing', lastStatus: 'processing', terminal: false });
     const event = { event: 'order.completed', data: { ref_id: 'WH1', invoice: 'INV1', status: 'completed' } };

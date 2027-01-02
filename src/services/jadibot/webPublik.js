@@ -597,7 +597,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       }
       if (req.method === 'POST' && route === WEBHOOK_PATH) {
         const raw = (await readBody(req, WEBHOOK_MAX_BYTES)).toString('utf8');
-        const result = receiveWebhook(raw, req.headers['x-signature'], { now: now(), logger });
+        const result = receiveWebhook(raw, req.headers['x-signature'], { now: now(), logger, event: String(req.headers['x-event'] || '') });
         return send(result.status, result.body);
       }
       const sid = sessionId(req);

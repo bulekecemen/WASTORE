@@ -11,7 +11,7 @@ const KEY = 'pembayaran.webhook';
 export const WEBHOOK_PATH = '/webhook/pesanan';
 const TEST_WAIT_MS = 8000;
 
-export const readWebhook = () => ({ secret: '', url: '', dipasang: 0, diuji: 0, terakhir: 0, ditolak: 0, alasan: '', bentrok: '', ...db.getSetting(KEY) });
+export const readWebhook = () => ({ secret: '', url: '', dipasang: 0, diuji: 0, terakhir: 0, ditolak: 0, alasan: '', gagal: '', bentrok: '', ...db.getSetting(KEY) });
 const update = (patch) => db.setSetting(KEY, { ...readWebhook(), ...patch });
 
 let checkOrder = null;
@@ -19,13 +19,12 @@ let checkOrder = null;
 export const setOrderChecker = (fn) => { checkOrder = fn; };
 
 /** SHA256(ref_id:invoice:status:secret), sesuai dokumentasi penyedia. */
-export function signatureOf(body, secret) {
-  const status = { 'order.item.sent': 'item.sent', 'webhook.test': 'test' }[body?.event] || body?.data?.status || '';
+export function signatureOf(body, secret, status = { 'order.item.sent': 'item.sent', 'webhook.test': 'test' }[body?.event] || body?.data?.status || '') {
   return crypto.createHash('sha256').update([body?.data?.ref_id || '', body?.data?.invoice || '', status, secret].join(':')).digest('hex');
 }
 
 /** @returns {{status: number, body: object, done?: Promise}} `done` selesai setelah pesanannya diperiksa. */
-export function receiveWebhook(raw, signature, { now = Date.now(), logger = null } = {}) {
+export function receiveWebhook(raw, signature, { now = Date.now(), logger = null, event = '' } = {}) {
   const { secret } = readWebhook();
   let body = null;
   try {
@@ -34,15 +33,21 @@ export function receiveWebhook(raw, signature, { now = Date.now(), logger = null
     // Ditolak di bawah.
   }
   if (!body || typeof body !== 'object') return { status: 400, body: { error: 'Invalid payload' } };
-  const expected = Buffer.from(secret ? signatureOf(body, secret) : '');
   const given = Buffer.from(String(signature || '').trim().replace(/^sha256=/i, '').toLowerCase());
-  if (!secret || expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) {
+  const matches = (status) => {
+    const expected = Buffer.from(signatureOf(body, secret, status));
+    return expected.length === given.length && crypto.timingSafeEqual(expected, given);
+  };
+  // Uji coba tidak selalu ditandatangani persis seperti di dokumentasi. Semua bentuk tetap membutuhkan kunci yang benar.
+  const isTest = body.event === 'webhook.test' || event === 'webhook.test';
+  const valid = Boolean(secret) && (matches() || (isTest && ['test', String(body.data?.status || ''), 'webhook.test', ''].some(matches)));
+  if (!valid) {
     // Dicatat paling sering tiap 10 detik supaya kiriman iseng tidak membebani database.
     if (now - readWebhook().ditolak > 10_000) update({ ditolak: now, alasan: !secret ? 'tanpa-kunci' : given.length ? 'kunci-beda' : 'tanpa-tanda' });
     return { status: 401, body: { error: 'Invalid signature' } };
   }
-  if (body.event === 'webhook.test') {
-    update({ diuji: now });
+  if (isTest) {
+    update({ diuji: now, gagal: '' });
     return { status: 200, body: { status: 'ok' } };
   }
   update({ terakhir: now });
@@ -72,6 +77,9 @@ export async function installWebhook(api, base, { now = Date.now, replace = fals
   return { ok: true };
 }
 
+/** Alasan uji coba terakhir gagal, untuk ditampilkan ke owner. */
+export const noteFailure = (text) => update({ gagal: String(text).slice(0, 400) });
+
 /** Kunci dan alamat yang dipasang sendiri oleh owner di halaman penyedia. */
 export function saveSecret(value, base, now = Date.now()) {
   const secret = String(value || '').trim();
@@ -81,13 +89,18 @@ export function saveSecret(value, base, now = Date.now()) {
   return true;
 }
 
-/** Minta penyedia mengirim uji coba, lalu tunggu sampai benar-benar diterima. */
+/** Minta penyedia mengirim uji coba, lalu tunggu sampai benar-benar diterima.
+ * @returns {{ok: boolean, rejected: boolean, answer: string}} `answer` = jawaban penyedia, untuk owner. */
 export async function testWebhook(api, { now = Date.now, waitMs = TEST_WAIT_MS } = {}) {
   const started = now();
-  await api.testWebhook();
+  update({ ditolak: 0, alasan: '' });
+  const response = await api.testWebhook();
+  const answer = String(response?.message || response?.data?.message || '').slice(0, 200);
   for (const end = Date.now() + waitMs; Date.now() < end; ) {
-    if (readWebhook().diuji >= started) return true;
+    const state = readWebhook();
+    if (state.diuji >= started) return { ok: true, rejected: false, answer };
+    if (state.ditolak) return { ok: false, rejected: true, answer };
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  return false;
+  return { ok: false, rejected: false, answer };
 }
