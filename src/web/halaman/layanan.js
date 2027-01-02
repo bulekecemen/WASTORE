@@ -48,9 +48,9 @@ function untukBot(judul, ket, gambar) {
 export const paket = () => untukBot('Paket', 'Masa aktif paket baru ditambahkan ke sisa masa aktif yang masih berjalan.', (bot) => [
   panel(teks('h2', bot.nama), teks('p', bot.sampai > S.data.sekarang ? `${bot.paket}, aktif sampai ${waktu(bot.sampai)}.` : 'Belum ada paket aktif.')),
   el('div', { className: 'harga' }, PAKET.map((item) => karcis([teks('h3', item.judul), teks('small', 'Semua fitur, nama dan watermark sendiri.'), el('div', {}, tombol('Beli', () => beli(bot, item.id)))], [teks('div', item.ket, 'angka')])))]);
-export const tambahan = () => untukBot('Tambahan', 'Kemampuan di luar paket bot.', (bot) => karcis([
-  teks('h3', 'Toko di nomor bot'), teks('p', 'Pelanggan melihat katalog, mengecek stok, dan memesan lewat chat.'),
-  teks('small', bot.toko ? `Aktif sampai ${waktu(bot.toko)}.` : `Berlaku ${INFO.addon.hari} hari.`), el('div', {}, tombol(bot.toko ? 'Perpanjang' : 'Beli', () => beli(bot, 'store')))
+export const tambahan = () => untukBot('Fitur Store', 'Buka toko sendiri di nomor botmu. Dibeli terpisah dari paket bot.', (bot) => karcis([
+  teks('h3', 'Toko di nomor bot'), teks('p', `Pelanggan melihat katalog, mengecek stok, dan memesan lewat chat ${bot.nama}. Bisa juga dibeli di WhatsApp: kirim ${bot.prefix}jadibot, lalu pilih Unlock Fitur Store.`),
+  teks('small', bot.toko ? `Aktif sampai ${waktu(bot.toko)}.` : `Berlaku ${INFO.addon.hari} hari.`), el('div', {}, tombol(bot.toko ? 'Perpanjang' : 'Beli fitur Store', () => beli(bot, 'store'), ''))
 ], [teks('div', INFO.addon.harga, 'angka')]));
 
 export function tagihan() {

@@ -154,9 +154,9 @@ export function tagihanBot(bot) {
 /** `paket` = pilihan awal; 'store' untuk add-on toko. */
 export function beli(bot, paket = '') {
   const store = paket === 'store';
-  const isiDialog = el('div', { className: 'susun' }, teks('p', `Untuk ${bot.nama} (${bot.nomor})`), store ? teks('p', `Add-on Store ${INFO.addon.harga} untuk ${INFO.addon.hari} hari.`) : pilihan('beli', PAKET, paket || PAKET[0]?.id),
+  const isiDialog = el('div', { className: 'susun' }, teks('p', `Untuk ${bot.nama} (${bot.nomor})`), store ? teks('p', `Fitur Store ${INFO.addon.harga} untuk ${INFO.addon.hari} hari.`) : pilihan('beli', PAKET, paket || PAKET[0]?.id),
     INFO.otomatis && el('fieldset', {}, teks('legend', 'Cara bayar'), pilihan('metode', [{ id: 'auto', judul: 'QRIS', ket: 'Aktif otomatis' }, { id: 'manual', judul: 'Transfer', ket: 'Dicek owner' }], 'auto')));
-  dialog(store ? 'Beli add-on' : 'Pilih paket', isiDialog, 'Buat tagihan', async (form) => {
+  dialog(store ? 'Beli fitur Store' : 'Pilih paket', isiDialog, 'Buat tagihan', async (form) => {
     terima(await api('pesan', { nomor: bot.nomor, paket: store ? 'store' : nilai(form, 'beli'), metode: nilai(form, 'metode') || 'manual' }));
     S.bot = bot.nomor;
     location.hash = '#/tagihan';

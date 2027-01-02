@@ -4683,6 +4683,7 @@ await test('jadibot 7: add-on store (belum bayar ditolak, PAID jalan, expired no
   // Belum bayar: perintah toko ditolak, bot tetap menjawab menu.
   handleInstanceCommand({ record: db.getJbInstance(numberA), message: msg('!tambahproduk Kaos | 50000 | 5 | Baju'), reply: recA.reply });
   assert.ok(/belum aktif/.test(recA.replies.join('\n')), 'toko nonaktif menolak');
+  assert.match(recA.replies.join('\n'), /Unlock Fitur Store/, 'pemilik diberi tahu cara membeli di bot');
   assert.equal(jbStore.listProducts(numberA).length, 0);
   recA.replies.length = 0;
   handleInstanceCommand({ record: db.getJbInstance(numberA), message: msg('!menu'), reply: recA.reply });
@@ -9927,6 +9928,120 @@ await test('panel web 16: setelan bot dan grup di web sama lengkap dengan perint
     for (const [key, value] of saved) db.setSetting(key, value);
     db.deleteGroup(group);
     await web.close();
+  }
+});
+
+await test('panel web 17: Store Topup membuat pesanan hanya setelah lunas, tanpa nama penyedia', async () => {
+  const { pollPendingPayments, stopPoller } = await import('../src/services/paymentService.js');
+  const { normalizeCatalog } = await import('../src/sekalipay.js');
+  const { getJadibotRuntime, setJadibotRuntime } = await import('../src/services/jadibot/runtime.js');
+  const savedKey = config.sekalipay.apiKey;
+  const savedRuntime = getJadibotRuntime();
+  const rows = normalizeCatalog({ data: [
+    { id: 1, name: 'Game', products: [{ id: 11, name: 'Mobile Legends', variants: [
+      { id: 101, name: '86 Diamonds', price: 20000, stock: 50, order_process: 'h2h', seller_note: 'Dikirim SekaliPay', required_fields: [{ key: 'target', label: 'User ID' }, { key: 'zone_id', label: 'Zone ID' }], validation: { available: true } },
+      { id: 102, name: '5 Diamonds', price: 500, stock: 0, order_process: 'h2h', required_fields: [{ key: 'target', label: 'User ID' }] },
+      { id: 104, name: '1 Diamond', price: 500, order_process: 'h2h', required_fields: [{ key: 'target', label: 'User ID' }] }] }] },
+    { id: 2, name: 'Tagihan', products: [{ id: 12, name: 'PLN Pascabayar', variants: [{ id: 103, name: 'Bayar', price: 2500, order_process: 'postpaid' }] }] }
+  ] });
+  const invoices = new Map();
+  const orders = [];
+  let price = 20000;
+  const api = {
+    items: async () => rows,
+    itemDetail: async (id) => ({ data: { id, price: id === 101 ? price : 500, stock: id === 101 ? 50 : undefined } }),
+    validateAccount: async ({ customerId }) => {
+      if (customerId === '999') throw Object.assign(new Error('x'), { code: 'NOT_FOUND' });
+      return { data: { display_name: 'Budi ML' } };
+    },
+    channels: async () => ({ data: [{ service: 'QRIS_CUSTOM', name: 'QRIS', status: 'on', minimum: 1000 }] }),
+    topupBalance: async ({ refId, amount }) => {
+      const data = { ref_id: refId, amount: amount + 140, price: amount, status: 'pending', payment_link: `https://sekalipay.com/pay/${refId}`, qr_link: `https://sekalipay.com/qr/${refId}.png` };
+      invoices.set(refId, data);
+      return { data };
+    },
+    transaction: async (refId) => {
+      if (invoices.has(refId)) return { data: invoices.get(refId) };
+      throw Object.assign(new Error('x'), { code: 'NOT_FOUND', status: 404 });
+    },
+    lockStock: async () => ({ data: { lock_token: 'L1' } }),
+    createOrder: async (body) => {
+      orders.push(body);
+      return { data: { ref_id: body.refId, status: 'processing' } };
+    }
+  };
+  config.sekalipay.apiKey = 'uji';
+  const web = await openJbWeb();
+  setJadibotRuntime({ ...savedRuntime, manager: web.manager, api });
+  const mine = '6287700002171@s.whatsapp.net';
+  const sock = { sent: [], sendMessage: async (jid, content) => { sock.sent.push({ jid, content }); return { key: { id: 'x' } }; }, relayMessage: async () => 'x', user: { id: '6281100000098@s.whatsapp.net' } };
+  const poll = () => pollPendingPayments({ force: true, api, sock, logger: null });
+  try {
+    const user = web.client('10.0.1.171');
+    assert.equal((await user('/api/topup')).status, 401);
+    await user.login('6287700002171');
+    const catalog = await user('/api/topup');
+    assert.equal(catalog.status, 200);
+    assert.deepEqual(catalog.json.flatMap((item) => item.produk.map((entry) => entry.nama)), ['Mobile Legends'], 'pascabayar tidak dijual di web');
+    const product = await user(`/api/topup/produk?kategori=${catalog.json[0].id}&nama=Mobile%20Legends`);
+    const main = product.json.pilihan.find((item) => item.id === '101');
+    assert.deepEqual([main.harga, main.habis, main.isian.map((item) => item.id)], [20000, false, ['target', 'zone_id']]);
+    assert.equal(product.json.pilihan.find((item) => item.id === '102').habis, true);
+
+    const buy = { id: '101', jumlah: 2, isian: { target: '12345', zone_id: '678' } };
+    const review = await user('/api/topup/cek', buy);
+    assert.deepEqual([review.json.total, review.json.akun], [40000, 'Budi ML']);
+    for (const wrong of [{ ...buy, isian: { target: '12345' } }, { ...buy, isian: { target: '999', zone_id: '1' } }, { ...buy, jumlah: 0 }, { ...buy, jumlah: 51 }, { ...buy, jumlah: 1.5 }, { id: '102', isian: { target: '1' } }]) assert.equal((await user('/api/topup/cek', wrong)).status, 400, JSON.stringify(wrong));
+    assert.equal((await user('/api/topup/cek', { ...buy, id: '103' })).status, 404);
+    assert.equal((await user('/api/topup/bayar', { ...buy, total: 1 })).status, 409, 'harga dari halaman tidak dipercaya');
+    price = 21000;
+    assert.equal((await user('/api/topup/bayar', { ...buy, total: 40000 })).status, 409, 'harga berubah harus disetujui lagi');
+    price = 20000;
+    assert.equal((await user('/api/topup/bayar', { id: '104', isian: { target: '1' }, total: 500 })).status, 400, 'di bawah batas QRIS');
+    assert.equal(invoices.size, 0);
+
+    // Klik ganda hanya membuat satu tagihan.
+    const both = await Promise.all([user('/api/topup/bayar', { ...buy, total: 40000 }), user('/api/topup/bayar', { ...buy, total: 40000 })]);
+    assert.equal(invoices.size, 1);
+    const paid = both.find((item) => item.status === 200);
+    const [bill] = paid.json.tagihan;
+    assert.deepEqual([bill.bayar.replace(/\s/g, ''), bill.tujuan, bill.link], ['Rp40.140', '12345 / 678', '']);
+    for (const res of [catalog, product, review, paid]) assert.doesNotMatch(res.raw.toString(), /sekali\s*pay/i);
+
+    const other = web.client('10.0.1.172');
+    await other.login('6287700002172');
+    assert.deepEqual((await other('/api/topup/pesanan')).json.tagihan, []);
+    assert.equal((await other(`/api/topup/qr?id=${bill.id}`)).status, 404);
+    assert.equal((await other('/api/topup/batal', { id: bill.id })).status, 404);
+
+    await poll();
+    assert.equal(orders.length, 0, 'belum lunas, belum ada pesanan');
+    invoices.get(bill.id).status = 'paid';
+    await poll();
+    await poll();
+    assert.equal(orders.length, 1, 'satu pembayaran, satu pesanan');
+    assert.deepEqual([orders[0].itemId, orders[0].quantity, orders[0].zoneId], [101, 2, '678']);
+    assert.ok(sock.sent.some((item) => item.jid === mine) || db.listUserOrders(mine).length === 1);
+    const after = (await user('/api/topup/pesanan')).json;
+    assert.deepEqual([after.tagihan.length, after.riwayat.length, after.riwayat[0].status, after.riwayat[0].harga.replace(/\s/g, '')], [0, 1, 'Diproses', 'Rp40.000']);
+
+    // Dibatalkan tetapi terlanjur dibayar: pesanannya tetap dibuat.
+    const second = (await user('/api/topup/bayar', { ...buy, jumlah: 1, total: 20000 })).json.baru;
+    assert.deepEqual((await user('/api/topup/batal', { id: second })).json.tagihan, []);
+    invoices.get(second).status = 'paid';
+    await poll();
+    assert.equal(orders.length, 2);
+
+    config.sekalipay.apiKey = '';
+    assert.equal((await user('/api/topup')).status, 503);
+    assert.match((await user('/app')).raw.toString(), /"topup":false/);
+    for (const file of ['src/web/halaman/topup.js', 'src/web/app.js', 'src/web/index.html', 'src/web/depan.html']) assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /sekali\s*pay/i);
+  } finally {
+    stopPoller();
+    config.sekalipay.apiKey = savedKey;
+    for (const record of db.listPendingPurchases()) if (record.web) db.deletePendingPurchase(record.topupRefId);
+    await web.close();
+    setJadibotRuntime(savedRuntime);
   }
 });
 

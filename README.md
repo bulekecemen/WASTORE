@@ -168,11 +168,13 @@ Halaman depan ada di `/` (`src/web/depan.html`, `depan.css`, `depan.js`) dan pan
 | Beranda | Karcis bot: status, kuota, dan sisa masa aktif; pemakaian 7 hari |
 | Bot | Kendali (nyalakan, hentikan, putuskan, catatan), Perintah, Gambar menu, Pengaturan (layanan, nama dan watermark, gaya menu, jadwal sholat, pesan, cadangan, reset), Larangan, Buat bot |
 | Grup | Penjaga grup, Siaran status, Sewa grup, Reaksi saluran |
-| Toko | Paket, Tambahan, Tagihan dan voucher |
+| Toko | Store Topup, Paket bot, Fitur Store, Tagihan dan voucher |
 | Akun | Profil (termasuk sakelar Efek gerak), Semua bot, API |
 | Admin | Panel Admin, hanya untuk owner dan admin |
 
 Nomor di `OWNER_NUMBERS` langsung mendapat **bot utama** di Beranda tanpa membuat bot: pemakaian, perintah, gambar menu, mode, larangan, penjaga grup, sewa, siaran, dan jadwal sholat. Setelannya sama dengan perintah owner di chat (`!ban`, `!anticall`, `!onlygc`, `!addsewa`, dan lainnya). Status mengetik, lihat status, anti culik, dan mode sewa ada di Pengaturan; maintenance dan cadangan harian ada di Panel Admin. Nama, tanda perintah, dan watermark bot utama tetap diatur di panel server. Admin yang bukan owner tidak mendapat bot utama.
+
+**Store Topup.** Menjual katalog yang sama dengan toko di chat bot utama, dengan harga yang sama. Halamannya muncul bila `PAYMENT_API_KEY` terisi. Pembeli memilih produk, mengisi tujuan, lalu membayar QRIS; pesanan dibuat otomatis setelah lunas dan hasilnya dikirim ke WhatsApp. Tagihan pascabayar tetap lewat chat. Kodenya di `src/services/jadibot/webTopup.js`.
 
 Maskot bot naik dari bawah layar dengan satu kalimat saat halaman masuk, tab masuk, atau menu dibuka (`src/web/maskot.js`; kalimatnya ada di `SAPAAN` pada `app.js` dan `landing.js`). Sapaan menu hanya sekali per kunjungan. Bila perangkat meminta sedikit gerak, maskot tetap bergerak singkat sedangkan efek lain diam; semuanya bisa dinyalakan atau dimatikan lewat tombol di bawah halaman.
 

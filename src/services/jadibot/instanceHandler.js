@@ -21,6 +21,8 @@ import { commandBlock, readRules } from './aturanBot.js';
 import { recordUse } from './statistikBot.js';
 import { brandFor } from './merekBot.js';
 import * as store from './store.js';
+import { jbStoreAddon } from './payment.js';
+import { webUrl } from './alamatWeb.js';
 import { getJadibotRuntime } from './runtime.js';
 import { runInstanceMessage } from './instancePipeline.js';
 import { buildMenuText, buildMenuItems, paginateMenuItems, buildFeatureListSections, categoryList, commandGuide, findMenuGroup, openGroupMenu, openMenuV2 } from '../../plugins/menu.js';
@@ -496,7 +498,11 @@ function routeInstanceCommand({ record, message, reply, sendList, now = Date.now
   const number = record.number || record.key;
 
   if (!store.isStoreActive(record, now)) {
-    reply('ℹ️ Add-on *Store* belum aktif atau sudah berakhir. Bot tetap berjalan; beli/perpanjang add-on lewat chat bot utama.');
+    const addon = jbStoreAddon();
+    const url = webUrl();
+    reply(isOwner
+      ? `🛒 *Fitur Store belum aktif*\n\nHarga: *${formatRupiah(addon.harga)}* untuk ${addon.hari} hari. Bot tetap berjalan tanpa fitur ini.\n\nCara membeli:\n• Di sini: ketik *${prefix}jadibot*, lalu pilih *Unlock Fitur Store*${url ? `\n• Di web: ${url}/app#/tambahan` : ''}`
+      : '🛒 Toko di bot ini belum dibuka.');
     return true;
   }
 

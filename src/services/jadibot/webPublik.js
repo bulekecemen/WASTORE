@@ -26,7 +26,11 @@ import { SESSION_MS, createAccounts, googleReady } from './webAkun.js';
 import { createBotWeb } from './webBot.js';
 import { WebError } from './webError.js';
 import { createGroupWeb } from './webGrup.js';
+import { createTopupWeb, topupReady } from './webTopup.js';
+import { URL_KEY, webUrl } from './alamatWeb.js';
 import { readUse, usedToday } from './statistikBot.js';
+
+export { webUrl };
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const MINUTE = 60_000;
@@ -67,9 +71,6 @@ function createLimiter(max, windowMs) {
   };
 }
 
-const URL_KEY = 'jadibot.webUrl';
-/** Alamat web untuk dibagikan: dari pengaturan, atau alamat HTTPS terakhir yang dipakai owner masuk. */
-export const webUrl = () => config.jadibot.web.url || runInScope(null, () => db.getSetting(URL_KEY)) || '';
 
 /** Proxy di mesin yang sama: loopback, jaringan Docker, atau IP server panel itu sendiri. */
 function isLocalProxy(address) {
@@ -330,6 +331,8 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
   const bots = createBotWeb({ manager, ownBot: anyBot, instanceOf, groups, now, fetcher });
   const admin = createAdminWeb({ manager, accounts, now, getSock: () => getSock?.(), logger });
 
+  const topup = createTopupWeb({ now, logger, allowInvoice: (number) => invoicePerNumber(number, now()), qrImage: paymentQr });
+
   const check = (result) => {
     if (!result.ok) throw new WebError(result.error);
   };
@@ -421,6 +424,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     kuota: config.jadibot.kuotaHarian,
     addon: { harga: formatRupiah(jbStoreAddon().harga), hari: jbStoreAddon().hari },
     otomatis: autoPaymentReady(),
+    topup: topupReady(),
     trialJam: config.jadibot.trialHours,
     paket: jbPlans().map((plan) => ({ id: plan.id, nama: plan.nama.replace(/\s*\(.*\)$/, ''), harga: formatRupiah(plan.harga) })),
     // Jumlah perintah asli dari daftar menu, tanpa menu khusus owner.
@@ -605,6 +609,16 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
             const image = await paymentQr(open);
             return send(200, image, sniffProof(image));
           }
+          case '/api/topup':
+            return send(200, await topup.catalog());
+          case '/api/topup/produk':
+            return send(200, await topup.product(query));
+          case '/api/topup/pesanan':
+            return send(200, topup.list(number));
+          case '/api/topup/qr': {
+            const image = await topup.qr(number, query.id);
+            return send(200, image, sniffProof(image));
+          }
           case '/api/grup':
             return send(200, await groups.list(number, query.nomor));
           case '/api/audio-hf':
@@ -723,6 +737,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       if (name === 'grup-fitur') return send(200, await groups.toggle(number, body));
       if (name === 'grup-simpan') return send(200, await groups.save(number, body));
       if (name === 'grup-pintu') return send(200, await groups.gate(number, body));
+      if (name.startsWith('topup/')) return send(200, await topup.run(number, name.slice('topup/'.length), body));
       if (name.startsWith('atur/')) return send(200, await bots.save(number, name.slice('atur/'.length), body));
       if (!Object.hasOwn(actions, name)) throw new WebError('Halaman tidak ditemukan.', 404);
       await actions[name](number, body);

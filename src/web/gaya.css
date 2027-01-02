@@ -138,6 +138,13 @@ button.baris-grup:hover:enabled{color:var(--utama)}
 .token{overflow-wrap:anywhere;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px}
 
 /* pilihan, sakelar, bagian */
+.etalase{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr))}
+.etalase>button{display:grid;gap:4px;align-content:start;justify-content:start;justify-items:start;text-align:left;background:var(--kartu);color:var(--tinta);border-left:6px solid var(--garis);border-radius:4px;padding:14px 16px;white-space:normal;transform:none}
+.etalase>button::before{content:none}
+.etalase>button:hover:enabled{border-color:var(--utama);background:var(--muda)}
+.etalase small{font-weight:500}
+.etalase-pilihan{max-height:60vh;overflow-y:auto}
+.pilih input:disabled+span{opacity:.5;cursor:not-allowed}
 .pilih{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .pilih label{position:relative;margin:0;cursor:pointer}
 .pilih input{position:absolute;inset:0;opacity:0;cursor:pointer}

@@ -675,10 +675,7 @@ async function processPendingRecord(record, { api, sock, logger }) {
     await notifyUser(userCtx, {
       title: 'Pembayaran Gagal',
       body: `Pembayaran dengan ref *${record.topupRefId}* berstatus *${status}*. Kamu bisa mencoba bayar lagi.`,
-      buttons: [
-        { id: 'payment:retry', text: '🔄 Coba Bayar' },
-        { id: 'order:cancel', text: '❌ Batal' }
-      ]
+      buttons: retryButtons(record)
     });
     return;
   }
@@ -689,6 +686,9 @@ async function processPendingRecord(record, { api, sock, logger }) {
     nextPollAt: now + Math.max(25, Math.min(10_000, Number(config.payment.pollIntervalMs) * 2))
   });
 }
+
+/** Tagihan dari web tidak punya sesi di chat, jadi tombolnya tidak ditampilkan. */
+const retryButtons = (record) => (record.web ? [] : [{ id: 'payment:retry', text: '🔄 Coba Bayar' }, { id: 'order:cancel', text: '❌ Batal' }]);
 
 async function expirePendingRecord(record, { api, sock, logger, userCtx }) {
   db.updateTopup(record.topupRefId, { status: 'expired', lastStatus: 'expired', terminal: true });
@@ -705,10 +705,7 @@ async function expirePendingRecord(record, { api, sock, logger, userCtx }) {
   await notifyUser(userCtx, {
     title: 'Pembayaran Kedaluwarsa',
     body: `Tagihan *${record.topupRefId}* sudah kedaluwarsa atau melewati batas waktu pengecekan. Order belum dibuat dan saldo tidak dipotong.`,
-    buttons: [
-      { id: 'payment:retry', text: '🔄 Coba Bayar' },
-      { id: 'order:cancel', text: '❌ Batal' }
-    ]
+    buttons: retryButtons(record)
   });
 
   if (record.orderRefId) {
