@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Pasang Cloudflare Turnstile di halaman login panel Pterodactyl (1.x dan 2.x) pada VPS dengan Nginx dan PHP-FPM.
 #   Pasang : sudo bash pasang-turnstile.sh
+#   Ganti  : sudo bash pasang-turnstile.sh ganti   (memakai kunci lain)
 #   Hapus  : sudo bash pasang-turnstile.sh hapus
 # Kode panel tidak diubah. Gerbangnya ada di /etc/pterodactyl-turnstile dan dipanggil lewat public/.user.ini.
 set -euo pipefail
@@ -55,9 +56,15 @@ HOST=$(printf '%s' "$ALAMAT" | sed -E 's#^https?://##; s#[:/].*$##')
 [ -n "$HOST" ] || gagal "APP_URL di $PANEL/.env kosong."
 
 info "Panel: $ALAMAT"
-echo "Buat widget di dash.cloudflare.com, menu Turnstile, dengan Hostname: $HOST"
-read -rp "Site Key   : " SITE
-read -rsp "Secret Key : (tidak terlihat saat ditempel) " RAHASIA; echo
+LAMA="$DIR/kunci.php"
+if [ -f "$LAMA" ] && [ "${1:-}" != ganti ]; then
+  SITE=$(sed -nE "s/.*'situs' => '([^']*)'.*/\1/p" "$LAMA"); RAHASIA=$(sed -nE "s/.*'rahasia' => '([^']*)'.*/\1/p" "$LAMA")
+  echo "Memakai kunci yang sudah tersimpan."
+else
+  echo "Buat widget di dash.cloudflare.com, menu Turnstile, dengan Hostname: $HOST"
+  read -rp "Site Key   : " SITE
+  read -rsp "Secret Key : (tidak terlihat saat ditempel) " RAHASIA; echo
+fi
 SITE=$(printf '%s' "$SITE" | tr -d '[:space:]'); RAHASIA=$(printf '%s' "$RAHASIA" | tr -d '[:space:]')
 [[ $SITE =~ ^[A-Za-z0-9_-]{10,100}$ ]] || gagal "Site Key tidak valid. Salin ulang dari Cloudflare."
 [[ $RAHASIA =~ ^[A-Za-z0-9_-]{10,100}$ ]] || gagal "Secret Key tidak valid. Salin ulang dari Cloudflare."
@@ -75,7 +82,7 @@ GRUP=$(stat -c %G "$PANEL/storage")
 mkdir -p "$DIR"
 cat > "$DIR/gerbang.php" <<'PHP'
 <?php
-// Gerbang Turnstile untuk halaman /auth panel Pterodactyl. Dipasang oleh pasang-turnstile.sh.
+// Turnstile untuk halaman /auth panel Pterodactyl. Dipasang oleh pasang-turnstile.sh.
 (static function (): void {
     $uri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
     $path = preg_replace('#/+#', '/', '/' . rawurldecode(explode('?', $uri, 2)[0]));
@@ -87,17 +94,32 @@ cat > "$DIR/gerbang.php" <<'PHP'
     if (! is_array($conf)) {
         return;
     }
-    $agent = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
-    $sign = static fn (string $until): string => hash_hmac('sha256', $until . '|' . $agent, $conf['garam']);
-    [$until, $mac] = explode('.', (string) ($_COOKIE['ptero_ts'] ?? ''), 2) + ['', ''];
-    if (ctype_digit($until) && (int) $until > time() && hash_equals($sign($until), $mac)) {
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+
+    // Halaman login tetap dari panel; kotaknya ditambahkan ke formulirnya.
+    if ($method === 'GET' || $method === 'HEAD') {
+        ob_start(static function (string $html) use ($conf): string {
+            $end = strripos($html, '</body>');
+            if ($end === false) {
+                return $html;
+            }
+            header_remove('Content-Length');
+            $script = str_replace('__SITUS__', $conf['situs'], (string) file_get_contents(__DIR__ . '/kotak.js'));
+            return substr($html, 0, $end) . "<script>{$script}</script>" . substr($html, $end);
+        });
         return;
     }
 
-    header('Cache-Control: no-store');
-    header('X-Robots-Tag: noindex');
-    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-    $error = '';
+    $agent = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+    $sign = static fn (string $until): string => hash_hmac('sha256', $until . '|' . $agent, $conf['garam']);
+    $fail = static function (string $detail): void {
+        http_response_code(403);
+        header('Content-Type: application/json');
+        header('Cache-Control: no-store');
+        echo json_encode(['errors' => [['code' => 'TurnstileRequired', 'status' => '403', 'detail' => $detail]]]);
+        exit;
+    };
+
     if ($method === 'POST' && isset($_POST['gerbang_turnstile'])) {
         $token = $_POST['cf-turnstile-response'] ?? '';
         $ok = false;
@@ -108,41 +130,89 @@ cat > "$DIR/gerbang.php" <<'PHP'
             // Bila Cloudflare mati, login tetap dibuka supaya pemilik panel tidak terkunci.
             $ok = ! is_array($result) || ($result['success'] ?? false) === true;
         }
-        if ($ok) {
-            $until = (string) (time() + 3600);
-            setcookie('ptero_ts', $until . '.' . $sign($until), ['expires' => (int) $until, 'path' => '/', 'secure' => str_starts_with($conf['alamat'], 'https://'), 'httponly' => true, 'samesite' => 'Lax']);
-            header('Location: /' . ltrim(str_replace('\\', '/', $uri), '/'), true, 303);
-            exit;
+        if (! $ok) {
+            $fail('Verifikasi gagal atau kedaluwarsa. Coba lagi.');
         }
-        $error = 'Verifikasi gagal atau kedaluwarsa. Coba lagi.';
-    } elseif (! in_array($method, ['GET', 'HEAD'], true)) {
-        http_response_code(403);
-        header('Content-Type: application/json');
-        echo json_encode(['errors' => [['code' => 'TurnstileRequired', 'status' => '403', 'detail' => 'Verifikasi keamanan kedaluwarsa. Muat ulang halaman ini, lalu coba lagi.']]]);
+        $until = (string) (time() + 600);
+        setcookie('ptero_ts', $until . '.' . $sign($until), ['expires' => (int) $until, 'path' => '/', 'secure' => str_starts_with($conf['alamat'], 'https://'), 'httponly' => true, 'samesite' => 'Strict']);
+        header('Cache-Control: no-store');
+        http_response_code(204);
         exit;
     }
-    $site = htmlspecialchars($conf['situs'], ENT_QUOTES);
-    header('Content-Type: text/html; charset=utf-8');
-    header("Content-Security-Policy: default-src 'none'; script-src https://challenges.cloudflare.com 'sha256-" . base64_encode(hash('sha256', $script = 'function lolos(){document.getElementById("f").submit()}', true)) . "'; frame-src https://challenges.cloudflare.com; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
-    echo <<<HTML
-<!doctype html>
-<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verifikasi keamanan</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#1b2733;color:#e5e8eb;font:16px/1.5 system-ui,sans-serif}main{padding:24px;max-width:340px}h1{font-size:24px;margin:0 0 8px}p{margin:0 0 20px;color:#b3bcc5}.salah{color:#ffb4a8}form{min-height:65px}</style>
-<script>{$script}</script><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script></head>
-<body><main><h1>Verifikasi keamanan</h1><p>Selesaikan pemeriksaan ini untuk membuka halaman login.</p><p class="salah">{$error}</p>
-<form id="f" method="post"><input type="hidden" name="gerbang_turnstile" value="1"><div class="cf-turnstile" data-sitekey="{$site}" data-callback="lolos" data-language="id" data-theme="dark"></div></form>
-<noscript>Halaman ini membutuhkan JavaScript.</noscript></main></body></html>
-HTML;
-    exit;
+
+    [$until, $mac] = explode('.', (string) ($_COOKIE['ptero_ts'] ?? ''), 2) + ['', ''];
+    if (! ctype_digit($until) || (int) $until <= time() || ! hash_equals($sign($until), $mac)) {
+        $fail('Selesaikan dulu verifikasi Cloudflare, lalu coba lagi.');
+    }
 })();
 PHP
+cat > "$DIR/kotak.js" <<'JS'
+/* gerbang_turnstile */
+(function () {
+  var siap = false, kotak = null, pesan = null, id, batas;
+  function tulis(teks) { if (pesan) pesan.textContent = teks; }
+  function gelap(node) {
+    for (; node && node !== document; node = node.parentElement) {
+      var warna = (getComputedStyle(node).backgroundColor.match(/[\d.]+/g) || []).map(Number);
+      if (warna.length === 3 || warna[3] > 0.5) return getComputedStyle(node).backgroundColor.indexOf('rgb') === 0 ? warna[0] * 0.3 + warna[1] * 0.6 + warna[2] * 0.1 < 128 : matchMedia('(prefers-color-scheme: dark)').matches;
+    }
+    return false;
+  }
+  function ulang() { siap = false; if (window.turnstile && id !== undefined) window.turnstile.reset(id); }
+  function kirim(token) {
+    fetch('/auth/login', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' }, body: new URLSearchParams({ gerbang_turnstile: '1', 'cf-turnstile-response': token }) }).then(function (jawab) {
+      if (!jawab.ok) throw new Error();
+      siap = true;
+      tulis('');
+      clearTimeout(batas);
+      batas = setTimeout(ulang, 540000);
+    }).catch(function () { tulis('Verifikasi gagal. Mencoba lagi.'); setTimeout(ulang, 1500); });
+  }
+  function pasang() {
+    if (!window.turnstile || (kotak && kotak.isConnected)) return;
+    var tombol = document.querySelector('form button[type=submit]');
+    if (!tombol) return;
+    var form = tombol.closest('form'), acuan = tombol;
+    while (acuan.parentElement !== form && acuan.parentElement.children.length === 1) acuan = acuan.parentElement;
+    siap = false;
+    kotak = document.createElement('div');
+    kotak.style.cssText = 'margin-top:24px;min-height:65px';
+    var tempat = document.createElement('div');
+    pesan = document.createElement('p');
+    pesan.setAttribute('role', 'status');
+    pesan.style.cssText = 'margin:4px 0 0;font-size:13px;color:#dc2626';
+    kotak.append(tempat, pesan);
+    acuan.parentElement.insertBefore(kotak, acuan);
+    id = window.turnstile.render(tempat, { sitekey: '__SITUS__', size: 'flexible', language: 'id', theme: gelap(kotak) ? 'dark' : 'light', callback: kirim, 'error-callback': function (kode) {
+      tulis(/^1102/.test(kode) ? 'Domain panel ini belum didaftarkan di Turnstile.' : 'Verifikasi Cloudflare gagal dimuat (' + kode + ').');
+      return true;
+    } });
+  }
+  // Sebelum lolos, tombol login tidak mengirim apa pun. Server juga menolaknya.
+  window.addEventListener('submit', function (event) {
+    if (siap) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (pesan && !pesan.textContent) tulis('Tunggu sampai verifikasi Cloudflare selesai.');
+  }, true);
+  window.pteroTurnstile = function () {
+    new MutationObserver(pasang).observe(document.documentElement, { childList: true, subtree: true });
+    pasang();
+  };
+  var skrip = document.createElement('script');
+  skrip.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=pteroTurnstile';
+  skrip.async = true;
+  skrip.onerror = function () { alert('Verifikasi Cloudflare tidak bisa dimuat. Matikan pemblokir iklan atau VPN, lalu muat ulang halaman.'); };
+  document.head.append(skrip);
+})();
+JS
 GARAM=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
 (umask 077; cat > "$DIR/kunci.php" <<PHP
 <?php return ['situs' => '$SITE', 'rahasia' => '$RAHASIA', 'garam' => '$GARAM', 'alamat' => '${ALAMAT//[^A-Za-z0-9:\/._-]/}'];
 PHP
 )
 chown -R "root:$GRUP" "$DIR"
-chmod 750 "$DIR"; chmod 640 "$DIR"/*.php
+chmod 750 "$DIR"; chmod 640 "$DIR"/*
 
 touch "$INI"
 grep -qxF "$TANDA" "$INI" || { [ ! -s "$INI" ] || [ -z "$(tail -c1 "$INI")" ] || echo >> "$INI"; echo "$TANDA" >> "$INI"; }
@@ -160,5 +230,5 @@ case $HASIL in
 esac
 
 info "Selesai. Turnstile aktif di $ALAMAT/auth/login"
-echo "Buka di mode penyamaran untuk mencobanya. Kalau bermasalah, hapus dengan:"
+echo "Muat ulang halaman login panel. Kotak Cloudflare ada di atas tombol LOGIN. Kalau bermasalah, hapus dengan:"
 echo "  sudo bash $0 hapus"
