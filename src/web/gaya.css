@@ -50,7 +50,7 @@ img{max-width:100%;display:block}
 #sub a{flex:none;display:flex;align-items:center;min-height:46px;margin-bottom:-2px;color:var(--pudar);text-decoration:none;font-size:15px;border-bottom:4px solid transparent}
 #sub a:hover{color:var(--tinta)}
 #sub a[aria-current]{color:var(--tinta);border-color:var(--utama)}
-#kaki{display:flex;flex-wrap:wrap;gap:4px 24px;justify-content:space-between;padding-block:22px;font-size:14px;color:var(--pudar)}
+#kaki{display:flex;flex-wrap:wrap;gap:4px 24px;justify-content:space-between;align-items:center;padding-block:22px;font-size:14px;color:var(--pudar)}
 
 /* tombol miring, mengikuti huruf logonya */
 .tombol,button{position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:46px;padding:8px 22px;border:0;background:none;color:var(--di-utama);font:700 15px/1.25 var(--isi);text-decoration:none;text-align:center;cursor:pointer}

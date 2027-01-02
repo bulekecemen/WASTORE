@@ -3,10 +3,18 @@
 import { el, teks } from './alat.js';
 
 export const efekHidup = () => document.documentElement.dataset.efek === 'hidup';
+/** Samakan tombol di kaki halaman dan sakelar di Profil dengan keadaan sekarang. */
+function segarkanTombol() {
+  const tombol = document.getElementById('tombol-efek');
+  if (tombol) tombol.textContent = efekHidup() ? 'Matikan animasi' : 'Nyalakan animasi';
+  for (const input of document.querySelectorAll('input[data-sakelar-efek]')) input.checked = efekHidup();
+}
 export function aturEfek(hidup) {
   document.documentElement.dataset.efek = hidup ? 'hidup' : 'mati';
   localStorage.setItem('efek', hidup ? 'hidup' : 'mati');
+  segarkanTombol();
 }
+segarkanTombol();
 
 /** Cap besar di tengah layar, untuk kejadian penting seperti bot menyala. */
 export function cap(tulisan) {

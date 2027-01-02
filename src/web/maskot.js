@@ -45,7 +45,7 @@ function turun() {
   const ini = node;
   clearTimeout(pergi);
   ini?.classList.add('turun');
-  pergi = setTimeout(() => ini?.remove(), document.documentElement.dataset.efek === 'hidup' ? 340 : 0);
+  pergi = setTimeout(() => ini?.remove(), document.documentElement.dataset.efek === 'mati' ? 0 : 340);
 }
 // Mengetuk kolom isian berarti pengguna sedang bekerja, jadi maskot menyingkir.
 document.addEventListener('pointerdown', (event) => { if (node?.isConnected && event.target.closest?.('input, textarea, select')) turun(); });

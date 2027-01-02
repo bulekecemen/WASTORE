@@ -43,13 +43,6 @@ body:has(#pesan:not([hidden])) .maskot{bottom:70px}
   .karcis:has(button:active)>:last-child{transform:translateX(7px) rotate(2.5deg)}
   #kabar{animation:cetak-turun .22s ease-out}
   .berbunyi svg{transform-origin:50% 10%;animation:bunyi 3.2s ease-in-out infinite}
-  .maskot{animation:maskot-naik .5s cubic-bezier(.2,1.35,.4,1);transition:bottom .2s}
-  .maskot.lompat{animation:maskot-lompat .38s ease-out}
-  .maskot.turun{animation:maskot-turun .34s ease-in forwards}
-  .maskot .ucapan{animation:ucapan .28s .34s cubic-bezier(.2,1.5,.5,1) backwards;transform-origin:right bottom}
-  .maskot.lompat .ucapan{animation-delay:.05s}
-  .mk-lambai{animation:lambai .42s ease-in-out 7 alternate}
-  .mk-mata{animation:kedip-maskot 2.4s infinite}
   .tombol::before,button::before{transition:background .12s,filter .12s}
   .tombol:active,button:active:enabled{translate:0 3px;scale:.97}
   .saklar input{transition:background .15s}
@@ -64,6 +57,16 @@ body:has(#pesan:not([hidden])) .maskot{bottom:70px}
   details::details-content{transition:height .24s ease,content-visibility .24s allow-discrete}
   .rangka{animation:tunggu 1s ease-in-out infinite alternate}
   .cap b{animation:tekan 1.8s forwards}
+}
+/* Maskot tetap bergerak singkat walaupun perangkat meminta sedikit gerak; hanya pilihan "Matikan animasi" yang menghentikannya. */
+:root:not([data-efek=mati]){
+  .maskot{animation:maskot-naik .5s cubic-bezier(.2,1.35,.4,1);transition:bottom .2s}
+  .maskot.lompat{animation:maskot-lompat .38s ease-out}
+  .maskot.turun{animation:maskot-turun .34s ease-in forwards}
+  .maskot .ucapan{animation:ucapan .28s .34s cubic-bezier(.2,1.5,.5,1) backwards;transform-origin:right bottom}
+  .maskot.lompat .ucapan{animation-delay:.05s}
+  .mk-lambai{animation:lambai .42s ease-in-out 7 alternate}
+  .mk-mata{animation:kedip-maskot 2.4s infinite}
 }
 @keyframes cetak{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 @keyframes cetak-turun{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0)}}

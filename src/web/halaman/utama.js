@@ -155,6 +155,8 @@ export function profil() {
     kotak?.replaceChildren(catatan('Salin token ini sekarang. Setelah halaman ditutup, token tidak bisa dilihat lagi.', 'perlu'), teks('p', token, 'token'));
   };
   wadahToken.id = 'token-baru';
+  const sakelarEfek = saklar('Efek gerak', 'Hujan neon, karcis miring, dan animasi. Matikan kalau HP terasa berat.', efekHidup(), (nyala) => aturEfek(nyala));
+  sakelarEfek.kotak.dataset.sakelarEfek = '';
   halaman('Profil', 'Data akun dan cara masuk.',
     el('div', { className: 'panel' }, baris(el('div', { className: 'avatar', 'aria-hidden': 'true' }, (akun.nama || akun.username || INFO.brand)[0].toUpperCase()), el('div', { className: 'rapat' }, teks('h2', akun.nama || akun.username || 'Belum ada nama'), teks('span', akun.username ? `@${akun.username}` : akun.email || samar(nomor), 'ket')), tanda({ owner: 'Owner', admin: 'Admin', user: 'Pengguna' }[akun.peran], 'nyala')),
       tabel(['Nomor WhatsApp', 'Bot', 'Paket aktif', 'Bergabung'], [[samar(nomor), `${bot.length} dari ${INFO.maksBot}`, aktif.length ? [...new Set(aktif.map((item) => item.paket))].join(', ') : 'Tidak ada', waktu(akun.dibuat, false)]], '')),
@@ -167,7 +169,7 @@ export function profil() {
       (INFO.google || akun.google) && panel(teks('h2', 'Akun Google'), teks('p', akun.google ? `Terhubung ke ${akun.email}.` : 'Hubungkan supaya bisa masuk dengan satu tekan.'),
         baris(akun.google ? tombol('Lepaskan Google', (b) => jalankan(b, async () => { terima(await api('akun/lepas-google', {})); pesan('Akun Google dilepas.'); profil(); })) : el('a', { className: 'tombol', href: '/auth/google?hubungkan=1', textContent: 'Hubungkan Google' }))),
       panel(teks('h2', 'Token API'), teks('p', 'Dipakai untuk menghubungkan aplikasi lain. Token baru menggantikan yang lama.'), wadahToken, baris(tombol(akun.token ? 'Ganti token' : 'Buat token', (b) => jalankan(b, async () => { const baru = await api('akun/token', {}); terima(baru); tampilToken(baru.token); })), el('a', { href: '#/api', textContent: 'Cara memakai API' }))),
-      panel(teks('h2', 'Tampilan'), saklar('Efek gerak', 'Hujan neon, karcis miring, dan animasi. Matikan kalau HP terasa berat.', efekHidup(), (nyala) => aturEfek(nyala))),
+      panel(teks('h2', 'Tampilan'), sakelarEfek),
       panel(teks('h2', 'Keluar'), teks('p', 'Keluar dari web tidak mematikan bot.'), baris(tombol('Keluar', (b) => jalankan(b, async () => { await api('keluar', {}); keluar(); }), ''), tombol('Keluar dari semua perangkat', (b) => jalankan(b, async () => { await api('keluar-semua', {}); keluar(); }))))));
 }
 

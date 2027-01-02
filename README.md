@@ -172,7 +172,7 @@ JADIBOT_WEB_URL=https://bot.domain.com
 
 Nomor di `OWNER_NUMBERS` langsung mendapat **bot utama** di Beranda tanpa membuat bot: pemakaian, perintah, gambar menu, mode, larangan, penjaga grup, sewa, siaran, dan jadwal sholat. Setelannya sama dengan perintah owner di chat (`!ban`, `!anticall`, `!onlygc`, `!addsewa`, dan lainnya). Nama, tanda perintah, dan watermark bot utama tetap diatur di panel server. Admin yang bukan owner tidak mendapat bot utama.
 
-Maskot bot naik dari bawah layar dengan satu kalimat saat halaman masuk, tab masuk, atau menu dibuka (`src/web/maskot.js`; kalimatnya ada di `SAPAAN` pada `app.js` dan `landing.js`). Sapaan menu hanya sekali per kunjungan.
+Maskot bot naik dari bawah layar dengan satu kalimat saat halaman masuk, tab masuk, atau menu dibuka (`src/web/maskot.js`; kalimatnya ada di `SAPAAN` pada `app.js` dan `landing.js`). Sapaan menu hanya sekali per kunjungan. Bila perangkat meminta sedikit gerak, maskot tetap bergerak singkat sedangkan efek lain diam; semuanya bisa dinyalakan atau dimatikan lewat tombol di bawah halaman.
 
 Lonceng di kanan atas berisi fitur baru (`FITUR_BARU` di `src/pembaruan.js`), maintenance yang sedang aktif (`!maintenance on`), dan pengumuman dari Panel Admin. Perbaikan kecil dan catatan commit tidak ditampilkan.
 | Belum tersedia | Music & Canvas, Store Menu (Pterodactyl), AI Agent |

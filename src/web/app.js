@@ -1,11 +1,11 @@
 /* global document, window, location */
 /** Kerangka web: bagian utama di kepala (di bawah layar pada HP), halaman di dalamnya sebagai baris kedua. */
 import { $, INFO, api, el, gambarSvg, pasangKeluar, teks } from './alat.js';
-import { bukaHalaman, geserPenanda } from './gerak.js';
+import { aturEfek, bukaHalaman, efekHidup, geserPenanda } from './gerak.js';
 import { S, aturKeluar, aturTerima, hitung, isi, keluar, pasangBukti, segarkan, terima } from './inti.js';
 import { formOtp, halamanDepan, halamanMasuk } from './landing.js';
 import { lonceng, segarkanLonceng } from './lonceng.js';
-import { sapaSekali, titipSapa } from './maskot.js';
+import { sapa, sapaSekali, titipSapa } from './maskot.js';
 import { admin } from './halaman/admin.js';
 import { gambar, larangan, pengaturan, perintah, reaksi, sewa, siaran } from './halaman/bot.js';
 import { grup } from './halaman/grup.js';
@@ -106,6 +106,10 @@ aturKeluar(keMasuk);
 aturTerima(segarkanLonceng);
 pasangKeluar(() => { if (S.data) keluar(); });
 pasangBukti();
+$('tombol-efek').onclick = () => {
+  aturEfek(!efekHidup());
+  sapa(efekHidup() ? 'Nah, begini dong!' : 'Oke, aku diam.');
+};
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.data) void segarkan(); });
 window.addEventListener('hashchange', buka);
 setInterval(hitung, 1000);
