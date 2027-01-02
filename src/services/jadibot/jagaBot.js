@@ -3,6 +3,7 @@ import { waktuSholat, jamKota } from '../waktuSholat.js';
 import { botMessage, readRules, saveRules } from './aturanBot.js';
 import { brandFor } from './merekBot.js';
 import db from '../../db.js';
+import { MAIN_BOT } from '../scope.js';
 
 const TICK_MS = 30_000;
 const WARN_MS = 5 * 60_000;
@@ -64,8 +65,10 @@ async function bio(inst, record, rules, now) {
   await inst.socket.updateProfileStatus?.(`${brandFor(record).botName} aktif, diperbarui ${time} WIB`).catch(() => null);
 }
 
-export async function runBotCare(manager, now = Date.now()) {
+export async function runBotCare(manager, now = Date.now(), mainSock = null) {
   for (const [key, at] of sent) if (now - at > DAY_MS) sent.delete(key);
+  // Sewa dan bio bot utama sudah diurus plugin rental dan index.js.
+  if (mainSock) await prayers({ key: MAIN_BOT, socket: mainSock }, null, readRules(MAIN_BOT), now).catch(() => null);
   await Promise.all([...manager.sockets.values()].filter((inst) => inst.ready).map(async (inst) => {
     const record = db.getJbInstance(inst.key);
     if (!record || Number(record.expiresAt || 0) <= now) return;
@@ -78,13 +81,13 @@ export async function runBotCare(manager, now = Date.now()) {
 }
 
 let timer = null;
-export function startBotCare(manager) {
+export function startBotCare(manager, getSock = () => null) {
   clearInterval(timer);
   let busy = false;
   timer = setInterval(() => {
     if (busy) return;
     busy = true;
-    void runBotCare(manager).catch(() => null).finally(() => { busy = false; });
+    void runBotCare(manager, Date.now(), getSock()).catch(() => null).finally(() => { busy = false; });
   }, TICK_MS);
   timer.unref?.();
 }

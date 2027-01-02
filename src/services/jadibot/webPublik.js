@@ -12,10 +12,11 @@ import db, { flushDatabase } from '../../db.js';
 import { formatRupiah, loadMenuImage } from '../../helpers.js';
 import { FITUR_BARU } from '../../pembaruan.js';
 import { getAccess } from '../aksesBot.js';
-import { runInScope } from '../scope.js';
+import { MAIN_BOT, runInScope } from '../scope.js';
 import { TEMA, sampleChampions } from '../kartuJuara.js';
 import { renderQrPng } from '../qrImage.js';
 import { PROOF_MAX_BYTES, saveProof, sendProofToOwners, sniffProof } from './bukti.js';
+import { mainPhone, mainRecord, ownsMain, showsMain } from './botUtama.js';
 import { SELF_STOP, keyFromJid } from './manager.js';
 import { brandFor, cleanBotName, isTrialRecord, setBotName } from './merekBot.js';
 import { autoPaymentReady, createJbOrder, findJbPlan, isValidJbNumber, jbPlans, jbStoreAddon } from './payment.js';
@@ -197,6 +198,18 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     return record;
   }
 
+  // Bot utama hanya untuk halaman pengaturan. Paket, tagihan, dan kendali tetap memakai ownBot.
+  const anyBot = (number, value) => (ownsMain(number, value, getSock?.()) ? mainRecord() : ownBot(number, value));
+  const instanceOf = (record) => (record.utama ? { ready: Boolean(getSock?.()), socket: getSock?.() } : manager.sockets.get(record.key));
+  function describeMain() {
+    const sock = getSock?.();
+    const { botName, footer } = brandFor(null);
+    return {
+      nomor: MAIN_BOT, utama: true, telepon: mainPhone(sock), nama: botName, watermark: footer, trial: false, status: sock ? 'aktif' : 'menyambung', paket: 'Bot utama', pilihan: '', sampai: 0,
+      prefix: config.bot.prefix, tautan: null, tunggu: 0, pakai: readUse(MAIN_BOT, now()), toko: 0, hariIni: usedToday(MAIN_BOT, now()), bolehTrial: false, order: null
+    };
+  }
+
   // Tagihan yang ditampilkan: bukti yang sedang diperiksa lebih dulu, lalu yang terbaru.
   const pendingOrder = (record) => {
     const open = db
@@ -250,6 +263,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     }
     return {
       nomor: number,
+      telepon: number,
       nama: brandFor(record).botName,
       watermark: brandFor(record).footer,
       trial: isTrialRecord(record),
@@ -312,8 +326,8 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     if (name) setBotName(db.getJbInstance(target), name);
   }
 
-  const groups = createGroupWeb({ manager, ownBot });
-  const bots = createBotWeb({ manager, ownBot, groups, now, fetcher });
+  const groups = createGroupWeb({ ownBot: anyBot, instanceOf });
+  const bots = createBotWeb({ manager, ownBot: anyBot, instanceOf, groups, now, fetcher });
   const admin = createAdminWeb({ manager, accounts, now });
 
   const check = (result) => {
@@ -429,7 +443,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     const number = account.nomor;
     const base = { akun: accounts.describe(account), nomor: number, sekarang: now(), admin: accounts.roleOf(account) !== 'user', mesin: engineReady(), kabar: notices() };
     // Akun Google baru belum punya nomor, jadi belum punya bot.
-    return number ? { ...base, tagihan: bills(number), bot: ownBots(number).sort((a, b) => a.key.localeCompare(b.key)).map(describe) } : { ...base, tagihan: [], bot: [] };
+    return number ? { ...base, tagihan: bills(number), bot: [...(showsMain(number) ? [describeMain()] : []), ...ownBots(number).sort((a, b) => a.key.localeCompare(b.key)).map(describe)] } : { ...base, tagihan: [], bot: [] };
   };
 
   const maskNumber = (value) => String(value).replace(/^(\d{4})\d+(\d{4})$/, '$1****$2');
@@ -469,7 +483,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     try {
       ensureOpen(account.nomor);
       if (req.method === 'GET' && route === '/api/v1/bot') {
-        return send(200, { ok: true, data: ownBots(account.nomor).map(describe).map(({ nomor, nama, status, paket, sampai }) => ({ nomor, nama, status, paket, sampai })) });
+        return send(200, { ok: true, data: [...(showsMain(account.nomor) ? [describeMain()] : []), ...ownBots(account.nomor).map(describe)].map(({ telepon: nomor, nama, status, paket, sampai }) => ({ nomor, nama, status, paket, sampai })) });
       }
       if (req.method === 'POST' && route === '/api/v1/kirim') {
         const body = JSON.parse((await readBody(req, JSON_MAX_BYTES)).toString('utf8') || '{}');

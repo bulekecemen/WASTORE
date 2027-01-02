@@ -9697,6 +9697,93 @@ await test('panel web 14: nomor owner dikenali dalam berbagai tulisan, kode What
   }
 });
 
+await test('panel web 15: owner langsung mendapat bot utama tanpa membuat bot', async () => {
+  const { getAccess } = await import('../src/services/aksesBot.js');
+  const { getAntiCall, getAutoBio, getAutoRead, getBotMode } = await import('../src/services/botSettings.js');
+  const { mainCommandNotice } = await import('../src/services/jadibot/botUtama.js');
+  const { recordUse } = await import('../src/services/jadibot/statistikBot.js');
+  const { runBotCare } = await import('../src/services/jadibot/jagaBot.js');
+  const { waktuSholat } = await import('../src/services/waktuSholat.js');
+  const { getGroupSettings } = await import('../src/services/groupStore.js');
+  const keys = ['bot.akses', 'bot.mode', 'bot.anticall', 'bot.autoread', 'bot.autobio', 'panel.aturan', 'panel.siaran', 'menu.gambar', 'stats.harian', 'stats.commands'];
+  const saved = keys.map((key) => [key, db.getSetting(key)]);
+  const mode = config.bot.mode;
+  const phone = '6281100000099';
+  const group = '120363000000000151@g.us';
+  const calls = [];
+  const extra = {
+    user: { id: `${phone}:7@s.whatsapp.net` },
+    groupFetchAllParticipating: async () => ({ [group]: { subject: 'Grup Utama', participants: [{ id: `${phone}@s.whatsapp.net`, admin: 'admin' }] } }),
+    groupSettingUpdate: async (...args) => { calls.push(args); }
+  };
+  Object.assign(jbMainSock, extra);
+  const web = await openJbWeb();
+  try {
+    for (const key of keys) db.setSetting(key, null);
+    const owner = web.client('10.0.1.151');
+    await owner.login(config.owner.numbers[0]);
+    recordUse('utama', 'sticker');
+    const main = (await owner('/api/bot')).json.bot[0];
+    assert.deepEqual([main.nomor, main.utama, main.telepon, main.status, main.nama, main.hariIni, main.pakai.teratas[0].nama], ['utama', true, phone, 'aktif', config.bot.name, 1, 'sticker']);
+    assert.equal(db.getJbInstance('utama'), null, 'tidak tercatat sebagai jadibot');
+
+    // Orang lain tidak melihat dan tidak bisa menyentuh bot utama, juga lewat nomornya.
+    const user = web.client('10.0.1.152');
+    await user.login('6287700002151');
+    assert.ok((await user('/api/bot')).json.bot.every((bot) => !bot.utama));
+    const { id } = (await owner('/api/admin')).json.akun.find((item) => item.nomor === '6287700002151');
+    await owner('/api/admin/peran', { id, admin: true });
+    for (const nomor of ['utama', phone]) {
+      assert.equal((await user(`/api/atur?nomor=${nomor}`)).status, 404);
+      assert.equal((await user(`/api/grup?nomor=${nomor}`)).status, 404);
+      assert.equal((await user('/api/atur/larang', { nomor, target: '6281299990000' })).status, 404);
+    }
+    await owner('/api/admin/peran', { id, admin: false });
+
+    // Setelannya sama dengan yang dipakai perintah owner di chat.
+    const rules = { nomor: 'utama', gayaMenu: 'klasik', antiCall: true, autoRead: false, autoBio: true };
+    const first = (await owner('/api/atur/aturan', { ...rules, mode: 'grup' })).json;
+    assert.deepEqual([first.utama, first.aturan.mode, getAccess().only, getBotMode(), getAntiCall(), getAutoRead(), getAutoBio().enabled], [true, 'grup', 'grup', 'Publik', true, false, true]);
+    assert.equal((await owner('/api/atur/aturan', { ...rules, mode: 'owner' })).json.aturan.mode, 'owner');
+    assert.deepEqual([getBotMode(), getAccess().only], ['Pribadi', '']);
+    assert.equal((await owner('/api/atur/aturan', { ...rules, mode: 'semua' })).json.aturan.mode, 'semua');
+    assert.deepEqual((await owner('/api/atur/larang', { nomor: 'utama', target: '081299990000' })).json.larang, ['6281299990000']);
+    assert.ok(getAccess().banned['6281299990000']);
+    assert.equal((await owner('/api/atur/larang', { nomor: 'utama', target: config.owner.numbers[0] })).status, 400, 'owner tidak bisa melarang dirinya');
+    assert.deepEqual((await owner('/api/atur/larang', { nomor: 'utama', target: '6281299990000', hapus: true })).json.larang, []);
+
+    // Perintah yang dimatikan ditolak untuk orang lain, termasuk lewat nama lainnya.
+    await owner('/api/atur/perintah', { nomor: 'utama', mati: ['sticker', 'menu'] });
+    const ask = (text, isOwner = false) => mainCommandNotice({ text, isCommand: /^[.!]/.test(text), isGroup: true, isOwner });
+    assert.match(ask('!stiker'), /dimatikan/);
+    assert.deepEqual([ask('!menu'), ask('!qrcode halo'), ask('!sticker', true), ask('obrolan biasa')], ['', '', '', '']);
+
+    assert.deepEqual((await owner('/api/grup?nomor=utama')).json.map((item) => [item.nama, item.admin]), [['Grup Utama', true]]);
+    await owner('/api/grup-fitur', { nomor: 'utama', grup: group, fitur: 'antilink', nyala: true });
+    assert.equal(getGroupSettings(group).antilink, true, 'sama dengan !antilink on di grup');
+    await owner('/api/grup-pintu', { nomor: 'utama', grup: group, buka: false });
+    assert.deepEqual(calls, [[group, 'announcement']]);
+    const rented = (await owner('/api/atur/sewa', { nomor: 'utama', grup: group, hari: 30 })).json.sewa;
+    assert.ok(rented[0].nama === 'Grup Utama' && db.getRental(group).expiresAt > Date.now() + 29 * 86_400_000);
+    assert.deepEqual((await owner('/api/atur/sewa-hapus', { nomor: 'utama', grup: group })).json.sewa, []);
+
+    await owner('/api/atur/sholat', { nomor: 'utama', aktif: true, kota: 'Jakarta', grup: [group] });
+    jbMainSent.length = 0;
+    await runBotCare(web.manager, waktuSholat('Jakarta', Date.now()).at(-1).at + 1000, jbMainSock);
+    assert.deepEqual([jbMainSent.length, jbMainSent[0]?.jid], [1, group]);
+
+    for (const [route, body] of [['hentikan', {}], ['putuskan', {}], ['restart', {}], ['hapus-bot', {}], ['pesan', { paket: 'mingguan' }]]) assert.equal((await owner(`/api/${route}`, { nomor: 'utama', ...body })).status, 404, `${route} tidak berlaku untuk bot utama`);
+    for (const part of ['identitas', 'reset', 'pulihkan']) assert.equal((await owner(`/api/atur/${part}`, { nomor: 'utama' })).status, 400, part);
+    assert.equal((await owner('/api/log?nomor=utama')).json.length, 0);
+  } finally {
+    for (const key of Object.keys(extra)) delete jbMainSock[key];
+    for (const [key, value] of saved) db.setSetting(key, value);
+    config.bot.mode = mode;
+    db.deleteGroup(group);
+    await web.close();
+  }
+});
+
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
   assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
   for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');

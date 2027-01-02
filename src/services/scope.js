@@ -11,6 +11,10 @@ export function runInScope(scope, fn) {
   return storage.run(scope, fn);
 }
 
+/** ID bot utama di tempat yang biasanya memakai nomor jadibot. */
+export const MAIN_BOT = 'utama';
+export const botScope = (number) => (String(number) === MAIN_BOT ? null : { key: String(number) });
+
 export function currentScope() {
   return storage.getStore() || null;
 }

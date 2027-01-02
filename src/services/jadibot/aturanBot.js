@@ -2,7 +2,7 @@
 import config from '../../../config.js';
 import db from '../../db.js';
 import { normalizeCommand } from '../maintenanceFitur.js';
-import { runInScope } from '../scope.js';
+import { botScope, runInScope } from '../scope.js';
 import { usedToday } from './statistikBot.js';
 
 const KEY = 'panel.aturan';
@@ -20,7 +20,7 @@ export const PESAN = {
 };
 const DEFAULTS = { mode: 'semua', antiCall: false, autoRead: false, autoBio: false, gayaMenu: 'klasik', mati: [], larang: [], pesan: {}, sholat: { aktif: false, kota: 'Jakarta', grup: [] }, sewa: {} };
 
-export const inBot = (number, fn) => runInScope({ key: String(number) }, fn);
+export const inBot = (number, fn) => runInScope(botScope(number), fn);
 
 export function readRules(number) {
   const saved = inBot(number, () => db.getSetting(KEY)) || {};

@@ -70,7 +70,9 @@ import {
 import { accessBlock } from './services/aksesBot.js';
 import { PREFIX } from './services/prefix.js';
 import { isKnownCommand, maintenanceNotice } from './services/maintenanceFitur.js';
-import { recordCommand } from './services/commandStats.js';
+import { mainCommandNotice } from './services/jadibot/botUtama.js';
+import { recordUse } from './services/jadibot/statistikBot.js';
+import { MAIN_BOT } from './services/scope.js';
 import { logError } from './services/errorLog.js';
 import { createAntibanQueue } from './services/antiban.js';
 import { isRentalActive, isSewaModeEnabled } from './services/rental.js';
@@ -603,7 +605,7 @@ async function handleMessage(message, socket) {
     if (!blocked.guardOnly) return;
     ctx.guardOnly = true;
   }
-  const closedNotice = maintenanceNotice(ctx, interaction);
+  const closedNotice = maintenanceNotice(ctx, interaction) || mainCommandNotice(ctx, interaction);
   if (closedNotice) {
     await ctx.sendText(closedNotice);
     return;
@@ -639,7 +641,7 @@ async function handleMessage(message, socket) {
     try {
       const handled = await plugin.onMessage(ctx, { text, message });
       if (handled) {
-        recordCommand(ctx.command);
+        if (ctx.command) recordUse(MAIN_BOT, ctx.command);
         return;
       }
     } catch (error) {

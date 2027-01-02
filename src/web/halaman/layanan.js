@@ -1,7 +1,7 @@
 /* global location */
 /** Halaman toko dan akun: paket, tambahan, tagihan, semua bot, dan API. */
 import { INFO, api, baris, el, isian, jalankan, karcis, nilai, panel, teks, tabel, tombol, waktu } from '../alat.js';
-import { PAKET, S, beli, halaman, kosong, pilihBot, rangka, tagihanBot, tanda, ubah, botDari, wadahHidup } from '../inti.js';
+import { PAKET, S, beli, halaman, jadibot, kosong, pilihBot, rangka, tagihanBot, tanda, ubah, botDari, wadahHidup } from '../inti.js';
 
 /** Dipanggil saat isi siap; menampilkan rangka lalu hasil atau tombol muat ulang. */
 async function muatIsi(wadah, ambil, gambar) {
@@ -37,10 +37,12 @@ export async function daftarBot() {
 
 /** Halaman yang isinya hanya masuk akal kalau sudah ada bot. */
 function untukBot(judul, ket, gambar) {
-  if (!S.data.bot.length) return halaman(judul, ket, kosong('Buat bot dulu. Paket dibeli untuk satu nomor bot.'));
+  const list = jadibot();
+  if (!list.length) return halaman(judul, ket, S.data.bot.length ? panel(teks('h2', 'Bot utama tidak perlu paket'), teks('p', 'Paket dan tambahan hanya untuk jadibot, yaitu bot di nomor lain. Bot utama sudah aktif tanpa batas.'), el('div', {}, el('a', { className: 'tombol', href: '#/buat', textContent: 'Buat jadibot' }))) : kosong('Buat bot dulu. Paket dibeli untuk satu nomor bot.'));
+  if (!list.some((bot) => bot.nomor === S.bot)) S.bot = list[0].nomor;
   const wadah = el('div', { className: 'susun' });
   const segar = () => wadah.replaceChildren(...[gambar(botDari(S.bot))].flat().filter(Boolean));
-  halaman(judul, ket, pilihBot(S.data.bot, segar), wadah);
+  halaman(judul, ket, pilihBot(list, segar), wadah);
   segar();
 }
 export const paket = () => untukBot('Paket', 'Masa aktif paket baru ditambahkan ke sisa masa aktif yang masih berjalan.', (bot) => [
@@ -52,7 +54,7 @@ export const tambahan = () => untukBot('Tambahan', 'Kemampuan di luar paket bot.
 ], [teks('div', INFO.addon.harga, 'angka')]));
 
 export function tagihan() {
-  const voucher = el('form', { className: 'panel' }, teks('h2', 'Pakai voucher'), el('div', { className: 'dua' }, isian('kode-voucher', 'Kode voucher', { required: true, maxLength: 20, autocomplete: 'off' }), isian('nomor-voucher', 'Untuk nomor bot', { type: 'tel', value: S.bot || S.data.nomor, required: true })), el('div', {}, teks('button', 'Pakai voucher')));
+  const voucher = el('form', { className: 'panel' }, teks('h2', 'Pakai voucher'), el('div', { className: 'dua' }, isian('kode-voucher', 'Kode voucher', { required: true, maxLength: 20, autocomplete: 'off' }), isian('nomor-voucher', 'Untuk nomor bot', { type: 'tel', value: jadibot().some((bot) => bot.nomor === S.bot) ? S.bot : S.data.nomor, required: true })), el('div', {}, teks('button', 'Pakai voucher')));
   voucher.onsubmit = async (event) => {
     event.preventDefault();
     if (await ubah(event.submitter, 'voucher', { kode: nilai(voucher, 'kode-voucher'), nomor: nilai(voucher, 'nomor-voucher') }, 'Voucher berhasil dipakai.')) location.hash = '#/kendali';

@@ -893,7 +893,7 @@ export default {
 
     startWebServer({ handler: getJadibotRuntime().webHandler, logger: ctx.logger });
     adminServer = startJadibotAdminServer({ manager, logger: ctx.logger || null });
-    startBotCare(manager);
+    startBotCare(manager, ctx.getSock);
     await manager.restoreActive().catch(() => {});
     if (!expiryInterval) {
       expiryInterval = setInterval(() => {

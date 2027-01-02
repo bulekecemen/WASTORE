@@ -89,11 +89,11 @@ export function saveSection(jid, bagian, data) {
   } else throw new WebError('Bagian tidak dikenal.');
 }
 
-export function createGroupWeb({ manager, ownBot }) {
+export function createGroupWeb({ ownBot, instanceOf }) {
   const cache = new Map(); // nomor bot -> { at, groups }
 
   async function fetchGroups(record) {
-    const inst = manager.sockets.get(record.key);
+    const inst = instanceOf(record);
     if (!inst?.ready) throw new WebError('Bot harus menyala untuk mengatur grup.');
     const saved = cache.get(record.key);
     if (saved && Date.now() - saved.at < CACHE_MS) return saved.groups;
@@ -108,7 +108,7 @@ export function createGroupWeb({ manager, ownBot }) {
     return groups || {};
   }
 
-  const inScope = (record, fn) => runInScope(instanceScopeFor(record, manager.sockets.get(record.key)?.socket), fn);
+  const inScope = (record, fn) => runInScope(record.utama ? null : instanceScopeFor(record, instanceOf(record)?.socket), fn);
 
   async function target(number, { nomor, grup }) {
     const record = ownBot(number, nomor);
@@ -120,7 +120,7 @@ export function createGroupWeb({ manager, ownBot }) {
   async function list(number, nomor) {
     const record = ownBot(number, nomor);
     const groups = await fetchGroups(record);
-    const ids = collectBotIds(manager.sockets.get(record.key)?.socket);
+    const ids = collectBotIds(instanceOf(record)?.socket);
     return Object.entries(groups)
       .map(([id, meta]) => ({ id, nama: String(meta.subject || 'Grup tanpa nama'), anggota: meta.participants?.length || 0, admin: isBotGroupAdmin(meta.participants || [], ids) }))
       .sort((a, b) => Number(b.admin) - Number(a.admin) || a.nama.localeCompare(b.nama, 'id'));
@@ -151,7 +151,7 @@ export function createGroupWeb({ manager, ownBot }) {
   async function gate(number, { buka, ...query }) {
     const { record, jid } = await target(number, query);
     try {
-      await manager.sockets.get(record.key).socket.groupSettingUpdate(jid, buka === true ? 'not_announcement' : 'announcement');
+      await instanceOf(record).socket.groupSettingUpdate(jid, buka === true ? 'not_announcement' : 'announcement');
     } catch {
       throw new WebError('Gagal mengubah grup. Pastikan bot sudah jadi admin.', 502);
     }

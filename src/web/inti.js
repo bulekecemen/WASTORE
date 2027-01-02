@@ -22,6 +22,8 @@ export const STATUS = {
 export const PAKET = INFO.paket.map((paket) => ({ id: paket.id, judul: paket.nama, ket: paket.harga }));
 export const tanda = (label, warna = '') => teks('span', label, `tanda ${warna}`);
 export const tandaBot = (bot) => tanda(...(STATUS[bot.status] || [bot.status, '']));
+/** Jadibot saja, tanpa bot utama yang tidak memakai paket. */
+export const jadibot = () => S.data.bot.filter((bot) => !bot.utama);
 export const botDari = (nomor) => S.data?.bot.find((bot) => bot.nomor === nomor);
 export const rangka = () => [teks('small', 'Memuat.'), ...[1, 2, 3].map(() => el('div', { className: 'rangka', 'aria-hidden': 'true' }))];
 
@@ -156,6 +158,12 @@ export function beli(bot, paket = '') {
   });
 }
 export function kartuBot(bot, { kendali = true } = {}) {
+  if (bot.utama) {
+    return el('article', { className: 'panel' }, el('div', { className: 'baris ujung' }, teks('h2', bot.nama), tandaBot(bot)),
+      teks('p', `Bot utama${bot.telepon ? `, nomor ${bot.telepon}` : ''}. Selalu aktif dan tidak memakai paket.`),
+      bot.status === 'aktif' ? el('p', {}, 'Kirim ', teks('b', `${bot.prefix}menu`), ' ke nomor bot untuk mulai.') : catatan('Bot sedang menyambung ke WhatsApp. Kalau lama, periksa Console di panel server.', 'perlu'),
+      baris([['perintah', 'Perintah'], ['pengaturan', 'Pengaturan'], ['grup', 'Penjaga grup']].map(([id, nama]) => el('a', { className: 'tombol polos', href: `#/${id}`, textContent: nama }))));
+  }
   const berjalan = bot.sampai > S.data.sekarang;
   const kirim = (nama, sukses, body = {}) => (b) => ubah(b, nama, { nomor: bot.nomor, ...body }, sukses);
   const aksi = [];
@@ -187,7 +195,7 @@ export function pilihBot(list, saat) {
   if (list.length < 2) return null;
   const kotak = isian('pilih-bot', 'Bot', { tag: 'select', onchange: (event) => { S.bot = event.target.value; saat(); } });
   const select = kotak.querySelector('select');
-  select.append(...list.map((bot) => el('option', { value: bot.nomor, textContent: `${bot.nama} (${bot.nomor})` })));
+  select.append(...list.map((bot) => el('option', { value: bot.nomor, textContent: `${bot.nama} (${bot.utama ? 'bot utama' : bot.nomor})` })));
   select.value = S.bot;
   return kotak;
 }

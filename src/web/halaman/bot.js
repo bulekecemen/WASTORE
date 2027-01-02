@@ -90,14 +90,15 @@ export const siaran = () => halamanBot('Siaran status', 'Kirim status ke grup ya
   return [form, panel(el('div', { className: 'baris ujung' }, teks('h2', 'Riwayat'), tombol('Muat ulang', muat)), tabel(['Waktu', 'Teks', 'Terkirim', 'Gagal', 'Status'], atur.siaran.map((item, index) => [waktu(item.at), item.teks || 'Media', `${item.ok} dari ${item.total}`, String(item.gagal), item.selesai ? 'Selesai' : index === 0 && atur.mengirim ? 'Dikirim' : 'Terputus']), 'Belum ada siaran.'))];
 }, { online: true });
 
-export const sewa = () => halamanBot('Sewa grup', 'Bot keluar sendiri dari grup saat masa sewanya habis.', async (atur, simpan, bot, muat) => {
+export const sewa = () => halamanBot('Sewa grup', 'Catat masa sewa tiap grup. Bot mengingatkan grup sebelum masa sewanya habis.', async (atur, simpan, bot, muat) => {
   const list = (await jalankan(null, () => api(`grup?nomor=${atur.nomor}`))) || [];
   const pilih = isian('grup-sewa', 'Grup yang sudah diikuti bot', { tag: 'select' });
   pilih.querySelector('select').append(el('option', { value: '', textContent: 'Pilih grup' }), ...list.map((item) => el('option', { value: item.id, textContent: item.nama })));
   const form = el('form', { className: 'panel' }, teks('h2', 'Tambah sewa'), pilih, isian('link-sewa', 'Atau masuk lewat link undangan', { placeholder: 'https://chat.whatsapp.com/xxxx' }), isian('hari-sewa', 'Lama sewa (hari)', { type: 'number', min: 1, max: 365, value: 30, required: true }), el('div', {}, teks('button', 'Simpan sewa')));
   const kirim = async (body, button, sukses) => { if (await simpan('sewa', body, button, sukses)) await muat(); };
   form.onsubmit = (event) => { event.preventDefault(); void kirim({ grup: nilai(form, 'grup-sewa'), link: nilai(form, 'link-sewa').trim(), hari: Number(nilai(form, 'hari-sewa')) }, event.submitter, 'Masa sewa disimpan.'); };
-  return el('div', { className: 'dua' }, form, panel(teks('h2', 'Daftar sewa'), atur.sewa.length ? el('ul', { className: 'daftar' }, atur.sewa.map((item) => el('li', { className: 'rapat' }, teks('b', item.nama), teks('small', `Sampai ${waktu(item.sampai)}`),
+  const akhir = teks('p', atur.utama ? 'Bot utama tetap di grup setelah sewa habis, kecuali SEWA_AUTO_LEAVE=true di panel server.' : 'Bot keluar sendiri dari grup saat masa sewanya habis.');
+  return el('div', { className: 'dua' }, form, panel(teks('h2', 'Daftar sewa'), akhir, atur.sewa.length ? el('ul', { className: 'daftar' }, atur.sewa.map((item) => el('li', { className: 'rapat' }, teks('b', item.nama), teks('small', `Sampai ${waktu(item.sampai)}`),
     baris(tombol('Tambah 30 hari', (b) => kirim({ grup: item.grup, hari: 30 }, b, 'Masa sewa diperpanjang.')), tombol('Hapus masa sewa', async (b) => { if (confirm(`Hapus masa sewa ${item.nama}? Bot tetap di grup tanpa batas waktu.`) && (await simpan('sewa-hapus', { grup: item.grup }, b, 'Masa sewa dihapus.'))) await muat(); }, 'teks'))))) : teks('p', 'Belum ada grup sewa.')));
 }, { online: true });
 
@@ -111,6 +112,8 @@ export const reaksi = () => halamanBot('Reaksi saluran', 'Beri reaksi ke pesan s
 // ---------- Pengaturan ----------
 const TAB = ['Layanan', 'Nama dan watermark', 'Gaya menu', 'Jadwal sholat', 'Pesan', 'Cadangan', 'Reset'];
 const NAMA_PESAN = { mati: 'Perintah dimatikan', grup: 'Hanya melayani grup', pribadi: 'Hanya melayani chat pribadi', owner: 'Hanya melayani owner', kuota: 'Kuota harian habis', tarhim: '5 menit sebelum sholat', sholat: 'Waktu sholat tiba' };
+/** Bot utama diatur lewat panel server dan perintah owner untuk bagian selain ini. */
+const TAB_UTAMA = ['Layanan', 'Jadwal sholat', 'Pesan'];
 let tabAktif = TAB[0];
 
 export const pengaturan = () => halamanBot('Pengaturan', 'Pengaturan berlaku untuk bot yang dipilih saja.', (atur, simpan, bot, muat) => {
@@ -135,8 +138,8 @@ export const pengaturan = () => halamanBot('Pengaturan', 'Pengaturan berlaku unt
   const bagian = {
     Layanan: () => {
       const form = el('form', { className: 'panel' }, teks('h2', 'Siapa yang dilayani'), pilihan('mode', [{ id: 'semua', judul: 'Semua orang', ket: 'Di grup dan chat pribadi' }, { id: 'grup', judul: 'Hanya di grup' }, { id: 'pribadi', judul: 'Hanya chat pribadi' }, { id: 'owner', judul: 'Hanya saya', ket: 'Orang lain diabaikan' }], aturan.mode),
-        teks('h2', 'Tanda perintah'), pilihan('prefix', atur.daftarPrefix.map((id) => ({ id, judul: id, ket: `${id}menu` })), atur.prefix), teks('small', 'Tanda ini yang ditampilkan di menu. Tanda lain tetap dikenali bot.'), el('div', {}, teks('button', 'Simpan')));
-      form.onsubmit = (event) => { event.preventDefault(); void simpanAturan({ mode: nilai(form, 'mode'), prefix: nilai(form, 'prefix') }, event.submitter); };
+        ...(atur.utama ? [] : [teks('h2', 'Tanda perintah'), pilihan('prefix', atur.daftarPrefix.map((id) => ({ id, judul: id, ket: `${id}menu` })), atur.prefix), teks('small', 'Tanda ini yang ditampilkan di menu. Tanda lain tetap dikenali bot.')]), el('div', {}, teks('button', 'Simpan')));
+      form.onsubmit = (event) => { event.preventDefault(); void simpanAturan({ mode: nilai(form, 'mode'), prefix: nilai(form, 'prefix') || atur.prefix }, event.submitter); };
       return [form, panel(teks('h2', 'Otomatis'), el('div', {}, [['antiCall', 'Tolak telepon', 'Tolak panggilan masuk ke nomor bot.'], ['autoRead', 'Tandai dibaca', 'Tandai pesan masuk sebagai sudah dibaca.'], ['autoBio', 'Bio otomatis', 'Ganti bio nomor bot tiap 30 menit. Bio lamamu akan tertimpa.']].map(([id, nama, ket]) => saklar(nama, ket, aturan[id], (nyala, input) => simpanAturan({ [id]: nyala }, input)))))];
     },
     'Nama dan watermark': () => el('form', { className: 'panel', onsubmit: kirim('identitas', (f) => ({ nama: nilai(f, 'nama-bot'), footer: nilai(f, 'footer'), pack: nilai(f, 'pack'), pembuat: nilai(f, 'pembuat') }), async () => terima(await api('bot'))) },
@@ -159,8 +162,8 @@ export const pengaturan = () => halamanBot('Pengaturan', 'Pengaturan berlaku unt
         grup ? grup.node : catatan('Nyalakan bot dulu untuk memilih grup tujuan.', 'perlu'), el('div', {}, teks('button', 'Simpan jadwal sholat')));
     },
     Pesan: () => {
-      const form = el('form', { className: 'panel', onsubmit: kirim('pesan', (f) => Object.fromEntries(Object.keys(atur.pesanBawaan).map((id) => [id, nilai(f, `pesan-${id}`)]))) }, teks('h2', 'Pesan bot'),
-        Object.entries(atur.pesanBawaan).map(([id, bawaan]) => el('div', {}, isian(`pesan-${id}`, NAMA_PESAN[id] || id, { tag: 'textarea', value: atur.pesan[id] || bawaan, maxLength: 1000 }), tombol('Pakai bawaan', () => { form.querySelector(`#pesan-${id}`).value = bawaan; }, 'teks'))),
+      const form = el('form', { className: 'panel', onsubmit: kirim('pesan', (f) => Object.fromEntries(Object.keys(atur.pesanBawaan).map((id) => [id, f.querySelector(`#pesan-${id}`) ? nilai(f, `pesan-${id}`) : atur.pesan[id]]))) }, teks('h2', 'Pesan bot'),
+        Object.entries(atur.pesanBawaan).filter(([id]) => !atur.utama || ['mati', 'sholat', 'tarhim'].includes(id)).map(([id, bawaan]) => el('div', {}, isian(`pesan-${id}`, NAMA_PESAN[id] || id, { tag: 'textarea', value: atur.pesan[id] || bawaan, maxLength: 1000 }), tombol('Pakai bawaan', () => { form.querySelector(`#pesan-${id}`).value = bawaan; }, 'teks'))),
         catatan('Kata yang diganti otomatis: {botname} {user} {time} {date}. Khusus pesan sholat: {prayer} {city} {time} {botname}.'), el('div', {}, teks('button', 'Simpan semua pesan')));
       return form;
     },
@@ -177,8 +180,10 @@ export const pengaturan = () => halamanBot('Pengaturan', 'Pengaturan berlaku unt
     Reset: () => panel(teks('h2', 'Reset pengaturan'), teks('p', 'Nama, watermark, aturan, pesan, perintah, larangan, jadwal sholat, dan masa sewa grup kembali ke awal. Sesi WhatsApp, paket, dan pengaturan di tiap grup tidak dihapus.'),
       el('div', {}, tombol('Reset pengaturan', async (b) => { if (confirm('Reset semua pengaturan bot ini? Tindakan ini tidak bisa dibatalkan.') && (await simpan('reset', {}, b, 'Pengaturan direset.'))) await muat(); }, 'bahaya')))
   };
+  const daftarTab = atur.utama ? TAB_UTAMA : TAB;
   const tampil = async () => {
-    tab.replaceChildren(...TAB.map((nama) => el('button', { type: 'button', textContent: nama, 'aria-pressed': String(nama === tabAktif), onclick: () => { tabAktif = nama; void tampil(); } })));
+    if (!daftarTab.includes(tabAktif)) tabAktif = TAB[0];
+    tab.replaceChildren(...daftarTab.map((nama) => el('button', { type: 'button', textContent: nama, 'aria-pressed': String(nama === tabAktif), onclick: () => { tabAktif = nama; void tampil(); } })));
     wadah.replaceChildren(...[await bagian[tabAktif]()].flat().filter(Boolean));
   };
   void tampil();

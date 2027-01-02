@@ -11,6 +11,7 @@ import { PREFIXES } from '../prefix.js';
 import { DAFTAR_KOTA, jamKota, waktuSholat } from '../waktuSholat.js';
 import { ALWAYS_ON, MODES, PESAN, clearRules, inBot, readRules, saveRules } from './aturanBot.js';
 import { sniffProof } from './bukti.js';
+import { mainSections, readMainRules, setMainImage } from './botUtama.js';
 import { brandFor, cleanBotName, isTrialRecord } from './merekBot.js';
 import { isValidJbNumber } from './payment.js';
 import { WebError } from './webError.js';
@@ -45,14 +46,17 @@ async function shrinkImage(buffer) {
   }
 }
 
-export function createBotWeb({ manager, ownBot, groups, now, fetcher = (...args) => fetch(...args) }) {
+/** Bagian yang hanya ada di jadibot. */
+const ONLY_JADIBOT = new Set(['identitas', 'reset', 'pulihkan', 'log-bersih']);
+
+export function createBotWeb({ manager, ownBot, instanceOf, groups, now, fetcher = (...args) => fetch(...args) }) {
   const media = new Map(); // akun -> berkas siaran yang menunggu dikirim
   const running = new Set(); // bot yang sedang mengirim siaran
   const numberOf = (record) => record.number || record.key;
   const imagePath = (record) => path.join(config.jadibot.mediaDir || 'data/jadibot-media', numberOf(record), 'menu.jpg');
 
   function online(record) {
-    const inst = manager.sockets.get(record.key);
+    const inst = instanceOf(record);
     if (!inst?.ready) throw new WebError('Bot belum tersambung. Nyalakan bot dulu.');
     return inst.socket;
   }
@@ -60,10 +64,11 @@ export function createBotWeb({ manager, ownBot, groups, now, fetcher = (...args)
   function read(number, nomor) {
     const record = ownBot(number, nomor);
     const id = numberOf(record);
-    const rules = readRules(id);
+    const rules = { ...readRules(id), ...(record.utama ? readMainRules() : {}) };
     const off = new Set(rules.mati);
     return {
       nomor: id,
+      utama: Boolean(record.utama),
       nama: brandFor(record).botName,
       namaAsli: record.botName || '',
       prefix: record.prefix || config.jadibot.prefix,
@@ -84,11 +89,14 @@ export function createBotWeb({ manager, ownBot, groups, now, fetcher = (...args)
     };
   }
 
+  const setImage = (record, file, at) => (record.utama ? setMainImage(file, at) : db.setJbInstance(record.key, { menuImage: file, menuImageAt: at }));
+
   // ---------- Simpan per bagian ----------
   const sections = {
     aturan(record, data) {
       if (!MODES.includes(data.mode) || !['klasik', 'v2'].includes(data.gayaMenu)) throw new WebError('Pilihan tidak dikenal.');
-      if (!PREFIXES.includes(data.prefix)) throw new WebError('Prefix tidak dikenal.');
+      if (!record.utama && !PREFIXES.includes(data.prefix)) throw new WebError('Prefix tidak dikenal.');
+      if (record.utama) return mainSections.aturan(data);
       db.setJbInstance(record.key, { prefix: data.prefix });
       saveRules(numberOf(record), { mode: data.mode, gayaMenu: data.gayaMenu, antiCall: data.antiCall === true, autoRead: data.autoRead === true, autoBio: data.autoBio === true });
     },
@@ -124,6 +132,7 @@ export function createBotWeb({ manager, ownBot, groups, now, fetcher = (...args)
     larang(record, data) {
       const target = isValidJbNumber(data.target) || String(data.target || '').replace(/\D/g, '');
       if (!/^\d{8,20}$/.test(target)) throw new WebError('Nomor tidak valid.');
+      if (record.utama) return mainSections.larang(target, data.hapus === true);
       const { larang } = readRules(numberOf(record));
       if (data.hapus === true) return saveRules(numberOf(record), { larang: larang.filter((item) => item !== target) });
       if (larang.length >= 500) throw new WebError('Daftar larangan sudah penuh.');
@@ -131,7 +140,7 @@ export function createBotWeb({ manager, ownBot, groups, now, fetcher = (...args)
     },
     'gambar-hapus'(record) {
       fs.rmSync(path.join(ROOT, imagePath(record)), { force: true });
-      db.setJbInstance(record.key, { menuImage: '', menuImageAt: 0 });
+      setImage(record, '', 0);
     },
     async pinterest(record, data) {
       await saveImage(record, await pinImage(data.url));
@@ -159,10 +168,13 @@ export function createBotWeb({ manager, ownBot, groups, now, fetcher = (...args)
       }
       const known = await groups.fetchGroups(record);
       if (!Object.hasOwn(known, String(jid))) throw new WebError(data.link ? 'Bot menunggu persetujuan admin grup. Coba lagi setelah disetujui.' : 'Grup tidak ditemukan di bot ini.', 404);
+      const nama = String(known[jid].subject || 'Grup').slice(0, 100);
+      if (record.utama) return mainSections.sewa(jid, nama, days, now());
       const start = Math.max(now(), sewa[jid]?.sampai || 0);
-      saveRules(numberOf(record), { sewa: { ...sewa, [jid]: { nama: String(known[jid].subject || 'Grup').slice(0, 100), sampai: start + days * DAY_MS } } });
+      saveRules(numberOf(record), { sewa: { ...sewa, [jid]: { nama, sampai: start + days * DAY_MS } } });
     },
     'sewa-hapus'(record, data) {
+      if (record.utama) return mainSections['sewa-hapus'](String(data.grup));
       const sewa = { ...readRules(numberOf(record)).sewa };
       delete sewa[String(data.grup)];
       saveRules(numberOf(record), { sewa });
@@ -222,6 +234,7 @@ export function createBotWeb({ manager, ownBot, groups, now, fetcher = (...args)
   async function save(number, bagian, { nomor, ...data }) {
     const record = ownBot(number, nomor);
     if (!Object.hasOwn(sections, bagian)) throw new WebError('Bagian tidak dikenal.', 404);
+    if (record.utama && ONLY_JADIBOT.has(bagian)) throw new WebError('Bagian ini tidak berlaku untuk bot utama.');
     await sections[bagian](record, data, number);
     flushDatabase();
     return read(number, nomor);
@@ -234,7 +247,7 @@ export function createBotWeb({ manager, ownBot, groups, now, fetcher = (...args)
     const image = await shrinkImage(buffer);
     fs.mkdirSync(path.dirname(path.join(ROOT, file)), { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(ROOT, file), image, { mode: 0o600 });
-    db.setJbInstance(record.key, { menuImage: file, menuImageAt: now() });
+    setImage(record, file, now());
   }
   async function uploadImage(number, nomor, buffer) {
     await saveImage(ownBot(number, nomor), buffer);
@@ -278,6 +291,7 @@ export function createBotWeb({ manager, ownBot, groups, now, fetcher = (...args)
   // ---------- Cadangan ----------
   function backup(number, nomor) {
     const record = ownBot(number, nomor);
+    if (record.utama) throw new WebError('Cadangan bot utama dikirim lewat perintah !backup.');
     const id = numberOf(record);
     const { mode, antiCall, autoRead, autoBio, gayaMenu, mati, larang, pesan, sholat } = readRules(id);
     return {
@@ -332,6 +346,7 @@ export function createBotWeb({ manager, ownBot, groups, now, fetcher = (...args)
   // ---------- Log ----------
   function logs(number, nomor) {
     const record = ownBot(number, nomor);
+    if (record.utama) return [];
     const id = numberOf(record);
     const file = path.join(manager.logsRoot, `${id.replace(/\D/g, '')}.log`);
     if (!fs.existsSync(file)) return [];

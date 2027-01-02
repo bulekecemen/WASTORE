@@ -2,7 +2,7 @@
 /** Beranda, Kendali, Buat bot, dan Profil. */
 import { INFO, api, baris, catatan, contohMenu, el, isian, isianSandi, jalankan, karcis, nilai, panel, pesan, pilihan, saklar, samar, tabel, teks, tombol, waktu } from '../alat.js';
 import { aturEfek, efekHidup, hujan } from '../gerak.js';
-import { PAKET, S, botDari, drafBaru, halaman, hitung, kartuBot, keluar, kosong, pilihBot, terima, ubah, wadahHidup, STATUS, tanda, tandaBot } from '../inti.js';
+import { PAKET, S, botDari, drafBaru, halaman, hitung, jadibot, kartuBot, keluar, kosong, pilihBot, terima, ubah, wadahHidup, STATUS, tanda, tandaBot } from '../inti.js';
 
 const ribu = (angka) => Number(angka).toLocaleString('id-ID');
 
@@ -27,6 +27,11 @@ function sisa(ms) {
 function karcisBot(bot, data) {
   const isiUkur = el('i');
   isiUkur.style.width = `${Math.min(100, (bot.hariIni / INFO.kuota) * 100)}%`;
+  if (bot.utama) {
+    const utama = karcis([tandaBot(bot), teks('h2', bot.nama), bot.telepon && teks('small', samar(bot.telepon)), teks('p', `${ribu(bot.hariIni)} perintah hari ini`)], [teks('small', 'Masa aktif'), teks('b', 'Tanpa batas')], 'besar');
+    utama.prepend(hujan());
+    return utama;
+  }
   const aktif = bot.sampai > data.sekarang;
   const [jumlah, satuan] = aktif ? sisa(bot.sampai - data.sekarang) : ['0', 'hari'];
   const node = karcis([tandaBot(bot), teks('h2', bot.nama), teks('small', samar(bot.nomor)), el('div', { className: 'ukur' }, isiUkur), teks('small', `${ribu(bot.hariIni)} dari ${ribu(INFO.kuota)} perintah hari ini`)],
@@ -45,7 +50,7 @@ export function beranda() {
     hasil.push(karcisBot(bot, data));
     const perlu = data.bot.filter((item) => STATUS[item.status]?.[1] === 'perlu' || item.order);
     if (perlu.length) hasil.push(teks('h2', 'Selesaikan dulu'), ...perlu.map((item) => kartuBot(item, { kendali: false })));
-    hasil.push(el('div', { className: 'timpang' }, panel(teks('h2', 'Perintah dipakai minggu ini'), grafik(bot.pakai.harian, (hari) => hari.jumlah), teks('small', 'Kuota kembali penuh setiap pukul 00.00 WIB.')),
+    hasil.push(el('div', { className: 'timpang' }, panel(teks('h2', 'Perintah dipakai minggu ini'), grafik(bot.pakai.harian, (hari) => hari.jumlah), !bot.utama && teks('small', 'Kuota kembali penuh setiap pukul 00.00 WIB.')),
       panel(teks('h2', 'Paling sering'), bot.pakai.teratas.length
         ? el('ul', { className: 'daftar' }, bot.pakai.teratas.map(({ nama, jumlah }) => el('li', { className: 'baris ujung' }, teks('b', `!${nama}`), teks('span', `${ribu(jumlah)} kali`))))
         : teks('p', `Belum ada. Kirim ${bot.prefix}menu ke nomor bot untuk mencoba.`))));
@@ -61,7 +66,8 @@ export function kendali() {
   const log = el('div', { className: 'log', tabIndex: 0, role: 'log', 'aria-label': 'Log aktivitas bot' });
   const wadahLog = el('div', { className: 'susun' });
   const muatLog = async (button) => {
-    if (!S.bot) return;
+    wadahLog.hidden = Boolean(botDari(S.bot)?.utama);
+    if (!S.bot || wadahLog.hidden) return;
     const list = await jalankan(button, () => api(`log?nomor=${S.bot}`));
     if (!list) return;
     log.replaceChildren(...(list.length ? list.map((item) => el('div', { className: item.level }, el('time', {}, new Date(item.at).toLocaleTimeString('id-ID')), ` ${item.pesan}`)) : ['Belum ada catatan.']));
@@ -71,12 +77,13 @@ export function kendali() {
     return list.map((bot) => kartuBot(bot));
   };
   const hidup = wadahHidup(() => S.data.bot, gambar);
-  if (S.data.bot.length) {
-    const pilih = pilihBot(S.data.bot, () => void muatLog());
+  if (jadibot().length) {
+    if (!jadibot().some((bot) => bot.nomor === S.bot)) S.bot = jadibot()[0].nomor;
+    const pilih = pilihBot(jadibot(), () => void muatLog());
     wadahLog.append(panel(el('div', { className: 'baris ujung' }, teks('h2', 'Catatan aktivitas'), baris(tombol('Muat ulang', muatLog), tombol('Bersihkan', async (b) => { if (await jalankan(b, () => api('atur/log-bersih', { nomor: S.bot }))) void muatLog(); }))), pilih || '', log));
     void muatLog();
   }
-  halaman('Kendali', `${S.data.bot.length} dari ${INFO.maksBot} bot terpakai.`, baris(el('a', { className: 'tombol', href: '#/buat', textContent: 'Buat bot baru' })), hidup, wadahLog);
+  halaman('Kendali', `${jadibot().length} dari ${INFO.maksBot} jadibot terpakai.`, baris(el('a', { className: 'tombol', href: '#/buat', textContent: 'Buat bot baru' })), hidup, wadahLog);
   hitung();
 }
 
@@ -129,7 +136,8 @@ export function buat() {
 }
 
 export function profil() {
-  const { akun, nomor, bot, sekarang } = S.data;
+  const { akun, nomor, sekarang } = S.data;
+  const bot = jadibot();
   const aktif = bot.filter((item) => item.sampai > sekarang);
   const kirim = (jalur, ambil, sukses) => (event) => {
     event.preventDefault();

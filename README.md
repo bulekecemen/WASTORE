@@ -170,6 +170,8 @@ JADIBOT_WEB_URL=https://bot.domain.com
 | Akun | Profil (termasuk sakelar Efek gerak), Semua bot, API |
 | Admin | Panel Admin, hanya untuk owner dan admin |
 
+Nomor di `OWNER_NUMBERS` langsung mendapat **bot utama** di Beranda tanpa membuat bot: pemakaian, perintah, gambar menu, mode, larangan, penjaga grup, sewa, siaran, dan jadwal sholat. Setelannya sama dengan perintah owner di chat (`!ban`, `!anticall`, `!onlygc`, `!addsewa`, dan lainnya). Nama, tanda perintah, dan watermark bot utama tetap diatur di panel server. Admin yang bukan owner tidak mendapat bot utama.
+
 Lonceng di kanan atas berisi fitur baru (`FITUR_BARU` di `src/pembaruan.js`), maintenance yang sedang aktif (`!maintenance on`), dan pengumuman dari Panel Admin. Perbaikan kecil dan catatan commit tidak ditampilkan.
 | Belum tersedia | Music & Canvas, Store Menu (Pterodactyl), AI Agent |
 

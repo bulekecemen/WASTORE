@@ -74,6 +74,9 @@ function requested(ctx, interaction) {
   return menu ? { menu: menu.key } : { cmd: canonical(name) };
 }
 
+/** Nama utama perintah yang dituju sebuah pesan atau tombol, atau ''. */
+export const requestedCommand = (ctx, interaction = null) => requested(ctx, interaction).cmd || '';
+
 /** Dipakai proses tanpa perintah: jawaban game yang sedang berjalan dan fitur otomatis grup. */
 export function isFeatureClosed(ctx, name) {
   if (ctx.isOwner) return false;
