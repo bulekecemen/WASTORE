@@ -320,6 +320,14 @@ export function validateProviderQtyValue(step, rawValue) {
 /**
  * Validasi input user untuk satu langkah form.
  */
+const OPERATOR = /\b(pulsa|telkomsel|simpati|kartu as|by\.?u|indosat|im3|xl|axis|tri|three|smartfren)\b/i;
+/** Tujuannya nomor HP: dari kategori, label isian, atau nama operator. Kategori di katalog tidak selalu bernama "Pulsa". */
+function usesPhone(row, step) {
+  const category = getItemCategory(row);
+  if (['pulsa', 'data', 'ewallet'].includes(category) || /\b(hp|telepon|telp|ponsel|whatsapp|phone)\b/i.test(step.label)) return true;
+  return !['game', 'tagihan', 'smm'].includes(category) && OPERATOR.test(`${row.category || ''} ${row.productName || ''} ${row.displayName || ''}`);
+}
+
 export function parseFieldInput(row, step, rawValue) {
   const value = String(rawValue ?? '').trim();
   const req = getFormRequirements(row);
@@ -357,8 +365,12 @@ export function parseFieldInput(row, step, rawValue) {
     const pair = value.match(/^(\d{4,})\s*\(\s*\d+\s*\)$/);
     if (pair && req.steps.some((item) => item.kind === 'zone')) return { ok: true, value: pair[1] };
     // Penyedia pulsa dan e-wallet memakai awalan 08, bukan +62.
-    const phone = value.replace(/[\s().-]/g, '');
-    if (/^(\+?62|0)8\d{7,11}$/.test(phone) && (['pulsa', 'data', 'ewallet'].includes(getItemCategory(row)) || /\b(hp|telepon|telp|ponsel|whatsapp|phone)\b/i.test(step.label))) return { ok: true, value: phone.replace(/^\+?62/, '0') };
+    if (!req.isSmm && usesPhone(row, step)) {
+      const phone = value.replace(/[\s().-]/g, '');
+      if (/^(\+?62|0)?8\d{7,11}$/.test(phone)) return { ok: true, value: phone.replace(/^(\+?62|0)?8/, '08') };
+      // Nomor yang jelas keliru ditolak sebelum dibayar, bukan setelah gagal di penyedia.
+      if (getItemCategory(row) === 'pulsa' && !/^\+?\d{9,15}$/.test(phone)) return { ok: false, message: 'Nomor HP tidak valid. Contoh: 081234567890.' };
+    }
   }
 
   // target dan field teks lain.

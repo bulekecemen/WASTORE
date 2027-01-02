@@ -10582,6 +10582,14 @@ await test('panel web 24: pesanan lunas yang gagal di penyedia punya alasan dan 
   assert.deepEqual(['6281234567890', '+62 812-3456-7890', '081234567890'].map((value) => target(rows[0], value)), Array(3).fill('081234567890'));
   assert.deepEqual([target(rows[1], '12345678 (9012)'), target(rows[1], '12345678(9012)'), target(rows[1], '6281234567890')], ['12345678', '12345678', '6281234567890'], 'User ID game tidak diubah menjadi nomor HP');
 
+  assert.equal(target(rows[0], '81234567890'), '081234567890', 'angka 0 di depan dilengkapi');
+  assert.equal(parseFieldInput(rows[0], step(rows[0], 'target'), '12345').ok, false);
+  const plain = (category, product, value) => {
+    const [row] = normalizeCatalog({ data: [{ id: 1, name: category, products: [{ id: 1, name: product, variants: [{ id: 1, name: '10', price: 1000, order_process: 'h2h', required_fields: [{ key: 'note', label: 'User ID' }] }] }] }] });
+    return target(row, value);
+  };
+  for (const [category, product] of [['PPOB', 'Telkomsel 10K'], ['Indosat', 'IM3'], ['Umum', 'Three 5K'], ['E-Wallet', 'DANA']]) assert.equal(plain(category, product, '6281234567890'), '081234567890', `${category} ${product}`);
+  assert.deepEqual([plain('PLN', 'Token PLN', '81234567890'), plain('Game', 'Free Fire', '81234567890')], ['81234567890', '81234567890'], 'nomor meter dan ID game tidak diubah');
   const bills = new Map();
   const made = new Map();
   let refuse = '';
