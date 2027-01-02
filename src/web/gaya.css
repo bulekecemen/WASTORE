@@ -105,6 +105,8 @@ button.baris-grup:hover:enabled{background:var(--latar);filter:none}
 .pilih b{display:block}
 .pilih input:checked+span{background:var(--muda);border-color:var(--hijau);box-shadow:inset 0 0 0 1px var(--hijau)}
 .pilih input:focus-visible+span{outline:3px solid var(--hijau);outline-offset:2px}
+.tema img{width:100%;height:auto;border-radius:9px;margin-bottom:8px}
+.tema span{padding:8px}
 .setuju{display:flex;gap:12px;align-items:flex-start;font-weight:500;margin:0}
 .setuju input{width:21px;height:21px;flex:none;accent-color:var(--hijau);margin:2px 0}
 .saklar{display:flex;gap:16px;justify-content:space-between;align-items:center;margin:0;padding:11px 0;border-bottom:1px solid var(--garis);font-weight:500;cursor:pointer}

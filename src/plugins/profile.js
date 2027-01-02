@@ -2,13 +2,18 @@ import crypto from 'node:crypto';
 import config from '../../config.js';
 import { userJidOf } from '../helpers.js';
 import { getDatabase } from '../migrasi/compat/lib/database.js';
+import { loadCanvas } from '../services/canvas.js';
+import { activitySummary } from '../services/groupSecurity.js';
+import { TEMA, TEMA_BAWAAN, renderChampions } from '../services/kartuJuara.js';
+import { getExtra, updateExtra } from '../services/penjagaGrup.js';
+import db from '../db.js';
 import { parseGroupCommand, resolveMember, userPart } from '../services/groupStore.js';
 import { renderProfileCard } from '../services/profileCard.js';
 import { fetchAvatar } from '../services/welcomeCard.js';
 
 /** Kartu profil, peringkat pemain, dan kode undangan (referral). */
 
-const COMMANDS = new Set(['profil', 'podium', 'referral']);
+const COMMANDS = new Set(['profil', 'podium', 'topglobal', 'temajuara', 'referral']);
 const EXP_PER_LEVEL = 10_000;
 const REFERRAL_KOIN = 1000;
 const MAX_INVITES = 50;
@@ -59,6 +64,57 @@ function showPodium(ctx, [kind = '']) {
   return ctx.sendText(`*🏆 Podium ${field === 'koin' ? 'Koin' : 'Level'}*\n\n${lines.join('\n')}\n\nLihat juga: *${config.bot.prefix}podium ${field === 'koin' ? 'level' : 'koin'}*`);
 }
 
+const mask = (id) => `${String(id).slice(0, 4)}****${String(id).slice(-3)}`;
+const KIND = { level: ['Level tertinggi', 'exp'], koin: ['Koin terbanyak', 'koin'], chat: ['Paling aktif 7 hari', ''] };
+
+/** Peringkat dari semua grup dan chat bot ini. */
+export function globalRanking(kind) {
+  const store = getDatabase();
+  const nameOf = (id, name) => (name && name !== 'Unknown' ? name : mask(id));
+  if (kind === 'chat') {
+    const totals = new Map();
+    for (const jid of Object.keys(db.listGroups() || {})) for (const { key, count } of activitySummary(jid, 7).top) totals.set(key, (totals.get(key) || 0) + count);
+    return [...totals].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([id, count]) => ({ id, nama: nameOf(id, store.getUser(`${id}@s.whatsapp.net`)?.name), nilai: `${number(count)} pesan` }));
+  }
+  const field = KIND[kind][1];
+  return store.getTopUsers(field, 10).filter((user) => Number(user[field]) > 0).map((user) => {
+    const id = String(user.number || user.jid || '').replace(/@.*/, '');
+    return { id, nama: nameOf(id, user.name), nilai: kind === 'koin' ? `${number(user.koin)} koin` : `Level ${levelOf(user.exp)}` };
+  });
+}
+
+async function showTopGlobal(ctx, [input = '']) {
+  const p = config.bot.prefix;
+  const kind = Object.hasOwn(KIND, input.toLowerCase()) ? input.toLowerCase() : 'level';
+  const list = globalRanking(kind);
+  if (!list.length) return ctx.sendText(`ℹ️ Belum ada pemain di peringkat ${kind}.`);
+  const [title] = KIND[kind];
+  const others = Object.keys(KIND).filter((item) => item !== kind).map((item) => `*${p}topglobal ${item}*`).join(' atau ');
+  const medals = ['🥇', '🥈', '🥉'];
+  const text = `*🏆 TOP GLOBAL*\n${title} di semua grup bot ini\n\n${list.map((item, i) => `${medals[i] || `${i + 1}.`} *${item.nama}*: ${item.nilai}`).join('\n')}\n\nLihat juga: ${others}`;
+  const card = await (async () => {
+    if (!(await loadCanvas())) return null;
+    const photos = await Promise.all(list.slice(0, 3).map((item) => fetchAvatar(ctx.sock, [`${item.id}@s.whatsapp.net`])));
+    const tema = (ctx.isGroup && getExtra(ctx.jid).temaJuara) || TEMA_BAWAAN;
+    return renderChampions({ tema, judul: 'Top Global', ket: `${title}, ${config.bot.name}`, pemain: list.map((item, i) => ({ ...item, foto: photos[i] })) });
+  })().catch((error) => {
+    ctx.logger?.warn?.({ error: error.message }, 'Kartu Top Global gagal dibuat');
+    return null;
+  });
+  return card ? ctx.sendImage(card, text) : ctx.sendText(text);
+}
+
+function handleTheme(ctx, [input = '']) {
+  if (!ctx.isGroup) return ctx.sendText('ℹ️ Perintah ini hanya untuk grup.');
+  const p = config.bot.prefix;
+  const choice = input.toLowerCase();
+  const list = Object.entries(TEMA).map(([id, { nama }]) => `• *${id}*: ${nama}`).join('\n');
+  if (!Object.hasOwn(TEMA, choice)) return ctx.sendText(`*🎨 Tema Top Global*\nTema grup ini: *${getExtra(ctx.jid).temaJuara || TEMA_BAWAAN}*\n\n${list}\n\nGanti (admin grup): *${p}temajuara api*`);
+  if (!ctx.isAdmin) return ctx.sendText('❌ Perintah ini khusus admin grup.');
+  updateExtra(ctx.jid, { temaJuara: choice });
+  return ctx.sendText(`✅ Tema Top Global grup ini: *${TEMA[choice].nama}*. Lihat hasilnya: *${p}topglobal*`);
+}
+
 function handleReferral(ctx, [input = '']) {
   const store = getDatabase();
   const jid = userJidOf(ctx);
@@ -87,11 +143,11 @@ function handleReferral(ctx, [input = '']) {
   return ctx.sendText(`✅ Kode diterima. Kamu dan pengundangmu mendapat *${number(REFERRAL_KOIN)} koin*.`);
 }
 
-const HANDLERS = { profil: showProfile, podium: showPodium, referral: handleReferral };
+const HANDLERS = { profil: showProfile, podium: showPodium, topglobal: showTopGlobal, temajuara: handleTheme, referral: handleReferral };
 
 export default {
   name: 'profile',
-  description: 'Profil pemain, podium, dan referral.',
+  description: 'Profil pemain, podium, Top Global, dan referral.',
   commands: [...COMMANDS],
 
   async onMessage(ctx, { text }) {

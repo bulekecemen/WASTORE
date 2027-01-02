@@ -9203,6 +9203,124 @@ await test('panel web 5: admin terbatas, peran, dan blokir akun', async () => {
   }
 });
 
+await test('panel web 6: Anti Audio HF menindak audio melengking saja', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { isPiercing, loudestHigh, measureAudio } = await import('../src/services/audioTajam.js');
+  const { clearSoundHistory, findSound, soundHistory } = await import('../src/services/penjagaAudio.js');
+  const { updateExtra } = await import('../src/services/penjagaGrup.js');
+  const rate = 32_000;
+  const tone = (parts, seconds = 2) => Int16Array.from({ length: rate * seconds }, (_, i) => 32_767 * parts.reduce((sum, [hz, gain]) => sum + gain * Math.sin((2 * Math.PI * hz * i) / rate), 0));
+  const check = (parts) => isPiercing(loudestHigh(tone(parts)));
+  assert.equal(check([[13_000, 0.6]]), true);
+  assert.equal(check([[300, 0.6], [2500, 0.2]]), false, 'suara biasa');
+  assert.equal(check([[200, 0.8], [9000, 0.18]]), false, 'musik keras dengan simbal');
+  assert.equal(check([[13_000, 0.02]]), false, 'melengking tetapi pelan');
+  const mixed = tone([[300, 0.3]], 6);
+  mixed.set(tone([[12_000, 0.7]], 1), rate * 4);
+  const found = loudestHigh(mixed);
+  assert.equal(isPiercing(found) && found.detik >= 4 && found.detik < 5, true, 'lengkingan di tengah audio tetap ditemukan');
+  assert.equal(isPiercing(loudestHigh(new Int16Array(10))), false);
+  assert.ok(findSound({ audioStickerMessage: { message: { stickerMessage: { audioMessage: { url: 'x' } } } } }));
+  assert.equal(findSound({ stickerMessage: {} }), null);
+
+  let sharp;
+  try {
+    sharp = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=13000:d=2', '-af', 'volume=12dB', '-c:a', 'libopus', '-f', 'ogg', 'pipe:1'], { maxBuffer: 1e7 });
+  } catch {
+    return; // Tanpa FFmpeg, bagian berikut tidak bisa diuji.
+  }
+  assert.equal(isPiercing(await measureAudio(sharp)), true);
+  db.setGroup(GROUP_JID, {});
+  const savedHistory = soundHistory();
+  clearSoundHistory();
+  const calls = [];
+  const send = async (options, text, message, buffer) => {
+    const start = sent.length;
+    const ctx = makeGroupCtx(options);
+    ctx.sock = { user: { id: GROUP_BOT }, sendMessage: async (to, payload) => calls.push(payload), groupParticipantsUpdate: async () => {} };
+    ctx.message = { key: { id: 'hf' }, message: message || { conversation: text } };
+    ctx.downloadMedia = async () => buffer;
+    await plugins.groupExtra.onMessage(ctx, { text });
+    return allTextSince(start);
+  };
+  const admin = { sender: GROUP_ADMIN, admin: true };
+  const voice = { audioMessage: { mimetype: 'audio/ogg' } };
+  const settle = async (count) => { for (let i = 0; i < 100 && soundHistory().length < count; i += 1) await sleep(30); await sleep(20); };
+  await send({}, '', voice, sharp);
+  await sleep(50);
+  assert.equal(soundHistory().length, 0, 'mati sebelum dinyalakan');
+  assert.match(await send(admin, '!antiaudiohf on'), /aktif/);
+  assert.match(await send(admin, '!antiaudiohf batas 5'), /antara -40 dan -6/);
+  assert.match(await send(admin, '!antiaudiohf batas -20'), /-20 dB/);
+  await send({}, '', voice, sharp);
+  await settle(1);
+  assert.ok(calls.some((item) => item.delete), 'audio dihapus');
+  assert.equal(soundHistory()[0].keputusan, 'dihapus');
+  await send({}, '', voice, Buffer.from('bukan audio'));
+  await settle(2);
+  assert.equal(soundHistory()[0].keputusan, 'gagal', 'berkas rusak dicatat, tidak ditindak');
+  calls.length = 0;
+  await send(admin, '', voice, sharp);
+  await sleep(50);
+  assert.equal(calls.length, 0, 'admin tidak diperiksa');
+  assert.match(await send(admin, '!antiaudiohf riwayat'), /dihapus/);
+  updateExtra(GROUP_JID, { antiaudiohf: false });
+  db.setSetting('audiohf.riwayat', savedHistory);
+  db.setGroup(GROUP_JID, {});
+});
+
+await test('panel web 7: Top Global, tema per grup, dan halaman webnya', async () => {
+  const { TEMA, renderChampions } = await import('../src/services/kartuJuara.js');
+  const { globalRanking } = await import('../src/plugins/profile.js');
+  const { getDatabase } = await import('../src/migrasi/compat/lib/database.js');
+  const { runInScope } = await import('../src/services/scope.js');
+  const { recordActivity } = await import('../src/services/groupSecurity.js');
+  const number = '6287700002061';
+  const store = (fn) => runInScope({ key: number }, fn);
+  store(() => {
+    for (const [id, name, exp, koin] of [['6281200000001', 'Budi', 95_000, 5], ['6281200000002', 'Ani', 125_000, 900], ['6281200000003', '', 15_000, 0]]) getDatabase().setUser(`${id}@s.whatsapp.net`, { name, exp, koin });
+    for (const jid of ['11@g.us', '22@g.us']) for (let i = 0; i < 3; i += 1) recordActivity(jid, '6281200000001');
+    recordActivity('22@g.us', '6281200000009');
+    assert.deepEqual(globalRanking('level').map((item) => [item.nama, item.nilai]), [['Ani', 'Level 13'], ['Budi', 'Level 10'], ['6281****003', 'Level 2']]);
+    assert.deepEqual(globalRanking('chat').map((item) => [item.nama, item.nilai]), [['Budi', '6 pesan'], ['6281****009', '1 pesan']], 'pesan dijumlahkan dari semua grup');
+    assert.equal(globalRanking('koin').length, 2);
+  });
+  assert.equal(globalRanking('level').some((item) => item.nama === 'Ani' && item.nilai === 'Level 13'), false, 'data jadibot tidak bercampur dengan bot utama');
+
+  const card = await renderChampions({ tema: 'tidak-ada', judul: 'Uji', ket: '', pemain: [{ nama: '🔥'.repeat(40), nilai: 'x'.repeat(80) }] });
+  if (card) {
+    assert.deepEqual([card[0], card[1]], [0xff, 0xd8]);
+    const sizes = new Set();
+    for (const tema of Object.keys(TEMA)) sizes.add((await renderChampions({ tema, judul: 'Uji', ket: tema, pemain: [{ nama: 'A', nilai: '1' }] })).length);
+    assert.equal(sizes.size, Object.keys(TEMA).length, 'setiap tema berbeda');
+  }
+  db.setGroup(GROUP_JID, {});
+  const run = async (options, text) => {
+    const start = sent.length;
+    await plugins.profile.onMessage(makeGroupCtx(options), { text });
+    return allTextSince(start);
+  };
+  assert.match(await run({}, '!temajuara api'), /khusus admin/);
+  assert.match(await run({ sender: GROUP_ADMIN, admin: true }, '!temajuara api'), /Api/);
+  assert.match(await run({}, '!temajuara'), /Tema grup ini: \*api\*/);
+
+  const web = await openJbWeb();
+  try {
+    const call = web.client('10.0.1.61');
+    const image = await call('/tema-juara?tema=api');
+    assert.equal(image.status, card ? 200 : 404);
+    assert.equal((await call('/tema-juara?tema=__proto__')).status, 404);
+    await call.login(number);
+    db.setJbInstance(number, { number, ownerJid: `${number}@s.whatsapp.net`, status: 'PENDING' });
+    store(() => db.setSetting('audiohf.riwayat', [{ at: 1, grup: '11@g.us', db: -12, keputusan: 'dihapus' }]));
+    assert.equal((await call(`/api/audio-hf?nomor=${number}`)).json[0].db, -12);
+    assert.equal((await call('/api/audio-hf?nomor=6287700002062')).status, 404);
+  } finally {
+    await web.close();
+    db.setGroup(GROUP_JID, {});
+  }
+});
+
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
   assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
   for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');

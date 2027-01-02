@@ -257,6 +257,8 @@ export const FEATURE_GROUPS = [
       { cmd: 'antispam', desc: 'Blokir pesan beruntun: !antispam on/off' },
       { cmd: 'antitagsw', desc: 'Blokir tag grup di status: !antitagsw on/off' },
       { cmd: 'antijudol', desc: 'Blokir promosi judi online: !antijudol on/off' },
+      { cmd: 'antiaudiohf', desc: 'Blokir audio melengking: !antiaudiohf on/off/batas/riwayat' },
+      { cmd: 'temajuara', desc: 'Tema kartu Top Global: !temajuara <nama>' },
       { cmd: 'autosticker', desc: 'Foto otomatis jadi stiker: !autosticker on/off' },
       { cmd: 'notifgrup', desc: 'Kabar admin baru/turun: !notifgrup on/off' },
       { cmd: 'autoreply', desc: 'Balasan otomatis: !autoreply add <kata> | <balasan>' },
@@ -476,6 +478,7 @@ export const FEATURE_GROUPS = [
     commands: [
       { cmd: 'profil', desc: 'Kartu profil: !profil [@user]' },
       { cmd: 'podium', desc: 'Peringkat pemain: !podium level/koin' },
+      { cmd: 'topglobal', desc: 'Kartu juara semua grup: !topglobal level/koin/chat' },
       { cmd: 'referral', desc: 'Kode undangan: !referral [kode]' }
     ]
   },

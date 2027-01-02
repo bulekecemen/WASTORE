@@ -14,6 +14,7 @@ import { formatRupiah, loadMenuImage } from '../../helpers.js';
 import { PEMBARUAN } from '../../pembaruan.js';
 import { getAccess } from '../aksesBot.js';
 import { runInScope } from '../scope.js';
+import { TEMA, sampleChampions } from '../kartuJuara.js';
 import { renderQrPng } from '../qrImage.js';
 import { PROOF_MAX_BYTES, saveProof, sendProofToOwners, sniffProof } from './bukti.js';
 import { SELF_STOP, keyFromJid } from './manager.js';
@@ -404,6 +405,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     // Beberapa perintah dari tiap menu untuk pita berjalan.
     contoh: publicMenus().flatMap(({ perintah }) => perintah.slice(0, 2).map(({ cmd }) => cmd)),
     maksBot: MAX_BOTS,
+    tema: Object.entries(TEMA).map(([id, { nama }]) => ({ id, nama })),
     // Teks bawaan ditulis untuk chat; di web buktinya dikirim lewat tombol.
     caraBayar: config.jadibot.manualInstructions.replace(/ di chat ini/gi, ' lewat tombol di bawah')
   });
@@ -430,6 +432,10 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       nomor: maskNumber(record.number || record.key), nama: brandFor(record).botName, menyala: Boolean(manager.sockets.get(record.key)?.ready), perintah: readUse(record.number || record.key, at).harian.at(-1).jumlah
     })).sort((a, b) => Number(b.menyala) - Number(a.menyala) || b.perintah - a.perintah);
   }
+
+  const samples = new Map();
+  /** Pratinjau tema hanya digambar sekali. */
+  const themeSample = (tema) => samples.get(tema) || samples.set(tema, sampleChampions(tema)).get(tema);
 
   let changes = { at: 0, list: [] };
   /** Riwayat commit; tanpa git, memakai catatan pembaruan bawaan. */
@@ -499,6 +505,10 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
         }
         if (route === '/api/pembaruan') return send(200, await changelog());
         if (route === '/api/perintah') return send(200, publicMenus());
+        if (route === '/tema-juara') {
+          const image = Object.hasOwn(TEMA, query.tema) ? await themeSample(query.tema) : null;
+          return image ? send(200, image, 'image/jpeg', cache) : send(404, '', 'text/plain');
+        }
         if (route === '/gambar') {
           const image = loadMenuImage();
           return image ? send(200, image, sniffProof(image) || 'application/octet-stream', cache) : send(404, '', 'text/plain');
@@ -546,6 +556,8 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
           }
           case '/api/grup':
             return send(200, await groups.list(number, query.nomor));
+          case '/api/audio-hf':
+            return send(200, groups.sounds(number, query.nomor));
           case '/api/grup/detail':
             return send(200, await groups.detail(number, query));
           case '/api/atur':

@@ -1,8 +1,8 @@
 /** Pembagian dan teks Menu Grup per bagian. */
 const SECTIONS = [
   ['Member', ['kick', 'add', 'promote', 'demote', 'tagall', 'hidetag', 'hidetag2', 'totag', 'tagadmin', 'listadmin', 'listreq', 'acc', 'tolakreq', 'cekonline', 'cekmember', 'votekick', 'listinaktif', 'kickinaktif', 'getpp', 'kudeta', 'ceklimitgrup']],
-  ['Grup', ['groupinfo', 'linkgc', 'resetlinkgc', 'open', 'close', 'jadwalgc', 'setnamegc', 'setdeskgc', 'setppgc', 'getppgc', 'delppgc', 'temagc', 'tema', 'ephemeral', 'rekapgrup', 'notifgrup', 'swgc', 'cekidgc2']],
-  ['Keamanan', ['antilink', 'whitelistlink', 'antitoxic', 'addtoxic', 'deltoxic', 'listtoxic', 'filterkata', 'antisticker', 'antidocument', 'antimedia', 'antivirtex', 'antiraid', 'captcha', 'slowmode', 'antidelete', 'antiedit', 'antispam', 'antijudol', 'antitagsw', 'antifake', 'antikudeta', 'trusted']],
+  ['Grup', ['groupinfo', 'linkgc', 'resetlinkgc', 'open', 'close', 'jadwalgc', 'setnamegc', 'setdeskgc', 'setppgc', 'getppgc', 'delppgc', 'temagc', 'temajuara', 'tema', 'ephemeral', 'rekapgrup', 'notifgrup', 'swgc', 'cekidgc2']],
+  ['Keamanan', ['antilink', 'whitelistlink', 'antitoxic', 'addtoxic', 'deltoxic', 'listtoxic', 'filterkata', 'antisticker', 'antidocument', 'antimedia', 'antivirtex', 'antiraid', 'captcha', 'slowmode', 'antidelete', 'antiedit', 'antispam', 'antijudol', 'antitagsw', 'antiaudiohf', 'antifake', 'antikudeta', 'trusted']],
   ['Sanksi', ['warn', 'listwarn', 'resetwarn', 'setmaxwarn', 'mute', 'unmute', 'listmute', 'delete']],
   ['Sambutan', ['welcome', 'goodbye', 'teswelcome', 'tesgoodbye', 'setrulesgrup', 'rulesgrup', 'resetrulesgrup', 'intro', 'setintro', 'resetintro']],
   ['Acara', ['poll', 'giveaway', 'ikut', 'gapeserta', 'gaend', 'gabatal', 'undi', 'absen', 'listabsen', 'resetabsen', 'mulaiabsen', 'cekabsen', 'hapusabsen']],

@@ -1,6 +1,9 @@
 /** Pengaturan grup jadibot dari web. Setelannya sama dengan yang diubah lewat perintah di grup. */
 import { collectBotIds, getGroupSettings, isBotGroupAdmin, updateGroupSettings } from '../groupStore.js';
 import { clearGroupSchedule, normalizeClock, rescheduleGroupSchedule } from '../groupSecurity.js';
+import { BATAS_RENTANG } from '../audioTajam.js';
+import { TEMA, TEMA_BAWAAN } from '../kartuJuara.js';
+import { soundHistory } from '../penjagaAudio.js';
 import { getExtra, updateExtra } from '../penjagaGrup.js';
 import { runInScope } from '../scope.js';
 import { instanceScopeFor } from './instancePipeline.js';
@@ -9,7 +12,7 @@ import { WebError } from './webError.js';
 const CACHE_MS = 60_000;
 const MAX_WORDS = 1000;
 const PLAIN = ['antilink', 'antitoxic', 'antisticker', 'antidocument', 'antimedia', 'antidelete', 'antiedit', 'antivirtex'];
-const EXTRA = ['antispam', 'antijudol', 'antitagsw', 'antifake', 'antikudeta', 'autosticker', 'notifgrup'];
+const EXTRA = ['antispam', 'antijudol', 'antitagsw', 'antiaudiohf', 'antifake', 'antikudeta', 'autosticker', 'notifgrup'];
 const NESTED = ['welcome', 'goodbye', 'captcha', 'antiraid', 'slowmode'];
 
 const text = (value, max) => String(value ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
@@ -29,6 +32,8 @@ export function readGroup(jid) {
     jeda: Number(settings.slowmode.delay) || 30,
     kata: settings.toxicWords,
     balasan: Object.entries(extra.autoreply).map(([kata, jawaban]) => ({ kata, jawaban })),
+    batasHf: extra.batasHf,
+    temaJuara: extra.temaJuara || TEMA_BAWAAN,
     jadwal: { aktif: Boolean(settings.gcSchedule.enabled), buka: settings.gcSchedule.openAt, tutup: settings.gcSchedule.closeAt }
   };
 }
@@ -55,6 +60,13 @@ export function saveSection(jid, bagian, data) {
     const delay = Number(data.jeda);
     if (!Number.isInteger(delay) || delay < 1 || delay > 3600) throw new WebError('Jeda harus 1 sampai 3600 detik.');
     updateGroupSettings(jid, { slowmode: { ...settings.slowmode, delay } });
+  } else if (bagian === 'audio') {
+    const batas = Number(data.batas);
+    if (!Number.isFinite(batas) || batas < BATAS_RENTANG[0] || batas > BATAS_RENTANG[1]) throw new WebError(`Batas harus ${BATAS_RENTANG[0]} sampai ${BATAS_RENTANG[1]} dB.`);
+    updateExtra(jid, { batasHf: batas });
+  } else if (bagian === 'tema') {
+    if (!Object.hasOwn(TEMA, data.tema)) throw new WebError('Tema tidak dikenal.');
+    updateExtra(jid, { temaJuara: data.tema });
   } else if (bagian === 'jadwal') {
     const openAt = normalizeClock(data.buka);
     const closeAt = normalizeClock(data.tutup);
@@ -146,5 +158,11 @@ export function createGroupWeb({ manager, ownBot }) {
     return inScope(record, () => readGroup(jid));
   }
 
-  return { list, detail, toggle, save, gate, fetchGroups, forget: (key) => cache.delete(key) };
+  /** Riwayat Anti Audio HF semua grup milik satu bot. */
+  const sounds = (number, nomor) => {
+    const record = ownBot(number, nomor);
+    return inScope(record, () => soundHistory());
+  };
+
+  return { sounds, list, detail, toggle, save, gate, fetchGroups, forget: (key) => cache.delete(key) };
 }

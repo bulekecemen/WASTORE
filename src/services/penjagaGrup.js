@@ -1,4 +1,5 @@
 /** Deteksi untuk penjaga grup tambahan: judi online, spam, tag status, dan nomor asing. */
+import { BATAS_BAWAAN } from './audioTajam.js';
 import { getGroupSettings, updateGroupSettings, userPart } from './groupStore.js';
 
 const DEFAULTS = {
@@ -8,6 +9,9 @@ const DEFAULTS = {
   antispam: false,
   antitagsw: false,
   antijudol: false,
+  antiaudiohf: false,
+  batasHf: BATAS_BAWAAN,
+  temaJuara: '',
   autosticker: false,
   notifgrup: false,
   votekick: false,

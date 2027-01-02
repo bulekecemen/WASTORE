@@ -1,11 +1,11 @@
 /* global window */
 /** Grup & Chat: penjaga, sambutan, kata kasar, balasan otomatis, jadwal, dan buka tutup grup. */
-import { api, baris, catatan, el, isian, jalankan, nilai, panel, pesan, saklar, teks, tombol } from '../alat.js';
+import { INFO, api, baris, catatan, el, isian, jalankan, nilai, panel, pesan, saklar, tabel, teks, tombol, waktu } from '../alat.js';
 import { S, halamanBot, tanda } from '../inti.js';
 
 const FITUR_GRUP = [
   ['antilink', 'Anti link', 'Hapus pesan berisi link dan beri peringatan.'], ['antitoxic', 'Anti kata kasar', 'Memakai daftar kata di bawah.'], ['antispam', 'Anti spam', 'Tindak anggota yang mengirim pesan beruntun.'],
-  ['antijudol', 'Anti judi online', 'Hapus promosi judi.'], ['antitagsw', 'Anti tag status', 'Hapus pemberitahuan tag dari status.'], ['antivirtex', 'Anti virtex', 'Hapus teks perusak WhatsApp.'],
+  ['antijudol', 'Anti judi online', 'Hapus promosi judi.'], ['antitagsw', 'Anti tag status', 'Hapus pemberitahuan tag dari status.'], ['antiaudiohf', 'Anti Audio HF', 'Hapus voice note dan stiker bersuara yang melengking tajam.'], ['antivirtex', 'Anti virtex', 'Hapus teks perusak WhatsApp.'],
   ['antisticker', 'Anti stiker', 'Hapus semua stiker.'], ['antimedia', 'Anti foto dan video', 'Hapus foto dan video.'], ['antidocument', 'Anti dokumen', 'Hapus kiriman dokumen.'],
   ['antidelete', 'Anti hapus pesan', 'Tampilkan lagi pesan yang dihapus.'], ['antiedit', 'Anti edit pesan', 'Tampilkan isi pesan sebelum diedit.'], ['antifake', 'Anti nomor asing', 'Keluarkan anggota baru dengan kode negara luar.'],
   ['antikudeta', 'Anti kudeta', 'Turunkan anggota yang mengeluarkan atau menurunkan admin lain.'], ['antiraid', 'Anti serbuan', 'Tutup grup saat banyak orang masuk sekaligus.'], ['captcha', 'Captcha anggota baru', 'Anggota baru harus menjawab soal.'],
@@ -13,6 +13,43 @@ const FITUR_GRUP = [
   ['autosticker', 'Stiker otomatis', 'Foto dan video pendek langsung jadi stiker.'], ['notifgrup', 'Kabar admin', 'Beri tahu saat ada admin baru atau admin diturunkan.']
 ];
 
+
+const KEPUTUSAN = { dihapus: ['Dihapus', 'salah'], aman: ['Aman', 'nyala'], gagal: ['Gagal diperiksa', 'perlu'] };
+
+/** Riwayat Anti Audio HF dari semua grup, dengan saringan. */
+function riwayatAudio() {
+  const wadah = el('div', { className: 'susun' });
+  const muat = async (button) => {
+    const list = await jalankan(button, () => api(`audio-hf?nomor=${S.bot}`));
+    if (!list) return;
+    if (!list.length) return wadah.replaceChildren(teks('p', 'Belum ada audio yang diperiksa. Nyalakan Anti Audio HF di salah satu grup.'));
+    const pilih = (id, label, butir) => {
+      const kotak = isian(id, label, { tag: 'select', onchange: () => { hal = 0; gambar(); } });
+      kotak.querySelector('select').append(...butir.map(([value, nama]) => el('option', { value, textContent: nama })));
+      return kotak;
+    };
+    let hal = 0;
+    const saring = el('div', { className: 'empat' }, pilih('hf-grup', 'Grup', [['', 'Semua'], ...new Map(list.map((item) => [item.grup, item.namaGrup || item.grup]))]), pilih('hf-keputusan', 'Keputusan', [['', 'Semua'], ...Object.entries(KEPUTUSAN).map(([id, [nama]]) => [id, nama])]),
+      isian('hf-min', 'Minimal dB', { type: 'number', placeholder: '-90', oninput: () => { hal = 0; gambar(); } }), isian('hf-maks', 'Maksimal dB', { type: 'number', placeholder: '0', oninput: () => { hal = 0; gambar(); } }));
+    const isiTabel = el('div', { className: 'susun' });
+    const gambar = () => {
+      const [dariGrup, keputusan, min, maks] = ['hf-grup', 'hf-keputusan', 'hf-min', 'hf-maks'].map((id) => nilai(saring, id));
+      const cocok = list.filter((item) => (!dariGrup || item.grup === dariGrup) && (!keputusan || item.keputusan === keputusan) && (min === '' || (item.db !== null && item.db >= Number(min))) && (maks === '' || (item.db !== null && item.db <= Number(maks))));
+      const akhir = Math.max(0, Math.ceil(cocok.length / 20) - 1);
+      hal = Math.min(hal, akhir);
+      isiTabel.replaceChildren(tabel(['Waktu', 'Grup', 'Pengirim', 'Nada tinggi', 'Keputusan'], cocok.slice(hal * 20, hal * 20 + 20).map((item) => [waktu(item.at), item.namaGrup || item.grup, item.pengirim, item.db === null ? '-' : `${item.db} dB`, tanda(...KEPUTUSAN[item.keputusan])]), 'Tidak ada yang cocok.'),
+        akhir > 0 ? baris(tombol('Sebelumnya', () => { hal = Math.max(0, hal - 1); gambar(); }), teks('span', `Halaman ${hal + 1} dari ${akhir + 1}`), tombol('Berikutnya', () => { hal += 1; gambar(); })) : '');
+    };
+    gambar();
+    wadah.replaceChildren(saring, isiTabel);
+  };
+  void muat();
+  return panel(el('div', { className: 'baris ujung' }, teks('h2', 'Riwayat Anti Audio HF'), tombol('Muat ulang', muat)), wadah);
+}
+
+/** Pilihan tema kartu juara dengan gambar contohnya. */
+const pilihTema = (terpilih) => el('div', { className: 'pilih tema' }, INFO.tema.map(({ id, nama }) => el('label', {}, el('input', { type: 'radio', name: 'tema', value: id, checked: id === terpilih }),
+  el('span', {}, el('img', { src: `/tema-juara?tema=${id}`, alt: `Contoh tema ${nama}`, loading: 'lazy', width: 1000, height: 886 }), teks('b', nama)))));
 
 export const grup = () => halamanBot('Grup & Chat', 'Setelan di sini sama dengan yang diubah lewat perintah di grup.', async () => {
   const wadah = el('div', { className: 'susun' });
@@ -27,7 +64,7 @@ export const grup = () => halamanBot('Grup & Chat', 'Setelan di sini sama dengan
     const gambar = (kata = '') => daftar.replaceChildren(...list.filter((item) => item.nama.toLowerCase().includes(kata)).map((item) => el('li', {}, el('button', { type: 'button', className: 'baris-grup', onclick: (event) => void buka(event.currentTarget, item) },
       el('span', {}, teks('b', item.nama), el('br'), teks('small', `${item.anggota} anggota`)), tanda(item.admin ? 'Bot admin' : 'Bukan admin', item.admin ? 'nyala' : '')))));
     gambar();
-    wadah.replaceChildren(panel(isian('cari-grup', 'Pilih grup', { type: 'search', placeholder: 'Cari nama grup', oninput: (event) => gambar(event.target.value.toLowerCase()) }), daftar));
+    wadah.replaceChildren(panel(isian('cari-grup', 'Pilih grup', { type: 'search', placeholder: 'Cari nama grup', oninput: (event) => gambar(event.target.value.toLowerCase()) }), daftar), riwayatAudio());
   }
   async function buka(button, item) {
     const kunci = { nomor: S.bot, grup: item.id };
@@ -59,7 +96,8 @@ export const grup = () => halamanBot('Grup & Chat', 'Setelan di sini sama dengan
     wadah.replaceChildren(...[el('div', { className: 'baris ujung' }, teks('h2', item.nama), tombol('Semua grup', muat)),
       !item.admin && catatan('Bot belum jadi admin di grup ini. Jadikan admin supaya bisa menghapus pesan, mengeluarkan anggota, dan membuka atau menutup grup.', 'perlu'),
       panel(teks('h2', 'Buka atau tutup grup sekarang'), baris(tombol('Buka grup', pintu(true), ''), tombol('Tutup grup', pintu(false)))),
-      panel(teks('h2', 'Penjaga dan otomatis'), el('div', { className: 'dua' }, el('div', {}, pilihan.slice(0, 10)), el('div', {}, pilihan.slice(10)))),
+      panel(teks('h2', 'Penjaga dan otomatis'), el('div', { className: 'dua' }, el('div', {}, pilihan.slice(0, 11)), el('div', {}, pilihan.slice(11)))),
+      form('Tema Top Global', 'tema', (f) => ({ tema: nilai(f, 'tema') }), teks('p', 'Kartu yang dikirim saat anggota mengetik !topglobal level, !topglobal koin, atau !topglobal chat.'), pilihTema(detail.temaJuara)),
       el('div', { className: 'dua' },
         form('Banner sambutan dan perpisahan', 'pesan', (f) => ({ sambutan: nilai(f, 'sambutan'), perpisahan: nilai(f, 'perpisahan'), aturan: nilai(f, 'aturan') }),
           isian('sambutan', 'Sambutan', { tag: 'textarea', value: detail.sambutan, maxLength: 1000 }, '{name} diganti nama anggota, {group} diganti nama grup.'),
@@ -70,6 +108,7 @@ export const grup = () => halamanBot('Grup & Chat', 'Setelan di sini sama dengan
         el('div', { className: 'susun' },
           form('Jadwal buka dan tutup', 'jadwal', (f) => ({ aktif: jalan.kotak.checked, buka: nilai(f, 'buka'), tutup: nilai(f, 'tutup') }), jalan,
             el('div', { className: 'dua' }, isian('buka', 'Buka jam', { type: 'time', value: detail.jadwal.buka }), isian('tutup', 'Tutup jam', { type: 'time', value: detail.jadwal.tutup })), teks('small', 'Waktu WIB.')),
+          form('Batas Anti Audio HF', 'audio', (f) => ({ batas: Number(nilai(f, 'batas')) }), isian('batas', 'Batas nada tinggi (dB)', { type: 'number', min: -40, max: -6, step: 0.5, value: detail.batasHf, required: true }, 'Bawaan -18. Makin kecil angkanya, misalnya -25, makin ketat. Lihat angka di riwayat untuk menyesuaikan.')),
           form('Lama jeda', 'jeda', (f) => ({ jeda: Number(nilai(f, 'jeda')) }), isian('jeda', 'Jeda tiap anggota (detik)', { type: 'number', min: 1, max: 3600, value: detail.jeda, required: true }, 'Dipakai saat Jeda kirim pesan menyala.'))))].filter(Boolean));
     window.scrollTo(0, 0);
   }

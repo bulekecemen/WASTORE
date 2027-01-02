@@ -4,6 +4,9 @@ import {
   collectBotIds, isBotGroupAdmin, isBotIdentity, isParticipantAdmin, parseGroupCommand, participantCandidates,
   participantJid, resolveMember, sameUser, getGroupSettings, userPart
 } from '../services/groupStore.js';
+import { BATAS_BAWAAN, BATAS_RENTANG } from '../services/audioTajam.js';
+import { isFfmpegAvailable } from '../services/ffmpeg.js';
+import { inspectSound, soundHistory } from '../services/penjagaAudio.js';
 import { isTrusted } from '../services/groupSecurity.js';
 import { getExtra, isForeign, isGamblingPromo, isSpamming, isStatusTag, phoneOf, updateExtra } from '../services/penjagaGrup.js';
 import { isFeatureClosed } from '../services/maintenanceFitur.js';
@@ -20,6 +23,7 @@ const TOGGLES = {
   antispam: { title: 'Anti spam', info: '7 pesan dalam 8 detik: pesan dihapus dan diberi warning.', needsBotAdmin: true },
   antitagsw: { title: 'Anti tag status', info: 'Pemberitahuan tag grup dari status dihapus dan diberi warning.', needsBotAdmin: true },
   antijudol: { title: 'Anti judi online', info: 'Promosi judi online dihapus dan diberi warning.', needsBotAdmin: true },
+  antiaudiohf: { title: 'Anti Audio HF', info: 'Voice note dan stiker bersuara yang melengking tajam dihapus dan diberi warning.', needsBotAdmin: true },
   autosticker: { title: 'Stiker otomatis', info: 'Foto dan video pendek langsung dijadikan stiker.' },
   notifgrup: { title: 'Notifikasi grup', info: 'Bot mengabarkan saat ada admin baru atau admin diturunkan.' }
 };
@@ -50,6 +54,27 @@ async function guard(ctx, extra) {
   if (!reason) return false;
   await deleteAndWarn(ctx, reason);
   return true;
+}
+
+/** Pemeriksaan berjalan di belakang supaya pesan lain tidak menunggu. */
+function checkSound(ctx, extra) {
+  if (!extra.antiaudiohf || ctx.isAdmin || ctx.isOwner || !ctx.botIsAdmin || isFeatureClosed(ctx, 'antiaudiohf')) return;
+  if (isTrusted(getGroupSettings(ctx.jid), ctx.senderMember?.candidates || ctx.senderIds || [ctx.sender])) return;
+  void inspectSound(ctx, { batas: extra.batasHf, punish: ({ tinggi }) => deleteAndWarn(ctx, `Audio melengking tajam (${tinggi.toFixed(1)} dB)`) });
+}
+
+async function handleSoundLimit(ctx, args, p) {
+  const value = Number(String(args[1] || '').replace(',', '.'));
+  const [min, max] = BATAS_RENTANG;
+  if (!Number.isFinite(value) || value < min || value > max) return ctx.reply(`Gunakan: *${p}antiaudiohf batas ${BATAS_BAWAAN}*\nIsi antara ${min} dan ${max}. Makin kecil angkanya (mis. -25), makin ketat.`);
+  updateExtra(ctx.jid, { batasHf: value });
+  return ctx.reply(`✅ Batas Anti Audio HF: *${value} dB*.`);
+}
+
+function soundReport(ctx) {
+  const list = soundHistory().filter((item) => item.grup === ctx.jid).slice(0, 10);
+  const label = { dihapus: '🔴 dihapus', aman: '🟢 aman', gagal: '⚪ gagal diperiksa' };
+  return ctx.reply(`*🔊 Riwayat Audio HF*\n${list.map((item) => `• ${new Date(item.at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'short', timeStyle: 'short' })}: ${item.db === null ? '-' : `${item.db} dB`}, ${label[item.keputusan]}`).join('\n') || 'Belum ada audio yang diperiksa.'}`);
 }
 
 async function autoSticker(ctx) {
@@ -86,8 +111,13 @@ async function handleToggle(ctx, { cmd, args }, p) {
     updateExtra(ctx.jid, { antifakeAllow: codes });
     return ctx.reply(`✅ Kode negara yang boleh masuk: ${codes.map((code) => `+${code}`).join(', ')}`);
   }
+  if (cmd === 'antiaudiohf') {
+    if (choice === 'batas') return handleSoundLimit(ctx, args, p);
+    if (choice === 'riwayat') return soundReport(ctx);
+    if (choice === 'on' && !(await isFfmpegAvailable())) return ctx.reply('❌ FFmpeg belum terpasang di server, jadi audio tidak bisa diperiksa.');
+  }
   if (choice !== 'on' && choice !== 'off') {
-    const codes = cmd === 'antifake' ? `\nKode yang boleh: ${extra.antifakeAllow.map((code) => `+${code}`).join(', ')}\nUbah: *${p}antifake kode 62 60*` : '';
+    const codes = cmd === 'antiaudiohf' ? `\nBatas: ${extra.batasHf} dB. Ubah: *${p}antiaudiohf batas ${BATAS_BAWAAN}*\nHasil: *${p}antiaudiohf riwayat*` : cmd === 'antifake' ? `\nKode yang boleh: ${extra.antifakeAllow.map((code) => `+${code}`).join(', ')}\nUbah: *${p}antifake kode 62 60*` : '';
     return ctx.reply(`*${title}*: ${extra[cmd] ? '✅ aktif' : '❌ nonaktif'}\n${info}${codes}\n\nGunakan: *${p}${cmd} on* / *off*`);
   }
   updateExtra(ctx.jid, { [cmd]: choice === 'on' });
@@ -276,6 +306,7 @@ export default {
       }
       return true;
     }
+    if (!ctx.senderIsBot) checkSound(ctx, extra);
     if (ctx.senderIsBot || ctx.guardOnly || parsed) return false;
     if (extra.autosticker && !isFeatureClosed(ctx, 'autosticker') && !isFeatureClosed(ctx, 'sticker')) await autoSticker(ctx);
     return isFeatureClosed(ctx, 'autoreply') ? false : autoReply(ctx, extra.autoreply);

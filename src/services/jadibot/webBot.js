@@ -309,6 +309,8 @@ export function createBotWeb({ manager, ownBot, groups, now, fetcher = (...args)
           for (const [fitur, on] of Object.entries(isMap(item.aktif) ? item.aktif : {})) setToggle(jid, fitur, on === true);
           saveSection(jid, 'pesan', item);
           saveSection(jid, 'jeda', item);
+          if (item.batasHf !== undefined) saveSection(jid, 'audio', { batas: item.batasHf });
+          if (item.temaJuara) saveSection(jid, 'tema', { tema: item.temaJuara });
           saveSection(jid, 'kata', { kata: (Array.isArray(item.kata) ? item.kata : []).join('\n') });
           for (const reply of (Array.isArray(item.balasan) ? item.balasan : []).slice(0, 30)) saveSection(jid, 'balasan', { kata: reply?.kata, jawaban: reply?.jawaban });
           if (isMap(item.jadwal)) saveSection(jid, 'jadwal', item.jadwal);
