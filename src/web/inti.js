@@ -1,7 +1,7 @@
 /* global document, location, confirm */
 /** Data akun yang sedang masuk, pembaruannya, dan komponen yang dipakai banyak halaman. */
 import { $, INFO, api, baris, catatan, dialog, el, isian, jalankan, nilai, panel, pesan, pilihan, teks, tombol, waktu } from './alat.js';
-import { cap } from './gerak.js';
+import { cap, hidupkanAngka } from './gerak.js';
 
 /** `data` dari server; `bot` = nomor bot yang sedang dipilih di halaman pengaturan. */
 export const S = { data: null, bot: '', draf: null, perbarui: null };
@@ -23,7 +23,10 @@ export const botDari = (nomor) => S.data?.bot.find((bot) => bot.nomor === nomor)
 export const rangka = () => [teks('small', 'Memuat.'), ...[1, 2, 3].map(() => el('div', { className: 'rangka', 'aria-hidden': 'true' }))];
 
 export const isi = (...nodes) => $('isi').replaceChildren(...nodes.flat().filter(Boolean));
-export const halaman = (judul, ket, ...nodes) => isi(el('div', { className: 'ruang' }, el('div', { className: 'rapat' }, teks('h1', judul), ket && teks('p', ket, 'ket')), ...nodes));
+export const halaman = (judul, ket, ...nodes) => {
+  isi(el('div', { className: 'ruang' }, el('div', { className: 'rapat' }, teks('h1', judul), ket && teks('p', ket, 'ket')), ...nodes));
+  hidupkanAngka($('isi'));
+};
 
 export function keluar() {
   S.data = null;
@@ -50,6 +53,8 @@ export async function segarkan() {
 }
 export function terima(baru) {
   for (const bot of baru.bot) {
+    const lama = botDari(bot.nomor);
+    if (lama?.order && !bot.order && bot.sampai > lama.sampai) cap('Lunas');
     if (bot.status === 'aktif' && ['menautkan', 'pilih-paket'].includes(botDari(bot.nomor)?.status)) {
       pesan(`${bot.nama} sudah menyala.`);
       cap('Menyala');
@@ -207,6 +212,7 @@ export async function halamanBot(judul, ket, gambar, { online = false } = {}) {
       return baru;
     });
     wadah.replaceChildren(...[await gambar(atur, simpan, botDari(nomor), muat)].flat().filter(Boolean));
+    hidupkanAngka(wadah);
   };
   halaman(judul, ket, pilihBot(list, muat), wadah);
   await muat();

@@ -1,19 +1,58 @@
-/* Gerak hanya dipakai untuk menjawab tindakan. Tanpa berkas ini halaman tetap lengkap. */
+/* Semua gerak ada di sini dan hanya berlaku saat data-efek=hidup. Tanpa berkas ini halaman tetap lengkap. */
 .cap{position:fixed;inset:0;z-index:30;display:grid;place-items:center;pointer-events:none}
 .cap b{padding:14px 34px;border:9px solid var(--utama);border-radius:6px;background:var(--kartu);color:var(--utama);font:var(--judul);font-size:clamp(38px,9vw,84px);transform:rotate(-7deg)}
+.percik{position:fixed;z-index:25;width:9px;height:9px;margin:-4px;pointer-events:none}
 details::details-content{height:0;overflow:clip}
 details[open]::details-content{height:auto}
-@media(prefers-reduced-motion:no-preference){
-  .cetakan .karcis{animation:cetak .7s steps(9,end) backwards}
-  @keyframes cetak{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+
+/* karcis besar: hujan neon di belakang, kilau hologram di depan */
+.karcis.besar{position:relative;isolation:isolate}
+.karcis>.hujan{position:absolute;z-index:-1;inset:0;width:100%;height:100%;padding:0;pointer-events:none}
+.karcis.besar::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:0;mix-blend-mode:screen;background:linear-gradient(105deg,transparent 30%,#ff7ab8aa 42%,#fff6c9aa 49%,#5fe3ecaa 56%,transparent 68%) var(--kx,0%) 0/260% 100% no-repeat}
+
+#menu a:not([aria-current]){z-index:1}
+
+:root[data-efek=hidup]{
+  .karcis.besar{transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .18s ease-out}
+  .karcis.besar::after{transition:opacity .3s}
+  .karcis.besar.disorot::after{opacity:.3}
+  .karcis.besar .tanda.nyala::before{animation:denyut 1.6s ease-in-out infinite}
+  .baru .karcis.besar,.cetakan .karcis{animation:cetak .7s steps(9,end) backwards}
+  .baru .karcis.besar::after{animation:kilau 1.1s .65s ease-in-out}
+  .baru .ukur i,.baru .grafik i{animation:isi .7s cubic-bezier(.2,.8,.2,1) backwards}
+  .baru .ukur i{animation-delay:.6s}
+  .baru .grafik li:nth-child(2) i{animation-delay:.06s}.baru .grafik li:nth-child(3) i{animation-delay:.12s}.baru .grafik li:nth-child(4) i{animation-delay:.18s}
+  .baru .grafik li:nth-child(5) i{animation-delay:.24s}.baru .grafik li:nth-child(6) i{animation-delay:.3s}.baru .grafik li:nth-child(7) i{animation-delay:.36s}
+  .baru .harga .karcis{animation:bagi .42s cubic-bezier(.2,1.1,.4,1) backwards}
+  .baru .harga .karcis:nth-child(2){animation-delay:.07s}.baru .harga .karcis:nth-child(3){animation-delay:.14s}.baru .harga .karcis:nth-child(4){animation-delay:.21s}.baru .harga .karcis:nth-child(n+5){animation-delay:.28s}
+  .baru>.ruang{animation:geser .26s cubic-bezier(.2,.9,.3,1)}
+  /* Potongan karcis tertarik saat tombolnya ditekan. */
+  .karcis>:last-child{transition:transform .16s}
+  .karcis:has(button:active)>:last-child{transform:translateX(7px) rotate(2.5deg)}
   .tombol::before,button::before{transition:background .12s,filter .12s}
-  .tombol:active,button:active:enabled{translate:0 2px}
-  .saklar input::after{transition:left .15s}
+  .tombol:active,button:active:enabled{translate:0 3px;scale:.97}
+  .saklar input{transition:background .15s}
+  .saklar input::after{transition:left .18s cubic-bezier(.3,1.6,.5,1)}
   .ukur i,.grafik i{transition:width .4s}
+  .tab button,#sub a{transition:color .15s,border-color .15s}
+  #menu a[aria-current] svg{animation:lompat .4s cubic-bezier(.3,1.6,.5,1)}
+  .kode{animation:tekan-kode .4s cubic-bezier(.2,1.5,.4,1)}
+  #pesan{animation:naik .28s cubic-bezier(.2,1.3,.4,1)}
+  dialog[open]{animation:cetak-turun .24s ease-out}
   details{interpolate-size:allow-keywords}
   details::details-content{transition:height .24s ease,content-visibility .24s allow-discrete}
   .rangka{animation:tunggu 1s ease-in-out infinite alternate}
-  @keyframes tunggu{to{opacity:.2}}
   .cap b{animation:tekan 1.8s forwards}
-  @keyframes tekan{0%{transform:rotate(-7deg) scale(2.4);opacity:0}14%,82%{transform:rotate(-7deg);opacity:1}100%{transform:rotate(-7deg);opacity:0}}
 }
+@keyframes cetak{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+@keyframes cetak-turun{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0)}}
+@keyframes kilau{0%{opacity:0;background-position:100% 0}25%,75%{opacity:.6}100%{opacity:0;background-position:0% 0}}
+@keyframes denyut{50%{transform:skewX(-10deg) scale(1.35);box-shadow:0 0 14px #5fe3ec}}
+@keyframes isi{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 -6px 0 -6px)}}
+@keyframes bagi{from{transform:translate(40px,-14px) rotate(4deg);opacity:0}}
+@keyframes geser{from{transform:translateX(calc(var(--arah,1)*34px));opacity:0}}
+@keyframes lompat{40%{transform:translateY(-6px)}}
+@keyframes naik{from{transform:translateY(70px)}}
+@keyframes tunggu{to{opacity:.2}}
+@keyframes tekan-kode{from{transform:scale(1.18);opacity:0}}
+@keyframes tekan{0%{transform:rotate(-7deg) scale(2.4);opacity:0}14%,82%{transform:rotate(-7deg);opacity:1}100%{transform:rotate(-7deg);opacity:0}}

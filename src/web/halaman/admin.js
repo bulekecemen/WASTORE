@@ -1,6 +1,7 @@
-/* global document, confirm, */
+/* global document, confirm */
 /** Halaman owner dan admin. Aksi khusus owner juga diperiksa ulang di server. */
 import { api, baris, catatan, dialog, el, isian, jalankan, nilai, panel, pesan, tabel, teks, tombol, waktu } from '../alat.js';
+import { hidupkanAngka } from '../gerak.js';
 import { halaman, rangka, tanda } from '../inti.js';
 import { angka, grafik } from './utama.js';
 
@@ -61,9 +62,12 @@ export async function admin() {
     Pengumuman: () => form('Pengumuman', 'pengumuman', (f) => ({ teks: nilai(f, 'pengumuman') }), 'Pengumuman disimpan.', 'Simpan pengumuman', isian('pengumuman', 'Tampil di dashboard semua pengguna', { tag: 'textarea', value: semua.pengumuman, maxLength: 500 }, 'Kosongkan untuk menghapus.')),
     Log: () => panel(teks('h2', 'Kesalahan terbaru'), tabel(['Waktu', 'Bagian', 'Pesan'], semua.masalah.map((item) => [waktu(item.at), item.asal, item.pesan]), 'Tidak ada kesalahan tercatat.'))
   };
+  let digambar = '';
   function gambar() {
     tab.replaceChildren(...TAB.map((nama) => el('button', { type: 'button', textContent: nama === 'Pembayaran' && semua.tunggu.length ? `${nama} (${semua.tunggu.length})` : nama, 'aria-pressed': String(nama === aktif), onclick: () => { aktif = nama; gambar(); } })));
     wadah.replaceChildren(...[bagian[aktif]()].flat().filter(Boolean));
+    if (aktif !== digambar) hidupkanAngka(wadah);
+    digambar = aktif;
   }
   gambar();
 }

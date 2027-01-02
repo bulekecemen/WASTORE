@@ -1,6 +1,7 @@
 /* global document, location */
 /** Beranda, Kendali, Buat bot, dan Profil. */
-import { INFO, api, baris, catatan, contohMenu, el, isian, jalankan, karcis, nilai, panel, pesan, pilihan, samar, tabel, teks, tombol, waktu } from '../alat.js';
+import { INFO, api, baris, catatan, contohMenu, el, isian, jalankan, karcis, nilai, panel, pesan, pilihan, saklar, samar, tabel, teks, tombol, waktu } from '../alat.js';
+import { aturEfek, efekHidup, hujan } from '../gerak.js';
 import { PAKET, S, botDari, drafBaru, halaman, hitung, kartuBot, keluar, kosong, pilihBot, terima, ubah, wadahHidup, STATUS, tanda, tandaBot } from '../inti.js';
 
 const ribu = (angka) => Number(angka).toLocaleString('id-ID');
@@ -28,8 +29,10 @@ function karcisBot(bot, data) {
   isiUkur.style.width = `${Math.min(100, (bot.hariIni / INFO.kuota) * 100)}%`;
   const aktif = bot.sampai > data.sekarang;
   const [jumlah, satuan] = aktif ? sisa(bot.sampai - data.sekarang) : ['0', 'hari'];
-  return karcis([tandaBot(bot), teks('h2', bot.nama), teks('small', samar(bot.nomor)), el('div', { className: 'ukur' }, isiUkur), teks('small', `${ribu(bot.hariIni)} dari ${ribu(INFO.kuota)} perintah hari ini`)],
+  const node = karcis([tandaBot(bot), teks('h2', bot.nama), teks('small', samar(bot.nomor)), el('div', { className: 'ukur' }, isiUkur), teks('small', `${ribu(bot.hariIni)} dari ${ribu(INFO.kuota)} perintah hari ini`)],
     [teks('small', aktif ? bot.paket || 'Paket' : 'Tidak aktif'), teks('div', jumlah, 'angka'), teks('b', satuan)], 'besar');
+  node.prepend(hujan());
+  return node;
 }
 
 export function beranda() {
@@ -156,6 +159,7 @@ export function profil() {
       (INFO.google || akun.google) && panel(teks('h2', 'Akun Google'), teks('p', akun.google ? `Terhubung ke ${akun.email}.` : 'Hubungkan supaya bisa masuk dengan satu tekan.'),
         baris(akun.google ? tombol('Lepaskan Google', (b) => jalankan(b, async () => { terima(await api('akun/lepas-google', {})); pesan('Akun Google dilepas.'); profil(); })) : el('a', { className: 'tombol', href: '/auth/google?hubungkan=1', textContent: 'Hubungkan Google' }))),
       panel(teks('h2', 'Token API'), teks('p', 'Dipakai untuk menghubungkan aplikasi lain. Token baru menggantikan yang lama.'), wadahToken, baris(tombol(akun.token ? 'Ganti token' : 'Buat token', (b) => jalankan(b, async () => { const baru = await api('akun/token', {}); terima(baru); tampilToken(baru.token); })), el('a', { href: '#/api', textContent: 'Cara memakai API' }))),
+      panel(teks('h2', 'Tampilan'), saklar('Efek gerak', 'Hujan neon, karcis miring, dan animasi. Matikan kalau HP terasa berat.', efekHidup(), (nyala) => aturEfek(nyala))),
       panel(teks('h2', 'Keluar'), teks('p', 'Keluar dari web tidak mematikan bot.'), baris(tombol('Keluar', (b) => jalankan(b, async () => { await api('keluar', {}); keluar(); }), ''), tombol('Keluar dari semua perangkat', (b) => jalankan(b, async () => { await api('keluar-semua', {}); keluar(); }))))));
 }
 

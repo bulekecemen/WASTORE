@@ -1,11 +1,16 @@
 /* global document, matchMedia */
 // Dijalankan sebelum halaman digambar supaya mode gelap tidak berkedip putih.
 {
-  let tema = '';
-  try {
-    tema = localStorage.getItem('tema') || '';
-  } catch {
-    // Penyimpanan browser dimatikan.
-  }
-  document.documentElement.dataset.tema = tema || (matchMedia('(prefers-color-scheme: dark)').matches ? 'gelap' : 'terang');
+  const simpanan = (kunci) => {
+    try {
+      return localStorage.getItem(kunci) || '';
+    } catch {
+      // Penyimpanan browser dimatikan.
+      return '';
+    }
+  };
+  const { dataset } = document.documentElement;
+  dataset.tema = simpanan('tema') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'gelap' : 'terang');
+  // Pilihan pengguna di Profil didahulukan; tanpa pilihan, ikut setelan gerak perangkat.
+  dataset.efek = simpanan('efek') || (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'mati' : 'hidup');
 }

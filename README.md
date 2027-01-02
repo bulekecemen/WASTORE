@@ -167,7 +167,7 @@ JADIBOT_WEB_URL=https://bot.domain.com
 | Bot | Kendali (nyalakan, hentikan, putuskan, catatan), Perintah, Gambar menu, Pengaturan (layanan, nama dan watermark, gaya menu, jadwal sholat, pesan, cadangan, reset), Larangan, Buat bot |
 | Grup | Penjaga grup, Siaran status, Sewa grup, Reaksi saluran |
 | Toko | Paket, Tambahan, Tagihan dan voucher |
-| Akun | Profil, Semua bot, API, Yang baru |
+| Akun | Profil (termasuk sakelar Efek gerak), Semua bot, API, Yang baru |
 | Admin | Panel Admin, hanya untuk owner dan admin |
 | Belum tersedia | Music & Canvas, Store Menu (Pterodactyl), AI Agent |
 

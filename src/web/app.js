@@ -1,6 +1,7 @@
 /* global document, window, location */
 /** Kerangka web: bagian utama di kepala (di bawah layar pada HP), halaman di dalamnya sebagai baris kedua. */
 import { $, INFO, api, el, gambarSvg, pasangKeluar, teks } from './alat.js';
+import { bukaHalaman, geserPenanda } from './gerak.js';
 import { S, aturKeluar, hitung, isi, keluar, pasangBukti, segarkan, terima } from './inti.js';
 import { formOtp, halamanDepan, halamanMasuk } from './landing.js';
 import { admin } from './halaman/admin.js';
@@ -41,6 +42,7 @@ function tombolTema() {
 
 function kerangka(nama, depan) {
   const { data } = S;
+  const lama = document.querySelector('#menu [aria-current]')?.getBoundingClientRect().left ?? null;
   document.body.classList.toggle('dalam', Boolean(data));
   document.body.classList.toggle('depan', depan);
   const merek = el('a', { className: 'merek', href: '#/', textContent: INFO.brand });
@@ -50,6 +52,7 @@ function kerangka(nama, depan) {
     const menu = el('nav', { id: 'menu', 'aria-label': 'Menu utama' }, BAGIAN.filter(([, , , khusus]) => !khusus || data.admin).map((bagian) =>
       tandai(el('a', { href: `#/${bagian[2][0][0]}` }, gambarSvg(bagian[1]), bagian[0]), bagian === bagianIni, bagian[2][0][0] === nama ? 'page' : 'true')));
     $('atas').replaceChildren(merek, menu, tombolTema());
+    geserPenanda(menu.querySelector('[aria-current]'), lama);
   } else {
     $('atas').replaceChildren(merek, ...(depan ? DEPAN.map(([id, judul]) => el('a', { className: 'tautan', href: `#/${id}`, textContent: judul })) : []), tombolTema(), nama === 'masuk' ? '' : el('a', { className: 'tombol', href: '#/masuk', textContent: 'Masuk' }));
   }
@@ -60,6 +63,7 @@ function kerangka(nama, depan) {
   if (aktif) $('sub').scrollLeft = aktif.offsetLeft - ($('sub').clientWidth - aktif.offsetWidth) / 2;
 }
 
+let urutan = 0;
 function buka() {
   const [mentah, alasan = ''] = location.hash.replace(/^#\/?/, '').split('/');
   const nama = Object.hasOwn(PINDAH, mentah) ? PINDAH[mentah] : mentah;
@@ -76,6 +80,10 @@ function buka() {
   else if (nama === 'masuk') isi(halamanMasuk((baru) => { terima(baru); location.hash = S.draf.nama ? '#/buat' : '#/beranda'; }, alasan));
   else if (!data.nomor && nama !== 'admin') hubungkanNomor(formOtp);
   else void HALAMAN.get(nama).fungsi();
+  // Halaman masuk dari arah letaknya di menu.
+  const urutanBaru = [...HALAMAN.keys()].indexOf(nama);
+  bukaHalaman($('isi'), urutanBaru < urutan ? -1 : 1);
+  urutan = urutanBaru;
   if (depan && DEPAN.some(([id]) => id === nama)) $(nama).scrollIntoView();
   else window.scrollTo(0, 0);
 }
