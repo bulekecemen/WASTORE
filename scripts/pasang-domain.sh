@@ -8,7 +8,7 @@ pasang_web() {
   [[ $A =~ ^[a-zA-Z0-9.-]+:[0-9]+$ ]] || { echo "GAGAL: IP dan port salah tulis"; return; }
   command -v nginx >/dev/null || { echo "GAGAL: nginx tidak ada di VPS ini"; return; }
   grep -rlswF -- "$D" /etc/nginx/sites-enabled /etc/nginx/conf.d | grep -v jadibot.conf && { echo "GAGAL: alamat itu sudah dipakai file di atas"; return; }
-  curl -fsm 10 "http://$A/api/pembaruan" | grep '"kode"' >/dev/null || { echo "GAGAL: web bot belum menyala di $A"; return; }
+  curl -fsm 10 "http://$A/api/perintah" | grep '"cmd"' >/dev/null || { echo "GAGAL: web bot belum menyala di $A"; return; }
   cat > "$F" <<EOF
 server {
     listen 80;

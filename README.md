@@ -167,8 +167,10 @@ JADIBOT_WEB_URL=https://bot.domain.com
 | Bot | Kendali (nyalakan, hentikan, putuskan, catatan), Perintah, Gambar menu, Pengaturan (layanan, nama dan watermark, gaya menu, jadwal sholat, pesan, cadangan, reset), Larangan, Buat bot |
 | Grup | Penjaga grup, Siaran status, Sewa grup, Reaksi saluran |
 | Toko | Paket, Tambahan, Tagihan dan voucher |
-| Akun | Profil (termasuk sakelar Efek gerak), Semua bot, API, Yang baru |
+| Akun | Profil (termasuk sakelar Efek gerak), Semua bot, API |
 | Admin | Panel Admin, hanya untuk owner dan admin |
+
+Lonceng di kanan atas berisi fitur baru (`FITUR_BARU` di `src/pembaruan.js`), maintenance yang sedang aktif (`!maintenance on`), dan pengumuman dari Panel Admin. Perbaikan kecil dan catatan commit tidak ditampilkan.
 | Belum tersedia | Music & Canvas, Store Menu (Pterodactyl), AI Agent |
 
 Panel berjalan di proses yang sama dengan bot dan memakai database yang sama (`data/db.json`), jadi `!jadibot` di chat dan panel selalu sinkron dan cukup satu port. Berkas tampilannya ada di `src/web/`, servernya di `src/services/jadibot/web*.js`.

@@ -3,7 +3,6 @@
  * Memakai manager dan order yang sama dengan !jadibot, jadi keduanya selalu sinkron.
  */
 import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -11,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import config from '../../../config.js';
 import db, { flushDatabase } from '../../db.js';
 import { formatRupiah, loadMenuImage } from '../../helpers.js';
-import { PEMBARUAN } from '../../pembaruan.js';
+import { FITUR_BARU } from '../../pembaruan.js';
 import { getAccess } from '../aksesBot.js';
 import { runInScope } from '../scope.js';
 import { TEMA, sampleChampions } from '../kartuJuara.js';
@@ -36,6 +35,7 @@ const MAX_BOTS = 5;
 const JSON_MAX_BYTES = 128 * 1024;
 const BACKUP_MAX_BYTES = 4 * 1024 * 1024;
 const MEDIA_MAX_BYTES = 7 * 1024 * 1024;
+const NEW_FEATURE_MS = 30 * 24 * 60 * MINUTE;
 const COOKIE = 'jb_web';
 const STATE_COOKIE = 'jb_google';
 const WEB_DIR = path.join(ROOT, 'src/web');
@@ -418,7 +418,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
   const engineReady = () => Boolean(getSock?.());
   const state = (account) => {
     const number = account.nomor;
-    const base = { akun: accounts.describe(account), nomor: number, sekarang: now(), admin: accounts.roleOf(account) !== 'user', mesin: engineReady(), pengumuman: readNews() };
+    const base = { akun: accounts.describe(account), nomor: number, sekarang: now(), admin: accounts.roleOf(account) !== 'user', mesin: engineReady(), kabar: notices() };
     // Akun Google baru belum punya nomor, jadi belum punya bot.
     return number ? { ...base, tagihan: bills(number), bot: ownBots(number).sort((a, b) => a.key.localeCompare(b.key)).map(describe) } : { ...base, tagihan: [], bot: [] };
   };
@@ -435,16 +435,18 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
   /** Pratinjau tema hanya digambar sekali. */
   const themeSample = (tema) => samples.get(tema) || samples.set(tema, sampleChampions(tema)).get(tema);
 
-  let changes = { at: 0, list: [] };
-  /** Riwayat commit; tanpa git, memakai catatan pembaruan bawaan. */
-  async function changelog() {
-    if (now() - changes.at < 5 * MINUTE) return changes.list;
-    const output = await new Promise((resolve) => {
-      execFile('git', ['log', '-60', '--format=%h%x1f%ct%x1f%s'], { cwd: ROOT, timeout: 8000 }, (error, stdout) => resolve(error ? '' : stdout));
-    });
-    const list = output.trim() ? output.trim().split('\n').map((line) => line.split('\x1f')).map(([kode, at, judul]) => ({ kode, at: Number(at) * 1000, judul })) : PEMBARUAN.toReversed().flatMap(({ id, perbaikan }) => perbaikan.map((judul) => ({ kode: `#${id}`, at: 0, judul })));
-    changes = { at: now(), list };
-    return list;
+  /** Isi lonceng: maintenance yang sedang aktif, pengumuman owner, dan fitur baru 30 hari terakhir. */
+  function notices() {
+    const { maintenance, fitur, menu } = getAccess();
+    const news = readNews();
+    const closed = [...menu.map((key) => `Menu ${key}`), ...fitur.map((key) => `Fitur ${key}`)];
+    const item = (jenis, judul, isi, at = 0) => ({ id: `${jenis}:${crypto.createHash('sha1').update(`${judul}|${isi}|${at}`).digest('hex').slice(0, 12)}`, jenis, judul, isi, at });
+    return [
+      ...(maintenance ? [item('maintenance', 'Bot sedang maintenance', maintenance)] : []),
+      ...(closed.length ? [item('maintenance', 'Sebagian fitur sedang maintenance', `${closed.join(', ')}. Yang lain tetap bisa dipakai.`)] : []),
+      ...(news ? [item('pengumuman', 'Pengumuman', news.teks, news.at)] : []),
+      ...FITUR_BARU.toReversed().map((entry) => ({ id: `fitur:${entry.id}`, jenis: 'fitur', judul: entry.judul, isi: entry.isi, at: Date.parse(`${entry.tanggal}T12:00:00+07:00`) })).filter((entry) => now() - entry.at < NEW_FEATURE_MS)
+    ];
   }
 
   /** Alamat dasar untuk kembali dari Google. Google hanya menerima alamat yang sudah didaftarkan. */
@@ -501,7 +503,6 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
           // Kode halaman berubah bersama update bot, jadi hanya font yang disimpan browser.
           return send(200, readAsset(file), type, type === 'font/woff2' ? cache : {});
         }
-        if (route === '/api/pembaruan') return send(200, await changelog());
         if (route === '/api/perintah') return send(200, publicMenus());
         if (route === '/tema-juara') {
           const image = Object.hasOwn(TEMA, query.tema) ? await themeSample(query.tema) : null;

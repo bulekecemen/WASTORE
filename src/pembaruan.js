@@ -19,3 +19,13 @@ export const PEMBARUAN = [
   { id: 6, perbaikan: ['Pemilik jadibot bisa mematikan perintah, mengatur mode, pengingat sholat, dan gambar menu lewat web', 'Web bisa dibuka dengan akun Google atau kata sandi'] },
   { id: 7, perbaikan: ['Tema kartu Top Global dan batas Anti Audio HF bisa diatur per grup lewat chat atau web'] }
 ];
+
+/**
+ * Fitur baru untuk lonceng notifikasi di web. Hanya fitur yang bisa dipakai pengguna,
+ * bukan perbaikan atau perubahan kode. Tambahkan di akhir; tampil selama 30 hari.
+ */
+export const FITUR_BARU = [
+  { id: 'sholat', tanggal: '2027-01-02', judul: 'Pengingat waktu sholat', isi: 'Bot mengingatkan grup 5 menit sebelum waktu sholat. Atur di Bot, Pengaturan, Jadwal sholat.' },
+  { id: 'top-global', tanggal: '2027-01-02', judul: 'Kartu Top Global', isi: 'Ketik !topglobal level, !topglobal koin, atau !topglobal chat. Tema kartunya bisa dipilih di tiap grup.' },
+  { id: 'anti-audio-hf', tanggal: '2027-01-02', judul: 'Anti Audio HF', isi: 'Hapus voice note dan stiker bersuara yang melengking tajam. Nyalakan di Grup, Penjaga grup.' }
+];

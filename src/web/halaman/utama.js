@@ -38,11 +38,7 @@ function karcisBot(bot, data) {
 export function beranda() {
   const gambar = () => {
     const { data } = S;
-    const { pengumuman } = data;
     const hasil = [];
-    if (pengumuman && localStorage.getItem('pengumuman') !== String(pengumuman.at)) {
-      hasil.push(el('div', { className: 'panel gelap' }, el('div', { className: 'baris ujung' }, teks('p', pengumuman.teks), tombol('Tutup', () => { localStorage.setItem('pengumuman', pengumuman.at); S.perbarui?.(); }))));
-    }
     if (!data.mesin) hasil.push(catatan('Mesin bot belum siap. Bot bisa dibuat setelah server selesai menyala.', 'perlu'));
     const bot = botDari(S.bot);
     if (!bot) return [...hasil, kosong(`Mulai dengan trial gratis ${INFO.trialJam} jam. Yang dibutuhkan hanya satu nomor WhatsApp.`)];
@@ -55,7 +51,7 @@ export function beranda() {
         : teks('p', `Belum ada. Kirim ${bot.prefix}menu ke nomor bot untuk mencoba.`))));
     return hasil;
   };
-  const wadah = wadahHidup(() => [S.data.bot, S.data.mesin, S.bot, S.data.pengumuman, localStorage.getItem('pengumuman')], gambar);
+  const wadah = wadahHidup(() => [S.data.bot, S.data.mesin, S.bot], gambar);
   halaman(S.data.akun.username ? `Halo, ${S.data.akun.username}` : 'Halo', '', pilihBot(S.data.bot, () => S.perbarui?.()), wadah);
   hitung();
 }

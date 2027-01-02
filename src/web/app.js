@@ -2,12 +2,13 @@
 /** Kerangka web: bagian utama di kepala (di bawah layar pada HP), halaman di dalamnya sebagai baris kedua. */
 import { $, INFO, api, el, gambarSvg, pasangKeluar, teks } from './alat.js';
 import { bukaHalaman, geserPenanda } from './gerak.js';
-import { S, aturKeluar, hitung, isi, keluar, pasangBukti, segarkan, terima } from './inti.js';
+import { S, aturKeluar, aturTerima, hitung, isi, keluar, pasangBukti, segarkan, terima } from './inti.js';
 import { formOtp, halamanDepan, halamanMasuk } from './landing.js';
+import { lonceng, segarkanLonceng } from './lonceng.js';
 import { admin } from './halaman/admin.js';
 import { gambar, larangan, pengaturan, perintah, reaksi, sewa, siaran } from './halaman/bot.js';
 import { grup } from './halaman/grup.js';
-import { api as halamanApi, daftarBot, paket, pembaruan, tagihan, tambahan } from './halaman/layanan.js';
+import { api as halamanApi, daftarBot, paket, tagihan, tambahan } from './halaman/layanan.js';
 import { beranda, buat, hubungkanNomor, kendali, profil } from './halaman/utama.js';
 
 /** [judul, ikon, halaman [id, judul, fungsi], khusus admin]. Halaman pertama dibuka saat bagiannya ditekan. */
@@ -16,14 +17,14 @@ const BAGIAN = [
   ['Bot', 'M5 8h14v11H5zM12 8V4M9 13h.01M15 13h.01', [['kendali', 'Kendali', kendali], ['perintah', 'Perintah', perintah], ['gambar', 'Gambar menu', gambar], ['pengaturan', 'Pengaturan', pengaturan], ['larangan', 'Larangan', larangan], ['buat', 'Buat bot', buat]]],
   ['Grup', 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5', [['grup', 'Penjaga grup', grup], ['siaran', 'Siaran status', siaran], ['sewa', 'Sewa grup', sewa], ['reaksi', 'Reaksi saluran', reaksi]]],
   ['Toko', 'M3 7h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM15 7v12', [['paket', 'Paket', paket], ['tambahan', 'Tambahan', tambahan], ['tagihan', 'Tagihan', tagihan]]],
-  ['Akun', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c0-4 4-6 8-6s8 2 8 6', [['profil', 'Profil', profil], ['daftar', 'Semua bot', daftarBot], ['api', 'API', halamanApi], ['baru', 'Yang baru', pembaruan]]],
+  ['Akun', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c0-4 4-6 8-6s8 2 8 6', [['profil', 'Profil', profil], ['daftar', 'Semua bot', daftarBot], ['api', 'API', halamanApi]]],
   ['Admin', 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4', [['admin', 'Panel Admin', admin]], true]
 ];
 const HALAMAN = new Map(BAGIAN.flatMap(([, , daftar]) => daftar.map(([id, judul, fungsi]) => [id, { judul, fungsi }])));
 // Alamat dari versi web sebelumnya.
 const PINDAH = {
   dashboard: 'beranda', bot: 'kendali', terminal: 'kendali', image: 'gambar', commands: 'perintah', users: 'larangan', settings: 'pengaturan', broadcast: 'siaran', reaction: 'reaksi',
-  addon: 'tambahan', store: 'tambahan', invoice: 'tagihan', 'list-bot': 'daftar', docs: 'api', changelog: 'baru', akun: 'profil', musik: 'beranda'
+  addon: 'tambahan', store: 'tambahan', invoice: 'tagihan', 'list-bot': 'daftar', docs: 'api', changelog: 'beranda', baru: 'beranda', akun: 'profil', musik: 'beranda'
 };
 /** Bagian halaman depan yang punya alamat sendiri. */
 const DEPAN = [['fitur', 'Perintah'], ['harga', 'Harga'], ['tanya', 'Tanya jawab']];
@@ -51,7 +52,8 @@ function kerangka(nama, depan) {
   if (data) {
     const menu = el('nav', { id: 'menu', 'aria-label': 'Menu utama' }, BAGIAN.filter(([, , , khusus]) => !khusus || data.admin).map((bagian) =>
       tandai(el('a', { href: `#/${bagian[2][0][0]}` }, gambarSvg(bagian[1]), bagian[0]), bagian === bagianIni, bagian[2][0][0] === nama ? 'page' : 'true')));
-    $('atas').replaceChildren(merek, menu, tombolTema());
+    $('atas').replaceChildren(merek, menu, lonceng(), tombolTema());
+    segarkanLonceng();
     geserPenanda(menu.querySelector('[aria-current]'), lama);
   } else {
     $('atas').replaceChildren(merek, ...(depan ? DEPAN.map(([id, judul]) => el('a', { className: 'tautan', href: `#/${id}`, textContent: judul })) : []), tombolTema(), nama === 'masuk' ? '' : el('a', { className: 'tombol', href: '#/masuk', textContent: 'Masuk' }));
@@ -93,6 +95,7 @@ const keMasuk = () => {
   else buka();
 };
 aturKeluar(keMasuk);
+aturTerima(segarkanLonceng);
 pasangKeluar(() => { if (S.data) keluar(); });
 pasangBukti();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.data) void segarkan(); });

@@ -8866,7 +8866,7 @@ await test('web jadibot 7: pengaturan grup, voucher, dan halaman owner', async (
     const before = db.getJbInstance(number).expiresAt;
     const used = await call('/api/voucher', { kode: 'UJI7HARI', nomor: number });
     assert.equal(used.json.bot[0].paket, 'Voucher');
-    assert.equal(used.json.pengumuman.teks, 'Halo semua');
+    assert.equal(used.json.kabar.find((item) => item.jenis === 'pengumuman').isi, 'Halo semua');
     assert.equal(db.getJbInstance(number).expiresAt - before, 7 * 86_400_000);
     assert.equal((await call('/api/voucher', { kode: 'UJI7HARI', nomor: number })).status, 400);
     assert.equal((await owner('/api/voucher', { kode: 'UJI7HARI', nomor: '6287700001073' })).status, 400, 'kuota habis');
@@ -9202,7 +9202,6 @@ await test('panel web 5: admin terbatas, peran, dan blokir akun', async () => {
     await owner('/api/admin/blokir', { id, blokir: false });
     await admin.login(number).catch(() => null);
     assert.equal((await owner('/api/admin')).json.harian.length, 7);
-    assert.ok((await admin('/api/pembaruan')).json.length > 0);
   } finally {
     await web.close();
   }
@@ -9541,6 +9540,43 @@ await test('cadangan data: arsip bisa dibuka, tanpa rahasia, dan terkirim harian
   assert.match(sent[0].content.fileName, /^cadangan-akszyn-.*\.tar\.gz$/);
   assert.equal(autoBackup().terakhir, at + 3_700_000);
   setAutoBackup(false);
+});
+
+await test('panel web 12: lonceng hanya berisi fitur baru, maintenance, dan pengumuman', async () => {
+  const { FITUR_BARU } = await import('../src/pembaruan.js');
+  const { getAccess, updateAccess } = await import('../src/services/aksesBot.js');
+  const saved = { access: db.getSetting('bot.akses'), news: db.getSetting('jadibot.pengumuman') };
+  const DAY = 86_400_000;
+  const clock = { at: Date.parse('2027-01-10T05:00:00Z') };
+  const web = await openJbWeb({ now: () => clock.at });
+  try {
+    db.setSetting('jadibot.pengumuman', null);
+    updateAccess({ maintenance: '', fitur: [], menu: [] });
+    const user = web.client('10.0.1.121');
+    await user.login('6287700002121');
+    const read = async () => (await user('/api/bot')).json.kabar;
+    const fresh = await read();
+    assert.deepEqual(fresh.map((item) => item.jenis), FITUR_BARU.map(() => 'fitur'));
+    assert.equal(new Set(FITUR_BARU.map((item) => item.id)).size, FITUR_BARU.length);
+    assert.ok(FITUR_BARU.every((item) => item.judul && item.isi && !Number.isNaN(Date.parse(item.tanggal))));
+    assert.equal((await user('/api/pembaruan')).status, 404, 'catatan perbaikan dari GitHub tidak dibuka lagi');
+
+    updateAccess({ maintenance: 'Ganti server sebentar', fitur: ['sticker'], menu: ['grup'] });
+    const closed = (await read()).filter((item) => item.jenis === 'maintenance');
+    assert.deepEqual(closed.map((item) => item.isi), ['Ganti server sebentar', 'Menu grup, Fitur sticker. Yang lain tetap bisa dipakai.']);
+    updateAccess({ maintenance: 'Pesan lain' });
+    assert.notEqual((await read())[0].id, closed[0].id, 'maintenance berikutnya dihitung kabar baru');
+    updateAccess({ maintenance: '', fitur: [], menu: [] });
+    assert.ok((await read()).every((item) => item.jenis === 'fitur'), 'hilang setelah maintenance selesai');
+    assert.equal(getAccess().maintenance, '');
+    clock.at += 40 * DAY;
+    await user.login('6287700002121');
+    assert.deepEqual(await read(), [], 'fitur lama tidak ditampilkan terus');
+  } finally {
+    db.setSetting('bot.akses', saved.access);
+    db.setSetting('jadibot.pengumuman', saved.news);
+    await web.close();
+  }
 });
 
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {

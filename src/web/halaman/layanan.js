@@ -1,5 +1,5 @@
 /* global location */
-/** Halaman toko dan akun: paket, tambahan, tagihan, semua bot, pembaruan, dan API. */
+/** Halaman toko dan akun: paket, tambahan, tagihan, semua bot, dan API. */
 import { INFO, api, baris, el, isian, jalankan, karcis, nilai, panel, teks, tabel, tombol, waktu } from '../alat.js';
 import { PAKET, S, beli, halaman, kosong, pilihBot, rangka, tagihanBot, tanda, ubah, botDari, wadahHidup } from '../inti.js';
 
@@ -61,12 +61,6 @@ export function tagihan() {
   halaman('Tagihan', 'Tagihan yang masih terbuka dan riwayat pembayaran.', wadahHidup(() => [S.data.tagihan, S.data.bot.map((bot) => [bot.nomor, bot.nama, bot.order])], ([list]) => [
     ...S.data.bot.filter((bot) => bot.order).map((bot) => el('article', { className: 'panel' }, teks('h2', `Tagihan ${bot.nama}`), ...tagihanBot(bot))),
     panel(teks('h2', 'Riwayat'), tabel(['ID', 'Produk', 'Nomor bot', 'Nominal', 'Cara', 'Tanggal', 'Status'], list.map((item) => [item.id, item.paket, item.nomor, item.harga, item.cara, waktu(item.at, false), tanda(item.status, warna[item.status] || '')]), 'Belum ada tagihan. Beli paket dari halaman Paket.'))]), voucher);
-}
-
-export async function pembaruan() {
-  const wadah = el('div', { className: 'susun' });
-  halaman('Yang baru', `Pembaruan ${INFO.brand}. Catatan baru muncul setiap bot diperbarui.`, wadah);
-  await muatIsi(wadah, () => api('pembaruan'), (list) => panel(list.length ? el('ul', { className: 'daftar' }, list.map((item) => el('li', { className: 'rapat' }, teks('b', item.judul), teks('small', `${item.kode}${item.at ? `, ${waktu(item.at)}` : ''}`)))) : teks('p', 'Belum ada catatan.')));
 }
 
 export { halamanApi as api };

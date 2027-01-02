@@ -9,6 +9,9 @@ let selisih = 0;
 let jeda = 0;
 let saatKeluar = () => {};
 export const aturKeluar = (fn) => { saatKeluar = fn; };
+let saatTerima = () => {};
+/** Dipanggil setiap data akun diperbarui. */
+export const aturTerima = (fn) => { saatTerima = fn; };
 export const drafBaru = () => ({ langkah: 1, nama: '', nomor: '', paket: 'trial', cara: 'kode' });
 S.draf = drafBaru();
 
@@ -64,6 +67,7 @@ export function terima(baru) {
   if (!botDari(S.bot)) S.bot = (baru.bot.find((bot) => bot.status === 'aktif') || baru.bot[0])?.nomor || '';
   selisih = baru.sekarang - Date.now();
   S.perbarui?.();
+  saatTerima();
   atur();
 }
 export const ubah = (button, jalur, body, sukses) => jalankan(button, async () => {

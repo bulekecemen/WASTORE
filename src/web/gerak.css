@@ -29,6 +29,8 @@ details[open]::details-content{height:auto}
   /* Potongan karcis tertarik saat tombolnya ditekan. */
   .karcis>:last-child{transition:transform .16s}
   .karcis:has(button:active)>:last-child{transform:translateX(7px) rotate(2.5deg)}
+  #kabar{animation:cetak-turun .22s ease-out}
+  .berbunyi svg{transform-origin:50% 10%;animation:bunyi 3.2s ease-in-out infinite}
   .tombol::before,button::before{transition:background .12s,filter .12s}
   .tombol:active,button:active:enabled{translate:0 3px;scale:.97}
   .saklar input{transition:background .15s}
@@ -56,3 +58,4 @@ details[open]::details-content{height:auto}
 @keyframes tunggu{to{opacity:.2}}
 @keyframes tekan-kode{from{transform:scale(1.18);opacity:0}}
 @keyframes tekan{0%{transform:rotate(-7deg) scale(2.4);opacity:0}14%,82%{transform:rotate(-7deg);opacity:1}100%{transform:rotate(-7deg);opacity:0}}
+@keyframes bunyi{0%,70%,100%{transform:rotate(0)}76%{transform:rotate(16deg)}82%{transform:rotate(-14deg)}88%{transform:rotate(9deg)}94%{transform:rotate(-5deg)}}
