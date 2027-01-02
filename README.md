@@ -178,6 +178,8 @@ Nomor di `OWNER_NUMBERS` langsung mendapat **bot utama** di Beranda tanpa membua
 
 Maskot bot naik dari bawah layar dengan satu kalimat saat halaman masuk, tab masuk, atau menu dibuka (`src/web/maskot.js`; kalimatnya ada di `SAPAAN` pada `app.js` dan `landing.js`). Sapaan menu hanya sekali per kunjungan. Bila perangkat meminta sedikit gerak, maskot tetap bergerak singkat sedangkan efek lain diam; semuanya bisa dinyalakan atau dimatikan lewat tombol di bawah halaman.
 
+**Keamanan.** Panel Admin, Keamanan menampilkan skor dari 10 pemeriksaan (acuan OWASP Top 10:2025) yang dibaca dari keadaan server, serta catatan masuk 50 kejadian terakhir. Sepuluh kali gagal masuk dalam 10 menit mengirim peringatan ke WhatsApp owner, dan owner atau admin dikabari bila akunnya masuk dari perangkat baru. Verifikasi dua langkah (kata sandi lalu kode WhatsApp) dinyalakan per akun di Profil. Library yang terpasang dicocokkan dengan daftar celah npm sehari sekali, dan setiap cadangan dibuka ulang sebelum dikirim. Kodenya di `src/services/jadibot/webKeamanan.js`.
+
 **Hak pemilik jadibot.** Penyewa menjadi owner hanya di botnya sendiri: pengaturan di web, grup, profil bot, dan data pemain di bot itu. Perintah owner yang menyentuh server atau bot utama (`!getfile`, `!exec`, `!backup`, `!maintenance`, JPM, dan lainnya) ditolak di jadibot. Daftar yang diizinkan ada di `src/services/jadibot/izinPemilik.js`; perintah owner baru otomatis tertutup sampai ditambahkan di sana.
 
 Lonceng di kanan atas berisi fitur baru (`FITUR_BARU` di `src/pembaruan.js`), maintenance yang sedang aktif (`!maintenance on`), dan pengumuman dari Panel Admin. Perbaikan kecil dan catatan commit tidak ditampilkan.

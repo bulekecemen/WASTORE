@@ -1,6 +1,6 @@
 /* global document */
 /**
- * Gambar produk Store Topup. Semuanya ilustrasi sendiri, bukan logo atau karakter milik game dan merek.
+ * Gambar cadangan Store Topup, dipakai bila logo aslinya (src/services/logoProduk.js) belum ada. Ilustrasi buatan sendiri.
  * Produk baru dari katalog selalu mendapat gambar: dari DAFTAR bila namanya dikenal, selain itu dari kategorinya.
  */
 
@@ -14,6 +14,8 @@ const MOTIF = {
   mahkota: [['p', 'M6 18l14 13L32 9l12 22 14-13-6 31H12z'], ['a', 'M32 9v40H12L6 18l14 13z'], ['d', 'M12 51h40v7H12z'], ['a', 'M32 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10zM5 12a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM59 12a4 4 0 1 1 0 8 4 4 0 0 1 0-8z']],
   bidik: [['p', 'M32 9a23 23 0 1 0 0 46 23 23 0 0 0 0-46zm0 7a16 16 0 1 1 0 32 16 16 0 0 1 0-32z'], ['a', 'M29 1h6v19h-6zM29 44h6v19h-6zM1 29h19v6H1zM44 29h19v6H44z'], ['d', 'M32 27a5 5 0 1 0 0 10 5 5 0 0 0 0-10z']],
   belati: [['a', 'M6 14l16 12-3 16zM58 14L42 26l3 16z'], ['p', 'M32 0l11 27-11 16-11-16z'], ['a', 'M32 0v43L21 27z'], ['d', 'M29 42h6v12h-6z'], ['p', 'M32 51a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm0 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4z']],
+  // Lambang Valorant dari paket simple-icons (CC0), karena aplikasinya tidak ada di App Store Indonesia.
+  valorant: [['p', 'M23.792 2.152a.252.252 0 0 0-.098.083c-3.384 4.23-6.769 8.46-10.15 12.69-.107.093-.025.288.119.265 2.439.003 4.877 0 7.316.001a.66.66 0 0 0 .552-.25c.774-.967 1.55-1.934 2.324-2.903a.72.72 0 0 0 .144-.49c-.002-3.077 0-6.153-.003-9.23.016-.11-.1-.206-.204-.167zM.077 2.166c-.077.038-.074.132-.076.205.002 3.074.001 6.15.001 9.225a.679.679 0 0 0 .158.463l7.64 9.55c.12.152.308.25.505.247 2.455 0 4.91.003 7.365 0 .142.02.222-.174.116-.265C10.661 15.176 5.526 8.766.4 2.35c-.08-.094-.174-.272-.322-.184z', 'scale(2.667)']],
   balok: [['p', 'M32 2l14 8-14 8-14-8z'], ['a', 'M18 10l14 8v16l-14-8z'], ['d', 'M46 10l-14 8v16l14-8z'], ['p', 'M17 28l14 8-14 8-14-8z'], ['a', 'M3 36l14 8v16L3 52z'], ['d', 'M31 36l-14 8v16l14-8z'], ['p', 'M47 28l14 8-14 8-14-8z'], ['a', 'M33 36l14 8v16l-14-8z'], ['d', 'M61 36l-14 8v16l14-8z']],
   bola: [['p', 'M32 5a27 27 0 1 0 0 54 27 27 0 0 0 0-54z'], ['d', 'M32 21l11 8-4 13H25l-4-13zM32 5c4 0 8 1 11 3l-11 8-11-8c3-2 7-3 11-3zM6 25l10 1-2 13-7 3c-3-6-3-12-1-17zM58 25l-10 1 2 13 7 3c3-6 3-12 1-17zM20 56l1-8h22l1 8c-8 4-16 4-24 0z'], ['a', 'M50 12a27 27 0 0 1-31 43c20 2 34-18 31-43z']],
   mobil: [['a', 'M14 14h36l8 18H6z'], ['d', 'M19 18h26l6 13H13z'], ['p', 'M5 30h54l3 8v13H2V38z'], ['a', 'M7 36h12v6H7zM45 36h12v6H45z'], ['d', 'M24 38h16v7H24zM6 51h11v8H6zM47 51h11v8H47z']],
@@ -46,7 +48,7 @@ const W = { biru: ['#1b3fae', '#2f62e8', '#ffc53d'], jingga: ['#a84300', '#e0701
 /** [pola nama, motif, warna]. Yang pertama cocok dipakai, jadi nama yang lebih khusus ditulis lebih dulu. */
 const DAFTAR = [
   [/mobile\s*legends?|mlbb|magic chess/, 'pedang', 'biru'], [/pubg|battlegrounds/, 'helm', 'jingga'], [/free\s*fire|\bff\b/, 'api', 'merah'], [/genshin/, 'kompas', 'toska'], [/honor of kings|\bhok\b/, 'mahkota', 'emas'],
-  [/call of duty|\bcodm?\b/, 'bidik', 'lumut'], [/valorant/, 'belati', 'merah'], [/roblox|robux/, 'balok', 'abu'], [/minecraft|minecoin/, 'balok', 'hijau'], [/star rail|honkai/, 'planet', 'malam'], [/zenless|wuthering|punishing/, 'belati', 'ungu'],
+  [/call of duty|\bcodm?\b/, 'bidik', 'lumut'], [/valorant/, 'valorant', 'merah'], [/roblox|robux/, 'balok', 'abu'], [/minecraft|minecoin/, 'balok', 'hijau'], [/star rail|honkai/, 'planet', 'malam'], [/zenless|wuthering|punishing/, 'belati', 'ungu'],
   [/arena of valor|\baov\b/, 'pedang', 'ungu'], [/wild rift|league of legends/, 'permata', 'toska'], [/clash of clans/, 'kastil', 'emas'], [/clash royale/, 'mahkota', 'langit'], [/brawl stars/, 'bintang', 'ungu'], [/efootball|fc mobile|fifa|ea sports|football|soccer|pes\b/, 'bola', 'hijau'],
   [/asphalt|racing|speed|drift|\bcar\b/, 'mobil', 'merah'], [/world of tanks|\btanks?\b/, 'tank', 'lumut'], [/point blank|blood strike|delta force|arena breakout|farlight|counter|\bcs\s*2\b|cross\s*fire|undawn|standoff/, 'bidik', 'abu'], [/stumble|fall guys|eggy|sausage/, 'bintang', 'rosa'], [/super sus|among us/, 'planet', 'merah'], [/ragnarok|lords mobile|rise of kingdoms|kingdom|castle|whiteout/, 'kastil', 'biru'],
   [/steam/, 'kontroler', 'malam'], [/playstation|\bpsn?\b/, 'kontroler', 'biru'], [/xbox/, 'kontroler', 'hijau'], [/nintendo|garena shell/, 'kontroler', 'merah'], [/google play/, 'kartu', 'hijau'], [/itunes|apple|app store/, 'kartu', 'abu'],

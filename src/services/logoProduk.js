@@ -14,21 +14,27 @@ const MAX_BYTES = 1024 * 1024;
 const GAP_MS = 3200;
 const RETRY_MISS_MS = 7 * 86_400_000;
 
-/** [pola nama produk, kata pencarian, pola judul aplikasi yang benar]. Pola judul mencegah logo aplikasi lain terpakai. */
+/** [pola nama produk, nomor aplikasi resminya di App Store]. Yang lebih khusus ditulis lebih dulu. */
 export const LOGO = [
-  [/magic chess/, 'Magic Chess Go Go', /^magic chess/], [/mobile\s*legends?|mlbb/, 'Mobile Legends Bang Bang', /^mobile legends/], [/pubg.*new state/, 'New State Mobile', /new state/], [/pubg|battlegrounds/, 'PUBG Mobile', /^pubg mobile/],
-  [/free\s*fire\s*max/, 'Free Fire MAX', /free fire max/], [/free\s*fire|\bff\b/, 'Free Fire', /^(garena )?free fire/], [/genshin/, 'Genshin Impact', /^genshin impact/], [/honor of kings|\bhok\b/, 'Honor of Kings', /^honor of kings/],
-  [/call of duty|\bcodm?\b/, 'Call of Duty Mobile', /^call of duty.*mobile/], [/valorant/, 'VALORANT Mobile', /^valorant/], [/roblox|robux/, 'Roblox', /^roblox/], [/minecraft|minecoin/, 'Minecraft', /^minecraft/],
-  [/star rail/, 'Honkai Star Rail', /^honkai.*star rail/], [/honkai/, 'Honkai Impact 3rd', /^honkai impact/], [/zenless/, 'Zenless Zone Zero', /^zenless/], [/wuthering/, 'Wuthering Waves', /^wuthering/],
-  [/arena of valor|\baov\b/, 'Arena of Valor', /arena of valor|^aov/], [/wild rift|league of legends/, 'League of Legends Wild Rift', /wild rift/], [/clash of clans/, 'Clash of Clans', /^clash of clans/], [/clash royale/, 'Clash Royale', /^clash royale/], [/brawl stars/, 'Brawl Stars', /^brawl stars/],
-  [/efootball|\bpes\b/, 'eFootball', /^efootball/], [/fc mobile|fifa|ea sports/, 'EA SPORTS FC Mobile', /^ea sports fc/], [/blood strike/, 'Blood Strike', /^blood ?strike/], [/delta force/, 'Delta Force', /^delta force/], [/arena breakout/, 'Arena Breakout', /^arena breakout/],
-  [/stumble/, 'Stumble Guys', /^stumble guys/], [/super sus/, 'Super Sus', /^super sus/], [/among us/, 'Among Us', /^among us/], [/whiteout/, 'Whiteout Survival', /^whiteout/], [/lords mobile/, 'Lords Mobile', /^lords mobile/],
-  [/steam/, 'Steam Mobile', /^steam/], [/playstation|\bpsn?\b/, 'PlayStation App', /^playstation/], [/xbox/, 'Xbox', /^xbox/], [/nintendo/, 'Nintendo Switch', /^nintendo/],
-  [/netflix/, 'Netflix', /^netflix/], [/vidio/, 'Vidio', /^vidio/], [/\bviu\b/, 'Viu', /^viu/], [/disney/, 'Disney+', /^disney\+/], [/prime video/, 'Amazon Prime Video', /prime video/], [/youtube/, 'YouTube', /^youtube/], [/wetv/, 'WeTV', /^wetv/], [/iqiyi/, 'iQIYI', /^iqiyi/],
-  [/spotify/, 'Spotify', /^spotify/], [/instagram/, 'Instagram', /^instagram/], [/tik\s*tok/, 'TikTok', /^tiktok/], [/telegram/, 'Telegram Messenger', /^telegram/], [/facebook/, 'Facebook', /^facebook/], [/twitter/, 'X', /^(x|twitter)$/], [/threads/, 'Threads', /^threads/], [/canva/, 'Canva', /^canva/],
-  [/shopee/, 'Shopee', /shopee/], [/go\s*-?pay/, 'GoPay', /^gopay/], [/gojek/, 'Gojek', /^gojek/], [/\bovo\b/, 'OVO', /^ovo/], [/\bdana\b/, 'DANA', /^dana\b/], [/link\s*aja/, 'LinkAja', /^linkaja/], [/grab/, 'Grab', /^grab/], [/tokopedia/, 'Tokopedia', /^tokopedia/],
-  [/\bpln\b|listrik/, 'PLN Mobile', /^pln mobile/], [/bpjs/, 'Mobile JKN', /^mobile jkn/],
-  [/telkomsel|simpati|kartu as/, 'MyTelkomsel', /^mytelkomsel/], [/by\.?u\b/, 'by.U', /^by\.?u/], [/indosat|\bim3\b/, 'myIM3', /^myim3/], [/\bxl\b/, 'myXL', /^myxl/], [/\baxis\b/, 'AXISNet', /^axisnet/], [/\btri\b|\bthree\b/, 'bima+', /^bima\s*\+/], [/smartfren/, 'mySF Smartfren', /smartfren|^mysf/]
+  // 0 = tidak ada aplikasi resminya di sini, jadi jangan ditebak.
+  [/valorant/, 0], [/arena of valor|\baov\b/, 0],
+  [/magic chess/, 6612014908], [/mobile\s*legends?|mlbb/, 1160056295], [/pubg.*new state/, 1542727626], [/pubg|battlegrounds/, 1330123889],
+  [/free\s*fire\s*max/, 1480516829], [/free\s*fire|\bff\b/, 1300146617], [/genshin/, 1517783697], [/honor of kings|\bhok\b/, 1619254071],
+  [/call of duty|\bcodm?\b/, 1465688043], [/roblox|robux/, 431946152], [/minecraft|minecoin/, 479516143], [/star rail/, 1599719154],
+  [/honkai/, 1336342304], [/zenless/, 1606356401], [/wuthering/, 6475033368], [/wild rift|league of legends/, 1480616990],
+  [/clash of clans/, 529479190], [/clash royale/, 1053012308], [/brawl stars/, 1229016807], [/efootball|\bpes\b/, 1117270703],
+  [/fc mobile|fifa|ea sports/, 1094930513], [/blood strike/, 1637059453], [/delta force/, 6451399876], [/arena breakout/, 1560765304],
+  [/stumble/, 1541153375], [/super sus/, 6498889637], [/among us/, 1351168404], [/whiteout/, 6443575749],
+  [/lords mobile/, 1071976327], [/steam/, 495369748], [/playstation|\bpsn?\b/, 410896080], [/xbox/, 736179781],
+  [/nintendo/, 1234806557], [/netflix/, 363590051], [/vidio/, 1048858798], [/\bviu\b/, 1044543328],
+  [/disney/, 1446075923], [/prime video/, 545519333], [/youtube/, 544007664], [/wetv/, 1441531611],
+  [/iqiyi/, 1461999674], [/spotify/, 324684580], [/instagram/, 389801252], [/tik\s*tok/, 1235601864],
+  [/telegram/, 686449807], [/facebook/, 284882215], [/twitter/, 333903271], [/threads/, 6446901002],
+  [/canva/, 897446215], [/shopee/, 959841443], [/go\s*-?pay/, 6446321594], [/gojek/, 944875099],
+  [/\bovo\b/, 1142114207], [/\bdana\b/, 1437123008], [/link\s*aja/, 984436451], [/grab/, 647268330],
+  [/tokopedia/, 1001394201], [/\bpln\b|listrik/, 1299581030], [/bpjs/, 1237601115], [/telkomsel|simpati|kartu as/, 651412430],
+  [/by\.?u\b/, 1483475992], [/indosat|\bim3\b/, 888610275], [/\bxl\b/, 683141076], [/\baxis\b/, 497146073],
+  [/\btri\b|\bthree\b/, 1276444056], [/smartfren/, 1209898190]
 ];
 
 const plain = (value) => String(value).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -38,11 +44,12 @@ const idOf = (value) => crypto.createHash('sha1').update(value).digest('hex').sl
 export function logoQuery(name, category = '') {
   const lower = String(name).toLowerCase();
   const known = LOGO.find(([pattern]) => pattern.test(lower));
-  if (known) return { id: idOf(`m:${known[1]}`), term: known[1], accepts: (title) => known[2].test(title.toLowerCase().trim()) };
+  if (known && !known[1]) return null;
+  if (known) return { id: idOf(`a:${known[1]}`), app: known[1] };
   const wanted = plain(name);
   // Di luar daftar hanya game, dan judul aplikasinya harus diawali nama produknya.
   if (category !== 'game' || wanted.length < 5) return null;
-  return { id: idOf(`n:${wanted}`), term: name, accepts: (title) => `${plain(title)} `.startsWith(`${wanted} `) };
+  return { id: idOf(`n:${wanted}`), term: name, accepts: (title) => `${plain(title)} `.startsWith(`${wanted} `) && !/\b(guide|tips|wiki|tracker|cheats?|companion|wallpapers?|quiz|stats|helper|fans?)\b/i.test(title) };
 }
 
 export function createLogos({ dir = path.join(ROOT, 'data/logo'), fetcher, now = Date.now, logger = null, gapMs = GAP_MS } = {}) {
@@ -68,41 +75,55 @@ export function createLogos({ dir = path.join(ROOT, 'data/logo'), fetcher, now =
     write(indexFile, JSON.stringify(index));
   }
 
-  async function search(query) {
-    let image = null;
-    let title = '';
-    for (const country of ['id', 'us']) {
-      const params = new URLSearchParams({ term: query.term, entity: 'software', country, limit: '10' });
-      const res = await fetchIt(`https://itunes.apple.com/search?${params}`);
-      if (!res.ok) throw new Error(`App Store ${res.status}`);
-      const found = ((await res.json()).results || []).find((app) => query.accepts(String(app.trackName || '')));
-      if (!found) continue;
-      const url = new URL(String(found.artworkUrl512 || found.artworkUrl100).replace(/\/\d+x\d+bb\./, '/256x256bb.'));
-      if (url.protocol !== 'https:' || !url.hostname.endsWith('.mzstatic.com')) break;
-      const art = await fetchIt(url.href);
-      const buffer = art.ok && Number(art.headers.get('content-length') || 0) <= MAX_BYTES ? Buffer.from(await art.arrayBuffer()) : null;
-      if (buffer && buffer.length <= MAX_BYTES && sniffProof(buffer)) image = buffer;
-      title = found.trackName;
-      break;
-    }
-    if (image) return save(query.id, image, title);
-    index[query.id] = { miss: true, at: now() };
+  async function ask(route, params) {
+    const res = await fetchIt(`https://itunes.apple.com/${route}?${new URLSearchParams(params)}`);
+    if (!res.ok) throw new Error(`App Store ${res.status}`);
+    return (await res.json()).results || [];
+  }
+  const miss = (id) => {
+    index[id] = { miss: true, at: now() };
     write(indexFile, JSON.stringify(index));
+  };
+  async function keep(id, app) {
+    const url = new URL(String(app.artworkUrl512 || app.artworkUrl100).replace(/\/\d+x\d+bb\./, '/256x256bb.'));
+    if (url.protocol !== 'https:' || !url.hostname.endsWith('.mzstatic.com')) return miss(id);
+    const res = await fetchIt(url.href);
+    const image = res.ok && Number(res.headers.get('content-length') || 0) <= MAX_BYTES ? Buffer.from(await res.arrayBuffer()) : null;
+    return image && image.length <= MAX_BYTES && sniffProof(image) ? save(id, image, app.trackName) : miss(id);
+  }
+
+  /** Aplikasi yang nomornya sudah diketahui, sekaligus dalam satu permintaan per negara. */
+  async function lookUp(queries) {
+    let left = queries;
+    for (const country of ['id', 'us']) {
+      if (!left.length) return;
+      const apps = new Map((await ask('lookup', { id: left.map((query) => query.app).join(','), country })).map((app) => [app.trackId, app]));
+      for (const query of left) if (apps.has(query.app)) await keep(query.id, apps.get(query.app));
+      left = left.filter((query) => !apps.has(query.app));
+    }
+    for (const query of left) miss(query.id);
+  }
+  /** Game yang belum ada di daftar dicari dengan namanya. */
+  async function search(query) {
+    const app = (await ask('search', { term: query.term, entity: 'software', country: 'id', limit: '10' })).find((item) => query.accepts(String(item.trackName || '')));
+    return app ? keep(query.id, app) : miss(query.id);
   }
 
   async function work() {
-    while (queue.size) {
-      const [id, query] = queue.entries().next().value;
-      queue.delete(id);
-      try {
-        await search(query);
-      } catch (error) {
-        // Internet atau App Store sedang bermasalah: berhenti, lalu dicoba lagi saat toko dibuka berikutnya.
-        logger?.warn?.({ error: error?.message }, 'Store Topup: logo gagal diambil');
-        queue.clear();
-        return;
+    // Ditunggu sebentar supaya semua produk dari satu kali buka toko masuk ke permintaan yang sama.
+    await new Promise((resolve) => setImmediate(resolve));
+    try {
+      while (queue.size) {
+        const known = [...queue.values()].filter((query) => query.app).slice(0, 100);
+        const batch = known.length ? known : [queue.values().next().value];
+        for (const query of batch) queue.delete(query.id);
+        await (known.length ? lookUp(known) : search(batch[0]));
+        if (queue.size) await new Promise((resolve) => setTimeout(resolve, gapMs));
       }
-      if (queue.size) await new Promise((resolve) => setTimeout(resolve, gapMs));
+    } catch (error) {
+      // Internet atau App Store sedang bermasalah: berhenti, lalu dicoba lagi saat toko dibuka berikutnya.
+      logger?.warn?.({ error: error?.message }, 'Store Topup: logo gagal diambil');
+      queue.clear();
     }
   }
 

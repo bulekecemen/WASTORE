@@ -62,12 +62,12 @@ export async function redeemVoucher({ manager, account, ownerJid, number, code, 
 }
 
 /** Aksi yang hanya boleh dilakukan owner; sisanya boleh admin. */
-const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'untung', 'voucher', 'hapus-voucher', 'peran', 'maintenance', 'tutup', 'cadangan', 'cadangan-otomatis']);
+const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'untung', 'voucher', 'hapus-voucher', 'peran', 'maintenance', 'tutup', 'cadangan', 'cadangan-otomatis', 'audit']);
 const ANNOUNCE_DELAY_MS = 4000;
 const DONE = new Set(['completed', 'success', 'paid', 'done']);
 const mask = (value) => String(value || '').replace(/^(\d{4})\d+(\d{4})$/, '$1****$2');
 
-export function createAdminWeb({ manager, accounts, now, getSock = () => null, logger = null }) {
+export function createAdminWeb({ manager, accounts, now, security = null, getSock = () => null, logger = null }) {
   /** `account` = akun yang sedang masuk. */
   const guard = (account) => {
     const role = accounts.roleOf(account);
@@ -116,6 +116,7 @@ export function createAdminWeb({ manager, accounts, now, getSock = () => null, l
       owner,
       perawatan: { pesan: maintenance, tutup: [...menu.map((key) => ({ nama: `menu ${key}`, label: `Menu ${key}` })), ...fitur.map((key) => ({ nama: key, label: `Fitur ${key}` }))] },
       cadangan: autoBackup(),
+      keamanan: owner && security ? security.view() : null,
       untung: owner && topupReady() ? { persen: getMargin(), bulan: formatRupiah(profitSince(at - 30 * 86_400_000)) } : null,
       database: databaseStatus(),
       pembeli: buyers(show, owner),
@@ -243,6 +244,13 @@ export function createAdminWeb({ manager, accounts, now, getSock = () => null, l
         await sendBackup(sock, { now: now() });
       } catch (error) {
         throw new WebError(`Cadangan gagal dikirim: ${String(error.message).slice(0, 160)}`, 502);
+      }
+    },
+    async audit() {
+      try {
+        await security.audit();
+      } catch {
+        throw new WebError('Daftar celah gagal diambil dari npm. Coba lagi nanti.', 502);
       }
     },
     'cadangan-otomatis': ({ nyala }) => void setAutoBackup(nyala === true),

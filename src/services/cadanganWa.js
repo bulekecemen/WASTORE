@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import config from '../../config.js';
 import db, { flushDatabase } from '../db.js';
 import { dbFilePath } from './backup.js';
@@ -64,7 +64,30 @@ export function buildDataArchive({ dir = path.join(ROOT, 'data'), database = dbF
     if (total > MAX_BYTES) throw new Error('Data terlalu besar untuk dikirim lewat WhatsApp. Unduh folder data dari panel.');
     parts.push(...tarEntry(name, fs.readFileSync(file), mtimeMs));
   }
-  return { buffer: gzipSync(Buffer.concat([...parts, Buffer.alloc(1024)])), files: files.size };
+  const buffer = gzipSync(Buffer.concat([...parts, Buffer.alloc(1024)]));
+  testRestore(buffer, files.size);
+  return { buffer, files: files.size };
+}
+
+/** Uji pemulihan: buka arsipnya seperti panel membukanya, lalu pastikan databasenya utuh dan berkasnya lengkap. */
+export function testRestore(archive, expected = 0) {
+  const tar = gunzipSync(archive);
+  let count = 0;
+  let data = null;
+  for (let at = 0; at + 512 <= tar.length && tar[at]; ) {
+    const header = Buffer.from(tar.subarray(at, at + 512));
+    const field = (start, length) => header.toString('utf8', start, start + length).split('\0')[0];
+    const sum = parseInt(field(148, 8), 8);
+    header.fill(' ', 148, 156);
+    if (header.reduce((total, byte) => total + byte, 0) !== sum) throw new Error('Uji pemulihan gagal: arsip rusak.');
+    const size = parseInt(field(124, 12), 8);
+    if (`${field(345, 155) ? `${field(345, 155)}/` : ''}${field(0, 100)}` === 'data/db.json') data = JSON.parse(tar.toString('utf8', at + 512, at + 512 + size));
+    count += 1;
+    at += 512 + Math.ceil(size / 512) * 512;
+  }
+  if (!data || typeof data !== 'object' || !data.settings) throw new Error('Uji pemulihan gagal: database tidak terbaca.');
+  if (expected && count !== expected) throw new Error('Uji pemulihan gagal: ada berkas yang hilang.');
+  return { files: count };
 }
 
 export const autoBackup = () => ({ aktif: false, terakhir: 0, ...db.getSetting(SETTING) });

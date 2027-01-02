@@ -27,6 +27,7 @@ import { SESSION_MS, createAccounts, googleReady } from './webAkun.js';
 import { createBotWeb } from './webBot.js';
 import { WebError } from './webError.js';
 import { createGroupWeb } from './webGrup.js';
+import { createSecurity } from './webKeamanan.js';
 import { createTopupWeb, topupReady } from './webTopup.js';
 import { URL_KEY, webUrl } from './alamatWeb.js';
 import { readUse, usedToday } from './statistikBot.js';
@@ -80,6 +81,7 @@ function isLocalProxy(address) {
   return ip === '::1' || /^(127|10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(ip) || (Boolean(ip) && ip === process.env.SERVER_IP);
 }
 
+const viaHttps = (req) => Boolean(req.socket?.encrypted) || String(req.headers['x-forwarded-proto'] || '').startsWith('https');
 const sha = (value) => crypto.createHash('sha256').update(value).digest();
 
 async function readBody(req, max) {
@@ -100,6 +102,8 @@ export function sharesWebhookPort(cfg = config) {
 
 export function createWebHandler({ manager, getSock = () => null, logger = null, now = () => Date.now(), web = config.jadibot.web, fetcher, logos = createLogos({ logger }), prepareLogos = false } = {}) {
   const accounts = createAccounts({ now, logger, fetcher });
+  const security = createSecurity({ now, accounts, logger, fetcher, notify: (number, text) => manager.notifyUser(number, text) });
+  const tickets = new Map(); // tiket langkah kedua -> { akun, until }
   const otps = new Map(); // nomor -> { hash, until, tries, nextAt }
   const otpPerNumber = createLimiter(5, 60 * MINUTE);
   const otpPerIp = createLimiter(8, 60 * MINUTE);
@@ -170,7 +174,31 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
   }
 
   /** Nomor yang terbukti dimiliki pengunjung lewat kode OTP. */
-  function verifyOtp({ nomor, kode }, ip) {
+  function verifyOtp(body, ip) {
+    try {
+      return matchOtp(body, ip);
+    } catch (error) {
+      if (error.status === 401) security.failed('kode-salah', isValidJbNumber(body.nomor) || body.nomor, ip);
+      throw error;
+    }
+  }
+
+  /** Kata sandi sudah benar, tetapi akunnya memakai dua langkah: kirim kode dan berikan tiket sekali pakai. */
+  async function secondStep(account, ip) {
+    try {
+      await requestOtp({ nomor: account.nomor }, ip);
+    } catch (error) {
+      // Kode yang baru saja dikirim masih bisa dipakai.
+      if (!(otps.get(account.nomor)?.until > now())) throw error;
+    }
+    for (const [key, item] of tickets) if (item.until <= now()) tickets.delete(key);
+    if (tickets.size > 1000) tickets.delete(tickets.keys().next().value);
+    const tiket = crypto.randomBytes(24).toString('hex');
+    tickets.set(tiket, { akun: account.id, until: now() + OTP_MS });
+    return { perluKode: true, tiket, nomor: account.nomor.replace(/^(\d{4})\d+(\d{3})$/, '$1****$2') };
+  }
+
+  function matchOtp({ nomor, kode }, ip) {
     const at = now();
     if (!loginPerIp(ip, at)) throw new WebError('Terlalu banyak percobaan. Coba lagi nanti.', 429);
     const number = isValidJbNumber(nomor);
@@ -331,7 +359,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
 
   const groups = createGroupWeb({ ownBot: anyBot, instanceOf });
   const bots = createBotWeb({ manager, ownBot: anyBot, instanceOf, groups, now, fetcher });
-  const admin = createAdminWeb({ manager, accounts, now, getSock: () => getSock?.(), logger });
+  const admin = createAdminWeb({ manager, accounts, now, security, getSock: () => getSock?.(), logger });
 
   const topup = createTopupWeb({ now, logger, allowInvoice: (number) => invoicePerNumber(number, now()), qrImage: paymentQr, logos });
 
@@ -532,14 +560,14 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
 
   return async function handle(req, res) {
     const send = (status, body, type = 'application/json; charset=utf-8', headers = {}) => {
-      res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', ...headers });
+      res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', ...(viaHttps(req) ? { 'Strict-Transport-Security': 'max-age=15552000' } : {}), ...headers });
       res.end(Buffer.isBuffer(body) || typeof body === 'string' ? body : JSON.stringify(body));
     };
     try {
       const url = new URL(req.url, 'http://localhost');
       const route = url.pathname;
       const query = Object.fromEntries(url.searchParams);
-      const secure = req.socket?.encrypted || String(req.headers['x-forwarded-proto'] || '').startsWith('https') ? '; Secure' : '';
+      const secure = viaHttps(req) ? '; Secure' : '';
       const cookie = (value, age) => `${COOKIE}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${secure}`;
       if (route.startsWith('/api/v1/')) return await publicApi(req, route, send);
       if (req.method === 'GET') {
@@ -590,6 +618,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
             const cookieState = String(req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${STATE_COOKIE}=([\\w-]+)`))?.[1] || '';
             const signed = await accounts.googleFinish({ state: reply.state, code: reply.code, idToken: reply.id_token, cookieState });
             if (signed.nomor) ensureOpen(signed.nomor);
+            security.entered(signed, clientIp(req), req.headers['user-agent']);
             return go('/app#/beranda', [cookie(accounts.open(signed), SESSION_MS / 1000)]);
           }
         } catch (error) {
@@ -692,7 +721,10 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       }
       if (!body || typeof body !== 'object') throw new WebError('Permintaan tidak valid.');
 
-      const signIn = (who, extra = {}) => send(200, { ...state(who), ...extra }, undefined, { 'Set-Cookie': cookie(accounts.open(who), SESSION_MS / 1000) });
+      const signIn = (who, extra = {}) => {
+        security.entered(who, clientIp(req), req.headers['user-agent']);
+        return send(200, { ...state(who), ...extra }, undefined, { 'Set-Cookie': cookie(accounts.open(who), SESSION_MS / 1000) });
+      };
       if (route === '/api/otp') return send(200, await requestOtp(body, clientIp(req)));
       if (route === '/api/masuk') {
         const nomor = verifyOtp(body, clientIp(req));
@@ -704,8 +736,22 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       }
       if (route === '/api/masuk-sandi') {
         if (!loginPerIp(clientIp(req), now()) || !passwordPerName(String(body.siapa).toLowerCase().slice(0, 60), now())) throw new WebError('Terlalu banyak percobaan. Tunggu 10 menit, atau masuk dengan kode WhatsApp.', 429);
-        const who = await accounts.loginPassword(body);
+        let who;
+        try {
+          who = await accounts.loginPassword(body);
+        } catch (error) {
+          if (error.status === 401) security.failed('sandi-salah', body.siapa, clientIp(req));
+          throw error;
+        }
         ensureOpen(who.nomor);
+        return who.dua && who.nomor ? send(200, await secondStep(who, clientIp(req))) : signIn(who);
+      }
+      if (route === '/api/masuk-dua') {
+        const ticket = tickets.get(String(body.tiket));
+        const who = ticket && ticket.until > now() ? accounts.get(ticket.akun) : null;
+        if (!who?.nomor) throw new WebError('Waktunya habis. Masukkan kata sandi lagi.', 401);
+        verifyOtp({ nomor: who.nomor, kode: body.kode }, clientIp(req));
+        tickets.delete(String(body.tiket));
         return signIn(who);
       }
       if (route === '/api/daftar') {
@@ -742,7 +788,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       if (!number) throw new WebError('Hubungkan nomor WhatsApp dulu.', 403);
       ensureOpen(number);
       if (name.startsWith('akun/')) {
-        const jobs = { profil: () => accounts.setProfile(account, body), username: () => accounts.setUsername(account, body.username), sandi: () => accounts.setPassword(account, body), 'lepas-google': () => accounts.unlinkGoogle(account), token: () => ({ token: accounts.createToken(account) }) };
+        const jobs = { profil: () => accounts.setProfile(account, body), username: () => accounts.setUsername(account, body.username), sandi: async () => { await accounts.setPassword(account, body); security.record('sandi-diganti', account.username || number, clientIp(req)); }, 'dua-langkah': async () => { await accounts.setTwoStep(account, body); security.record(body.nyala === true ? 'dua-langkah-nyala' : 'dua-langkah-mati', account.username || number, clientIp(req)); }, 'lepas-google': () => accounts.unlinkGoogle(account), token: () => ({ token: accounts.createToken(account) }) };
         const job = name.slice('akun/'.length);
         if (!Object.hasOwn(jobs, job)) throw new WebError('Halaman tidak ditemukan.', 404);
         const extra = await jobs[job]();

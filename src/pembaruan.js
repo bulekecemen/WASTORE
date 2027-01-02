@@ -30,5 +30,6 @@ export const FITUR_BARU = [
   { id: 'anti-audio-hf', tanggal: '2027-01-02', judul: 'Anti Audio HF', isi: 'Hapus voice note dan stiker bersuara yang melengking tajam. Nyalakan di Grup, Penjaga grup.' },
   { id: 'daftar-akun', tanggal: '2027-01-02', judul: 'Masuk dengan username atau email', isi: 'Isi nama, username, email, dan kata sandi di Akun, Profil. Setelah itu bisa masuk tanpa menunggu kode WhatsApp.' },
   { id: 'grup-lengkap', tanggal: '2027-01-02', judul: 'Setelan grup makin lengkap di web', isi: 'Saring kata, situs yang boleh, batas peringatan, kode negara, dan vote kick bisa diatur di Grup, Penjaga grup.' },
-  { id: 'store-topup', tanggal: '2027-01-02', judul: 'Store Topup di web', isi: 'Top up game, pulsa, dan produk lain langsung dari menu Toko. Bayar dengan QRIS, hasilnya dikirim ke WhatsApp.' }
+  { id: 'store-topup', tanggal: '2027-01-02', judul: 'Store Topup di web', isi: 'Top up game, pulsa, dan produk lain langsung dari menu Toko. Bayar dengan QRIS, hasilnya dikirim ke WhatsApp.' },
+  { id: 'dua-langkah', tanggal: '2027-01-02', judul: 'Verifikasi dua langkah', isi: 'Lindungi akunmu dengan kode WhatsApp setelah kata sandi. Nyalakan di Akun, Profil.' }
 ];

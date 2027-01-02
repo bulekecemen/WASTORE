@@ -21,7 +21,7 @@ function unduhCsv(nama, kepala, isi) {
 const contohJual = (persen) => `Contoh: harga penyedia Rp 20.000 dijual ${rupiah(Math.ceil(20000 * (1 + (Number(persen) || 0) / 100) - 1e-6))}.`;
 const contoh = teks('p', '');
 const contohUntung = (persen) => { contoh.textContent = contohJual(persen); return contoh; };
-const TAB = ['Ringkasan', 'Pembayaran', 'Pembeli', 'Bot', 'Pengguna', 'Harga & Voucher', 'Pengumuman', 'Maintenance', 'Cadangan', 'Log'];
+const TAB = ['Ringkasan', 'Pembayaran', 'Pembeli', 'Bot', 'Pengguna', 'Harga & Voucher', 'Pengumuman', 'Maintenance', 'Cadangan', 'Keamanan', 'Log'];
 let aktif = TAB[0];
 
 export async function admin() {
@@ -82,6 +82,21 @@ export async function admin() {
     Cadangan: () => (semua.owner ? panel(teks('h2', 'Cadangan ke WhatsApp owner'), teks('p', 'Berisi user, pembeli, pesanan, dan pengaturan. Dikirim ke chat pribadi owner pertama, jadi tetap ada walaupun VPS hilang.'),
       saklar('Kirim otomatis setiap hari', semua.cadangan.terakhir ? `Terakhir dikirim ${waktu(semua.cadangan.terakhir)}.` : 'Belum pernah dikirim.', semua.cadangan.aktif, async (nyala, input) => Boolean(await kirim(input, 'cadangan-otomatis', { nyala }, nyala ? 'Cadangan harian aktif.' : 'Cadangan harian dimatikan.'))),
       el('div', {}, tombol('Kirim sekarang', (b) => kirim(b, 'cadangan', {}, 'Cadangan dikirim ke WhatsApp owner.'), ''))) : panel(teks('p', 'Cadangan hanya bisa diatur owner.'))),
+    Keamanan: () => {
+      if (!semua.keamanan) return panel(teks('p', 'Keamanan hanya bisa dilihat owner.'));
+      const { skor, periksa, diaudit, catatan: daftarCatatan } = semua.keamanan;
+      const perbaiki = {
+        audit: () => tombol('Periksa sekarang', (b) => kirim(b, 'audit', {}, 'Library selesai diperiksa.'), 'teks'),
+        profil: () => el('a', { href: '#/profil', textContent: 'Buka Profil' }),
+        cadangan: () => tombol('Buka Cadangan', () => { aktif = 'Cadangan'; gambar(); }, 'teks')
+      };
+      const JENIS = { masuk: ['Masuk', 'nyala'], 'sandi-salah': ['Kata sandi salah', 'salah'], 'kode-salah': ['Kode salah', 'salah'], peringatan: ['Owner dikabari', 'perlu'], 'sandi-diganti': ['Kata sandi diganti', 'perlu'], 'dua-langkah-nyala': ['Dua langkah menyala', 'nyala'], 'dua-langkah-mati': ['Dua langkah dimatikan', 'perlu'] };
+      return [
+        panel(el('div', { className: 'baris ujung' }, teks('h2', skor === periksa.length ? 'Semua pemeriksaan lolos' : `${periksa.length - skor} hal perlu dibereskan`), teks('div', `${skor}/${periksa.length}`, 'angka')),
+          el('ul', { className: 'daftar' }, [...periksa].sort((a, b) => Number(a.lolos) - Number(b.lolos)).map((item) => el('li', { className: 'rapat' }, el('div', { className: 'baris ujung' }, teks('b', item.nama), tanda(item.lolos ? 'Lolos' : 'Perlu dibereskan', item.lolos ? 'nyala' : 'perlu')), teks('p', item.ket), item.buka && perbaiki[item.buka] && el('div', {}, perbaiki[item.buka]())))),
+          el('div', { className: 'baris' }, tombol('Periksa library lagi', (b) => kirim(b, 'audit', {}, 'Library selesai diperiksa.')), diaudit ? teks('small', `Terakhir ${waktu(diaudit)}.`) : '')),
+        panel(teks('h2', 'Catatan masuk'), tabel(['Waktu', 'Kejadian', 'Akun', 'Alamat IP'], daftarCatatan.map((item) => [waktu(item.at), tanda(...(JENIS[item.jenis] || [item.jenis, ''])), item.akun, item.ip]), 'Belum ada catatan.'))];
+    },
     Log: () => panel(teks('h2', 'Kesalahan terbaru'), tabel(['Waktu', 'Bagian', 'Pesan'], semua.masalah.map((item) => [waktu(item.at), item.asal, item.pesan]), 'Tidak ada kesalahan tercatat.'))
   };
   let digambar = '';

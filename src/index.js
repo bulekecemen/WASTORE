@@ -79,12 +79,14 @@ import { createAntibanQueue } from './services/antiban.js';
 import { isRentalActive, isSewaModeEnabled } from './services/rental.js';
 import { createBackup, listBackups } from './services/backup.js';
 import { runAutoBackup } from './services/cadanganWa.js';
+import { lockEnvFile } from './services/jadibot/webKeamanan.js';
 import { getJadibotRuntime } from './services/jadibot/runtime.js';
 import { sharesWebhookPort } from './services/jadibot/webPublik.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const logger = pino({ level: config.logging.level });
+lockEnvFile();
 const api = withSellPrices(new SekaliPayClient({ logger }));
 let plugins = [];
 let pluginMap = {};

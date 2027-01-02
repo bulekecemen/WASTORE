@@ -88,7 +88,7 @@ export function createAccounts({ now, logger = null, fetcher = (...args) => fetc
     const sid = crypto.randomBytes(24).toString('hex');
     const sessions = Object.entries(load(SESSIONS)).filter(([, item]) => item.until > at);
     db.setSetting(SESSIONS, Object.fromEntries([...sessions.slice(-(MAX_SESSIONS - 1)), [sha(sid), { akun: account.id, until: at + SESSION_MS }]]));
-    save({ ...account, masuk: at });
+    save({ ...(get(account.id) || account), masuk: at });
     return sid;
   }
   function session(sid) {
@@ -157,6 +157,13 @@ export function createAccounts({ now, logger = null, fetcher = (...args) => fetc
     const password = cleanPassword(baru, [account.username, account.email, account.nomor]);
     if (account.sandi && !(await checkPassword(String(lama || ''), account.sandi))) throw new WebError('Kata sandi lama salah.');
     save({ ...get(account.id), sandi: await hashPassword(password) });
+  }
+  /** Verifikasi dua langkah: setelah kata sandi, kode WhatsApp juga diminta. Mematikannya butuh kata sandi. */
+  async function setTwoStep(account, { nyala, sandi }) {
+    if (nyala === true) {
+      if (!account.sandi) throw new WebError('Buat kata sandi dulu. Tanpa kata sandi, akunmu sudah selalu memakai kode WhatsApp.');
+    } else if (!(await checkPassword(String(sandi || '').slice(0, 200), account.sandi))) throw new WebError('Kata sandi salah.');
+    save({ ...get(account.id), dua: nyala === true });
   }
   function setUsername(account, value) {
     save({ ...account, username: cleanUsername(value, account.id) });
@@ -269,8 +276,8 @@ export function createAccounts({ now, logger = null, fetcher = (...args) => fetc
   const isOwner = (number) => Boolean(number) && (config.owner.numbers || []).includes(number);
   const roleOf = (account) => (isOwner(account?.nomor) ? 'owner' : account?.admin ? 'admin' : 'user');
   const describe = (account) => ({
-    nomor: account.nomor, nama: account.nama || '', username: account.username || '', email: account.email || '', google: Boolean(account.googleId), sandi: Boolean(account.sandi), token: Boolean(account.token), peran: roleOf(account), dibuat: account.dibuat
+    nomor: account.nomor, nama: account.nama || '', username: account.username || '', email: account.email || '', google: Boolean(account.googleId), sandi: Boolean(account.sandi), token: Boolean(account.token), dua: Boolean(account.dua), peran: roleOf(account), dibuat: account.dibuat
   });
 
-  return { all, get, save, byNumber, forNumber, open, session, close, closeAll, loginPassword, checkRegistration, register, resetPassword, cleanPassword, setProfile, setPassword, setUsername, createToken, byToken, attachNumber, googleStart, googleFinish, unlinkGoogle, roleOf, describe };
+  return { all, get, save, byNumber, forNumber, open, session, close, closeAll, loginPassword, checkRegistration, register, resetPassword, cleanPassword, setProfile, setPassword, setTwoStep, setUsername, createToken, byToken, attachNumber, googleStart, googleFinish, unlinkGoogle, roleOf, describe };
 }

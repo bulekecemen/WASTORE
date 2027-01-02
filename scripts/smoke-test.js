@@ -10140,20 +10140,23 @@ await test('panel web 20: logo asli diambil sekali, dicocokkan judulnya, dan bis
     calls.push(url);
     if (down) throw new Error('putus');
     if (url.includes('mzstatic')) return new Response(png);
-    const term = new URL(url).searchParams.get('term');
+    const params = new URL(url).searchParams;
+    const term = params.get('term');
     const art = { artworkUrl512: 'https://is1-ssl.mzstatic.com/a/512x512bb.jpg' };
-    if (term === 'Mobile Legends Bang Bang') return Response.json({ results: [{ trackName: 'Guide for Mobile Legends', artworkUrl512: 'https://is1-ssl.mzstatic.com/salah/512x512bb.jpg' }, { trackName: 'Mobile Legends: Bang Bang', ...art }] });
+    if (url.includes('/lookup')) return Response.json({ results: params.get('country') === 'id' ? [{ trackId: 1160056295, trackName: 'Mobile Legends: Bang Bang', ...art }] : [{ trackId: 431946152, trackName: 'Roblox', ...art }] });
     if (term === 'Game Jahat') return Response.json({ results: [{ trackName: 'Game Jahat', artworkUrl512: 'https://contoh.test/512x512bb.jpg' }] });
     return Response.json({ results: [{ trackName: 'Aplikasi lain', ...art }] });
   };
   assert.equal(logoQuery('Voucher Aneh', 'voucher'), null, 'produk yang tidak dikenal tidak ditebak');
   const logos = createLogos({ dir, fetcher, gapMs: 1 });
   assert.equal(logos.url('Mobile Legends', 'game'), '');
-  for (const name of ['Game Jahat', 'Ludo Seru']) logos.url(name, 'game');
+  for (const name of ['Game Jahat', 'Ludo Seru', 'Roblox']) logos.url(name, 'game');
   await logos.idle();
+  assert.equal(calls.filter((item) => item.includes('/lookup')).length, 2, 'semua yang dikenal dalam satu permintaan per negara');
+  assert.ok(logos.url('Roblox', 'game'));
   const url = logos.url('Mobile Legends Indonesia', 'game');
   assert.match(url, /^\/api\/topup\/logo\?id=[0-9a-f]{20}&v=\d+$/);
-  assert.ok(!calls.some((item) => /salah|contoh\.test/.test(item)), 'hanya judul yang cocok dan alamat App Store');
+  assert.ok(!calls.some((item) => /contoh\.test/.test(item)), 'hanya judul yang cocok dan alamat App Store');
   assert.ok(calls.some((item) => item.endsWith('/256x256bb.jpg')));
   const total = calls.length;
   assert.deepEqual([logos.url('Ludo Seru', 'game'), logos.url('Game Jahat', 'game')], ['', '']);
@@ -10199,6 +10202,107 @@ await test('panel web 20: logo asli diambil sekali, dicocokkan judulnya, dan bis
     setJadibotRuntime(savedRuntime);
     await web.close();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await test('panel web 21: dua langkah, catatan masuk, peringatan owner, uji pemulihan, dan skor keamanan', async () => {
+  const { testRestore, buildDataArchive, autoBackup } = await import('../src/services/cadanganWa.js');
+  const { gunzipSync, gzipSync } = await import('node:zlib');
+  const { installedPackages } = await import('../src/services/jadibot/webKeamanan.js');
+  const saved = ['web.akun', 'web.sesi', 'web.keamanan', 'web.audit', 'backup.otomatis'].map((key) => [key, structuredClone(db.getSetting(key))]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uji-'));
+  let celah = {};
+  const web = await openJbWeb({ fetcher: async (url, options) => {
+    assert.match(url, /registry\.npmjs\.org/);
+    assert.ok(JSON.parse(options.body).ws, 'paket terpasang ikut diperiksa');
+    return Response.json(celah);
+  } });
+  const nomor = config.owner.numbers[0];
+  const agent = (name) => ({ 'user-agent': name });
+  const textsTo = (number) => jbMainSent.filter((item) => item.jid.startsWith(number)).map((item) => item.content.text);
+  try {
+    for (const [key] of saved.slice(2)) db.setSetting(key, null);
+    const owner = web.client('10.0.1.211');
+    await owner.login(nomor);
+    await owner('/api/akun/profil', { nama: 'Owner Uji', username: 'owneruji211', email: '' });
+    if (db.getSetting('web.akun')) {
+      const all = structuredClone(db.getSetting('web.akun'));
+      for (const item of Object.values(all)) if (item.nomor === nomor) { delete item.sandi; delete item.dua; delete item.perangkat; }
+      db.setSetting('web.akun', all);
+    }
+    assert.equal((await owner('/api/akun/dua-langkah', { nyala: true })).status, 400, 'butuh kata sandi dulu');
+    assert.equal((await owner('/api/akun/sandi', { baru: 'sandi-kuat-211' })).status, 200);
+    const score = async () => (await owner('/api/admin')).json.keamanan;
+    const row = (view, name) => view.periksa.find((item) => item.nama.startsWith(name));
+    assert.equal(row(await score(), 'Batas percobaan').lolos, false, 'owner memakai kata sandi tanpa dua langkah');
+    assert.equal((await owner('/api/akun/dua-langkah', { nyala: true })).json.akun.dua, true);
+    assert.equal(row(await score(), 'Batas percobaan').lolos, true);
+
+    // Kata sandi benar saja tidak cukup.
+    jbMainSent.length = 0;
+    const intruder = web.client('10.0.1.212');
+    const first = await intruder('/api/masuk-sandi', { siapa: 'owneruji211', sandi: 'sandi-kuat-211' }, agent('HP baru'));
+    assert.deepEqual([first.status, first.json.perluKode, first.headers.get('set-cookie')], [200, true, null]);
+    assert.ok(!first.raw.toString().includes(nomor), 'nomor lengkap tidak dibocorkan');
+    assert.equal((await intruder('/api/bot')).status, 401);
+    const { tiket } = first.json;
+    assert.equal((await intruder('/api/masuk-dua', { tiket: 'x', kode: '1' })).status, 401);
+    const kode = textsTo(nomor).join(' ').match(/\*(\d{6})\*/)[1];
+    assert.equal((await intruder('/api/masuk-dua', { tiket, kode: kode === '000000' ? '111111' : '000000' })).status, 401);
+    assert.equal((await intruder('/api/masuk-dua', { tiket, kode }, agent('HP baru'))).status, 200);
+    assert.equal((await intruder('/api/bot')).status, 200);
+    assert.equal((await intruder('/api/masuk-dua', { tiket, kode })).status, 401, 'tiket sekali pakai');
+
+    // Perangkat kedua memicu kabar ke pemilik akun.
+    jbMainSent.length = 0;
+    await sleep(5);
+    const third = web.client('10.0.1.213');
+    const again = await third('/api/masuk-sandi', { siapa: 'owneruji211', sandi: 'sandi-kuat-211' });
+    assert.equal(again.status, 200);
+    const nextCode = textsTo(nomor).join(' ').match(/\*(\d{6})\*/)[1];
+    assert.equal((await third('/api/masuk-dua', { tiket: again.json.tiket, kode: nextCode }, agent('Laptop lain'))).status, 200);
+    await sleep(20);
+    assert.ok(textsTo(nomor).some((text) => /perangkat baru/.test(text)));
+    assert.equal((await owner('/api/akun/dua-langkah', { nyala: false, sandi: 'salah' })).status, 400, 'mematikan butuh kata sandi');
+
+    // Banyak gagal dari satu alamat: dicatat dan owner dikabari sekali.
+    jbMainSent.length = 0;
+    const bad = web.client('10.0.1.214');
+    for (let i = 0; i < 14; i += 1) assert.equal((await bad('/api/masuk-sandi', { siapa: `korban${i}`, sandi: 'rahasiaku' })).status, 401);
+    await sleep(20);
+    assert.equal(textsTo(nomor).filter((text) => /mencurigakan/.test(text)).length, 1);
+    const log = JSON.stringify(db.getSetting('web.keamanan'));
+    assert.ok(log.includes('10.0.1.214') && !/korban|rahasiaku/.test(log) && !log.includes(nomor), 'catatan disamarkan');
+
+    // Library dan hak akses.
+    celah = { ws: [{ severity: 'high' }] };
+    assert.equal(row((await owner('/api/admin/audit', {})).json.keamanan, 'Library').lolos, false);
+    celah = {};
+    assert.equal(row((await owner('/api/admin/audit', {})).json.keamanan, 'Library').lolos, true);
+    assert.ok(Object.keys(installedPackages()).length > 20);
+    const user = web.client('10.0.1.215');
+    await user.login('6287700002215');
+    assert.equal((await user('/api/admin/audit', {})).status, 403);
+
+    // Uji pemulihan menolak arsip yang rusak.
+    fs.writeFileSync(path.join(dir, 'lain.json'), '{"a":1}');
+    const { buffer, files } = buildDataArchive({ dir });
+    assert.equal(testRestore(buffer, files).files, files);
+    const broken = gunzipSync(buffer);
+    broken[10] ^= 1;
+    assert.throws(() => testRestore(gzipSync(broken)), /rusak/);
+    assert.throws(() => testRestore(buffer, files + 1), /hilang/);
+    assert.throws(() => testRestore(buffer.subarray(0, buffer.length - 20)));
+    assert.equal(row(await score(), 'Cadangan').lolos, false);
+    db.setSetting('backup.otomatis', { ...autoBackup(), aktif: true, terakhir: Date.now() });
+    assert.equal(row(await score(), 'Cadangan').lolos, true);
+
+    const https = await web.client('10.0.1.216')('/', undefined, { 'x-forwarded-proto': 'https' });
+    assert.match(https.headers.get('strict-transport-security'), /max-age/);
+  } finally {
+    for (const [key, value] of saved) db.setSetting(key, value);
+    fs.rmSync(dir, { recursive: true, force: true });
+    await web.close();
   }
 });
 

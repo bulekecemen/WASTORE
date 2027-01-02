@@ -133,7 +133,9 @@ export function halamanMasuk(berhasil, alasan = '') {
       el('div', { className: 'baris' }, teks('button', 'Masuk'), tombol('Lupa kata sandi', () => pilih('lupa'), 'teks')));
     form.onsubmit = (event) => { event.preventDefault(); void jalankan(event.submitter, async () => {
       try {
-        berhasil(await api('masuk-sandi', { siapa: nilai(form, 'siapa'), sandi: nilai(form, 'sandi') }));
+        const hasil = await api('masuk-sandi', { siapa: nilai(form, 'siapa'), sandi: nilai(form, 'sandi') });
+        if (hasil.perluKode) cara.replaceChildren(formKodeKedua(hasil));
+        else berhasil(hasil);
       } catch (error) {
         sapa('Coba lagi, ya!');
         throw error;
@@ -143,6 +145,15 @@ export function halamanMasuk(berhasil, alasan = '') {
   };
   // Nomor yang belum terdaftar langsung dibawa ke formulir daftar.
   const keDaftar = (nomor) => { pilih('daftar'); $('nomor').value = nomor; $('nama').focus(); };
+  const formKodeKedua = ({ tiket, nomor }) => {
+    const form = el('form', { className: 'susun' }, teks('p', `Kata sandi benar. Kami mengirim kode 6 angka ke WhatsApp ${nomor}.`), isian('kode-dua', 'Kode dari WhatsApp', { required: true, inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 7 }, 'Berlaku 5 menit.'),
+      el('div', { className: 'baris' }, teks('button', 'Masuk'), tombol('Ulangi dari awal', () => pilih('sandi'), 'teks')));
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      void jalankan(event.submitter, async () => { berhasil(await api('masuk-dua', { tiket, kode: nilai(form, 'kode-dua') })); });
+    };
+    return form;
+  };
   const ISI = { kode: () => formOtp('masuk', berhasil, 'Masuk', { untuk: 'masuk', belumAda: keDaftar }), sandi, daftar: () => formDaftar(berhasil), lupa: () => formLupa(berhasil, keDaftar) };
   const SAPAAN = { kode: 'Cepat log in!', sandi: 'Masih ingat kata sandinya?', daftar: 'Ayo daftar dulu!', lupa: 'Tenang, kita ganti.' };
   const JUDUL = { daftar: 'Buat akun', lupa: 'Ganti kata sandi' };
