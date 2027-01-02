@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import config from '../config.js';
+import { currentScope } from './services/scope.js';
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -29,6 +30,9 @@ export function withoutLinkPreview(content) {
 
 /** Gambar header menu. `menu` = kategori menu; kosong berarti menu utama. */
 export function loadMenuImage(menu = '') {
+  // Jadibot bisa memakai gambar menu sendiri.
+  const own = readMenuImage(currentScope()?.menuImage);
+  if (own) return own;
   if (!config.menu?.image) return null;
   return (SECOND_IMAGE_MENUS.has(menu) && readMenuImage(config.menu.image2)) || readMenuImage(config.menu.image);
 }

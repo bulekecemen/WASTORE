@@ -8553,10 +8553,10 @@ await test('review 106: penjalan panel memperbarui dengan aman dan egg sah', asy
 const { createWebHandler, sharesWebhookPort } = await import('../src/services/jadibot/webPublik.js');
 const { brandFor, cleanBotName, setBotName } = await import('../src/services/jadibot/merekBot.js');
 
-async function openJbWeb(options = {}) {
+async function openJbWeb({ fetcher, ...options } = {}) {
   const http = await import('node:http');
   const { manager, fake } = newJbManager(options);
-  const server = http.createServer(createWebHandler({ manager, getSock: () => jbMainSock, now: options.now }));
+  const server = http.createServer(createWebHandler({ manager, getSock: () => jbMainSock, now: options.now, fetcher }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const client = (ip = '10.0.0.1') => {
@@ -8881,17 +8881,324 @@ await test('web jadibot 8: berkas halaman lengkap dan nama bot tidak bisa menyis
   try {
     const call = web.client('10.0.0.81');
     config.bot.name = '</script><b>$&';
+    config.jadibot.web.brand = '<i>$&';
     const html = (await call('/')).raw.toString();
-    assert.ok(!html.includes('</script><b>') && !html.includes('{{'));
+    assert.ok(!html.includes('</script><b>') && !html.includes('<i>') && !html.includes('{{'));
     assert.equal(JSON.parse(html.match(/id="info">(.*?)<\/script>/s)[1]).nama, '</script><b>$&');
-    for (const [file, type] of [['/gaya.css', 'text/css'], ['/app.js', 'text/javascript'], ['/landing.js', 'text/javascript'], ['/alat.js', 'text/javascript'], ['/gerak.js', 'text/javascript'], ['/judul.woff2', 'font/woff2'], ['/gambar2', 'image/jpeg']]) {
+    for (const [file, type] of [['/gaya.css', 'text/css'], ['/app.js', 'text/javascript'], ['/landing.js', 'text/javascript'], ['/tema.js', 'text/javascript'], ['/gerak.css', 'text/css'], ['/halaman/utama.js', 'text/javascript'], ['/halaman/bot.js', 'text/javascript'], ['/alat.js', 'text/javascript'], ['/gerak.js', 'text/javascript'], ['/judul.woff2', 'font/woff2'], ['/gambar', 'image/jpeg']]) {
       const res = await call(file);
       assert.equal(res.status, 200, file);
       assert.ok(res.headers.get('content-type').startsWith(type), file);
     }
-    assert.equal((await call('/../.env')).status, 404);
+    for (const path of ['/../.env', '/halaman/../../../config.js', '/index.html']) assert.equal((await call(path)).status, 404, path);
   } finally {
     config.bot.name = realName;
+    config.jadibot.web.brand = 'AkszynStore';
+    await web.close();
+  }
+});
+
+await test('panel web 1: kata sandi, username, token API, dan sesi yang bertahan', async () => {
+  freeJbSlots();
+  const web = await openJbWeb();
+  const number = '6287700002001';
+  try {
+    const call = web.client('10.0.1.1');
+    await call.login(number);
+    assert.equal((await call('/api/akun/username', { username: '1x' })).status, 400);
+    assert.equal((await call('/api/akun/username', { username: 'Budi.Uji' })).json.akun.username, 'Budi.Uji');
+    assert.equal((await call('/api/akun/sandi', { baru: 'pendek' })).status, 400);
+    assert.equal((await call('/api/akun/sandi', { baru: 'rahasia-kuat-1' })).json.akun.sandi, true);
+    assert.equal((await call('/api/akun/sandi', { lama: 'salah', baru: 'rahasia-kuat-2' })).status, 400);
+    const stored = JSON.stringify(db.getSetting('web.akun'));
+    assert.ok(!stored.includes('rahasia-kuat-1'), 'kata sandi tidak disimpan apa adanya');
+
+    const other = web.client('10.0.1.2');
+    await other.login('6287700002002');
+    assert.equal((await other('/api/akun/username', { username: 'budi.uji' })).status, 400, 'username tidak boleh kembar');
+    const guest = web.client('10.0.1.3');
+    assert.equal((await guest('/api/masuk-sandi', { siapa: 'budi.uji', sandi: 'salah-sekali' })).status, 401);
+    assert.equal((await guest('/api/masuk-sandi', { siapa: '087700002001', sandi: 'rahasia-kuat-1' })).status, 200);
+    let limited = false;
+    for (let i = 0; i < 9; i += 1) limited = (await guest('/api/masuk-sandi', { siapa: 'budi.uji', sandi: `tebak-${i}` })).status === 429;
+    assert.equal(limited, true, 'tebakan kata sandi dibatasi');
+
+    // Sesi disimpan, jadi server baru (bot dinyalakan ulang) tetap mengenalinya.
+    const { createAccounts } = await import('../src/services/jadibot/webAkun.js');
+    const fresh = createAccounts({ now: () => Date.now() });
+    const sid = fresh.open(fresh.forNumber(number));
+    assert.equal(createAccounts({ now: () => Date.now() }).session(sid).nomor, number);
+    assert.equal(createAccounts({ now: () => Date.now() + 8 * 86_400_000 }).session(sid), null, 'sesi kedaluwarsa');
+
+    const { token } = (await call('/api/akun/token', {})).json;
+    assert.match(token, /^aks_[a-f0-9]{48}$/);
+    assert.equal((await guest('/api/v1/bot', undefined, { authorization: `Bearer ${token}` })).json.ok, true);
+    assert.equal((await guest('/api/v1/bot', undefined, { authorization: 'Bearer aks_salah' })).status, 401);
+    assert.equal((await guest('/api/v1/kirim', { bot: number, tujuan: '628123456789', teks: 'x' }, { authorization: `Bearer ${token}` })).status, 404, 'bukan bot miliknya');
+    await call('/api/keluar-semua', {});
+    assert.equal((await guest('/api/bot')).status, 401, 'semua perangkat keluar');
+  } finally {
+    await web.close();
+  }
+});
+
+await test('panel web 2: login Google, menautkan nomor, dan penolakan jawaban palsu', async () => {
+  const http = await import('node:http');
+  const saved = { ...config.jadibot.web };
+  Object.assign(config.jadibot.web, { googleId: 'klien-uji', googleSecret: 'rahasia', url: 'https://bot.toko.test' });
+  let claims = {};
+  const requests = [];
+  const fetcher = async (url, options) => {
+    requests.push({ url, body: new URLSearchParams(options.body) });
+    return new Response(JSON.stringify({ id_token: `x.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.x` }), { status: 200 });
+  };
+  const web = await openJbWeb({ fetcher });
+  const visit = (path, cookie = '') => new Promise((resolve) => {
+    http.get(`${web.base}${path}`, { headers: { cookie } }, (res) => res.resume().on('end', () => resolve({ status: res.statusCode, location: res.headers.location || '', cookies: (res.headers['set-cookie'] || []).map((item) => item.split(';')[0]) })));
+  });
+  const google = async ({ sub, email, cookie = '', change = {}, path = '/auth/google', dropCookie = false }) => {
+    const start = await visit(path, cookie);
+    const target = new URL(start.location);
+    claims = { sub, email, email_verified: true, aud: 'klien-uji', iss: 'https://accounts.google.com', exp: Date.now() / 1000 + 600, nonce: target.searchParams.get('nonce'), ...change };
+    return visit(`/auth/google/balik?code=abc&state=${target.searchParams.get('state')}`, dropCookie ? cookie : [cookie, ...start.cookies].filter(Boolean).join('; '));
+  };
+  const session = (res) => res.cookies.find((item) => item.startsWith('jb_web='));
+  const number = '6287700002011';
+  try {
+    const first = await visit('/auth/google');
+    const target = new URL(first.location);
+    assert.equal(target.origin, 'https://accounts.google.com');
+    assert.equal(target.searchParams.get('redirect_uri'), 'https://bot.toko.test/auth/google/balik');
+    assert.equal(target.searchParams.get('code_challenge_method'), 'S256');
+
+    for (const bad of [{ change: { aud: 'lain' } }, { change: { nonce: 'lain' } }, { change: { email_verified: false } }, { change: { exp: 1 } }, { change: { iss: 'https://jahat.test' } }, { dropCookie: true }]) {
+      const res = await google({ sub: 'g-1', email: 'budi@contoh.test', ...bad });
+      assert.equal(res.location, '/#/masuk/gagal', JSON.stringify(bad));
+      assert.equal(session(res), undefined);
+    }
+    const signed = await google({ sub: 'g-1', email: 'budi@contoh.test' });
+    assert.equal(signed.location, '/#/dashboard');
+    assert.equal(requests.at(-1).url, 'https://oauth2.googleapis.com/token');
+    assert.ok(requests.at(-1).body.get('code_verifier'));
+
+    // Akun baru belum punya nomor: tidak bisa membuat bot sampai OTP benar.
+    const call = web.client('10.0.1.11');
+    const headers = { cookie: session(signed) };
+    const state = await call('/api/bot', undefined, headers);
+    assert.deepEqual([state.json.nomor, state.json.akun.email], ['', 'budi@contoh.test']);
+    assert.equal((await call('/api/mulai', { nomor: number, paket: 'trial' }, headers)).status, 403);
+    const old = web.client('10.0.1.12');
+    await old.login(number);
+    await old('/api/akun/username', { username: 'pemiliklama' });
+    jbMainSent.length = 0;
+    await call('/api/otp', { nomor: number }, headers);
+    await sleep(5);
+    if (!jbMainSent.length) assert.fail('kode OTP tidak dikirim');
+    const kode = jbMainSent[0].content.text.match(/\*(\d{6})\*/)[1];
+    assert.equal((await call('/api/hubungkan-nomor', { nomor: number, kode: kode === '000000' ? '000001' : '000000' }, headers)).status, 401);
+    const linked = await call('/api/hubungkan-nomor', { nomor: number, kode }, headers);
+    assert.deepEqual([linked.json.akun.username, linked.json.akun.email, linked.json.nomor], ['pemiliklama', 'budi@contoh.test', number], 'digabung ke akun lama milik nomor itu');
+    const again = await google({ sub: 'g-1', email: 'budi@contoh.test' });
+    assert.equal((await web.client('10.0.1.13')('/api/bot', undefined, { cookie: session(again) })).json.nomor, number);
+
+    // Google yang sama tidak bisa dipasang ke akun lain.
+    const third = web.client('10.0.1.14');
+    const login = await third.login('6287700002012');
+    const mine = login.headers.get('set-cookie').split(';')[0];
+    assert.equal((await google({ sub: 'g-1', email: 'budi@contoh.test', cookie: mine, path: '/auth/google?hubungkan=1' })).location, '/#/masuk/dipakai');
+    assert.equal((await google({ sub: 'g-2', email: 'ani@contoh.test', cookie: mine, path: '/auth/google?hubungkan=1' })).location, '/#/dashboard');
+    assert.equal((await third('/api/akun/lepas-google', {})).json.akun.google, false);
+  } finally {
+    Object.assign(config.jadibot.web, saved);
+    await web.close();
+  }
+});
+
+await test('panel web 3: aturan bot, cadangan, siaran, sewa, reaksi, dan kendali', async () => {
+  freeJbSlots();
+  const { exposeSocket } = await import('../src/services/jadibot/baileysFactory.js');
+  const { runBotCare } = await import('../src/services/jadibot/jagaBot.js');
+  const { readRules, saveRules } = await import('../src/services/jadibot/aturanBot.js');
+  const png = (await import('../src/services/qrImage.js')).renderQrPng('gambar', { width: 64 });
+  const pins = ['https://i.pinimg.com/a.png', 'https://jahat.test/b.png'];
+  const fetched = [];
+  const web = await openJbWeb({ fetcher: async (url) => { fetched.push(String(url)); return String(url).includes('siputzx') ? new Response(JSON.stringify({ data: pins.map((image_url) => ({ image_url })) })) : new Response(png); } });
+  const number = '6287700002021';
+  const grup = '120363000000002021@g.us';
+  const realDelay = config.jadibot.web.jedaSiaran;
+  const realQuota = config.jadibot.kuotaHarian;
+  config.jadibot.web.jedaSiaran = 0;
+  try {
+    const call = web.client('10.0.1.21');
+    await call.login(number);
+    await call('/api/mulai', { nomor: number, paket: 'trial', nama: 'Bot Uji' });
+    const sock = web.fake.created.at(-1);
+    const calls = [];
+    const log = (name, result) => async (...args) => { calls.push([name, ...args]); return result; };
+    const raw = {
+      user: { id: `${number}:1@s.whatsapp.net` }, groupFetchAllParticipating: async () => ({ [grup]: { subject: 'Uji', participants: [] } }), groupLeave: log('keluar'), rejectCall: log('tolak'), readMessages: log('baca'),
+      updateProfileStatus: log('bio'), logout: log('logout'), newsletterMetadata: log('saluran', { id: '1@newsletter' }), newsletterReactMessage: log('reaksi'), groupAcceptInvite: log('masuk', grup)
+    };
+    web.manager.sockets.get(number).socket = exposeSocket(raw, sock);
+    assert.equal((await call('/api/atur/siaran', { nomor: number, teks: 'x', grup: [grup] })).status, 400, 'bot belum menyala');
+    sock.emit('open');
+    await sleep(20);
+    const ask = async (text, jid = '628555000111@s.whatsapp.net', fromMe = false) => {
+      sock.sent.length = 0;
+      sock.emit('message', { key: { remoteJid: jid, fromMe, id: `P${Math.random()}` }, message: { conversation: text } });
+      await sleep(60);
+      return JSON.stringify(sock.sent);
+    };
+
+    // Perintah mati, mode, larangan, dan kuota hanya berlaku untuk orang lain.
+    let atur = (await call(`/api/atur?nomor=${number}`)).json;
+    assert.ok(atur.perintah.length > 50);
+    atur = (await call('/api/atur/perintah', { nomor: number, mati: ['sticker', 'menu', 'tidakada'] })).json;
+    assert.deepEqual(atur.perintah.filter((item) => !item.aktif).map((item) => item.cmd), ['sticker'], 'menu tidak bisa dimatikan');
+    assert.match(await ask('.stiker'), /sedang dimatikan/, 'nama lain perintah ikut mati');
+    assert.doesNotMatch(await ask('.stiker', `${number}@s.whatsapp.net`), /sedang dimatikan/);
+    await call('/api/atur/perintah', { nomor: number, mati: [] });
+    await call('/api/atur/pesan', { nomor: number, pribadi: 'Khusus chat {botname}', grup: 'Masuk grup dulu ya {user}, kata {botname} {aneh}' });
+    await call('/api/atur/aturan', { nomor: number, ...atur.aturan, mode: 'grup', prefix: '.', antiCall: true, autoRead: true, autoBio: true });
+    assert.match(await ask('!menu', '628555000112@s.whatsapp.net'), /Masuk grup dulu ya Kak, kata Bot Uji \{aneh\}/);
+    assert.ok(calls.some(([name]) => name === 'baca'), 'auto read');
+    sock.emit('call', { id: 'c1', from: '628@s.whatsapp.net', status: 'offer' });
+    assert.ok(calls.some(([name]) => name === 'tolak'), 'anti call');
+    assert.equal((await call('/api/atur/aturan', { nomor: number, ...atur.aturan, mode: 'bebas', prefix: '.' })).status, 400);
+    await call('/api/atur/aturan', { nomor: number, ...atur.aturan, mode: 'semua', prefix: '.' });
+    await call('/api/atur/larang', { nomor: number, target: '628555000113' });
+    assert.equal(await ask('.menu', '628555000113@s.whatsapp.net'), '[]', 'nomor terlarang tidak dibalas');
+    config.jadibot.kuotaHarian = 1;
+    assert.match(await ask('.menu', '628555000114@s.whatsapp.net'), /Kuota harian/);
+    config.jadibot.kuotaHarian = realQuota;
+
+    // Identitas: watermark sendiri baru dipakai setelah trial selesai.
+    await call('/api/atur/identitas', { nomor: number, nama: 'Bot Uji', footer: 'Toko Uji', pack: 'Pack Uji', pembuat: '' });
+    assert.equal(brandFor(db.getJbInstance(number)).watermark, config.bot.name);
+    assert.deepEqual([brandFor({ ...db.getJbInstance(number), status: 'ACTIVE', plan: 'mingguan' })].map((item) => [item.footer, item.watermark, item.watermarkAuthor]), [['Toko Uji', 'Pack Uji', 'Bot Uji']]);
+
+    // Gambar menu sendiri, termasuk dari Pinterest.
+    assert.equal((await call(`/api/gambar-bot?nomor=${number}`, Buffer.from('bukan gambar'))).status, 400);
+    assert.ok((await call(`/api/gambar-bot?nomor=${number}`, png)).json.gambar > 0);
+    assert.match((await call(`/api/gambar-bot?nomor=${number}`)).headers.get('content-type'), /^image\//);
+    assert.deepEqual((await call('/api/pinterest?cari=kucing')).json, [pins[0]]);
+    fetched.length = 0;
+    for (const url of ['https://jahat.test/x.png', 'https://i.pinimg.com.jahat.test/x.png', 'http://127.0.0.1/']) assert.equal((await call('/api/atur/pinterest', { nomor: number, url })).status, 400);
+    assert.equal(fetched.length, 0, 'alamat lain tidak pernah dibuka server');
+
+    // Cadangan: bolak-balik, lalu berkas rusak tidak mengubah apa pun.
+    await call('/api/grup-simpan', { nomor: number, grup, bagian: 'kata', isi: { kata: 'jelek' } });
+    await call('/api/grup-fitur', { nomor: number, grup, fitur: 'antilink', nyala: true });
+    const backup = (await call(`/api/cadangan?nomor=${number}`)).json;
+    assert.ok(!JSON.stringify(backup).includes('creds'));
+    await call('/api/atur/reset', { nomor: number });
+    assert.deepEqual(readRules(number).larang, []);
+    await call('/api/grup-fitur', { nomor: number, grup, fitur: 'antilink', nyala: false });
+    assert.equal((await call('/api/atur/pulihkan', { nomor: number, data: backup })).status, 200);
+    assert.deepEqual(readRules(number).larang, ['628555000113']);
+    assert.equal((await call(`/api/grup/detail?nomor=${number}&grup=${grup}`)).json.aktif.antilink, true);
+    const broken = structuredClone(backup);
+    broken.larang = [];
+    broken.identitas.nama = 'Nama Lain';
+    broken.grup[grup].jeda = -5;
+    assert.match((await call('/api/atur/pulihkan', { nomor: number, data: broken })).json.error, /tidak ada yang berubah/);
+    assert.equal(db.getJbInstance(number).botName, 'Bot Uji');
+    assert.equal((await call('/api/atur/pulihkan', { nomor: number, data: { jenis: 'lain' } })).status, 400);
+
+    // Siaran, reaksi, dan sewa.
+    await call('/api/media', png);
+    sock.sent.length = 0;
+    assert.equal((await call('/api/atur/siaran', { nomor: number, teks: 'Halo', media: true, grup: [grup, 'lain@g.us'] })).status, 200);
+    await sleep(30);
+    assert.deepEqual([sock.sent.length, sock.sent[0].jid, sock.sent[0].options.groupStatus], [1, grup, true]);
+    assert.equal((await call(`/api/atur?nomor=${number}`)).json.siaran[0].ok, 1);
+    for (let i = 0; i < 4; i += 1) { await call('/api/atur/siaran', { nomor: number, teks: 'lagi', grup: [grup] }); await sleep(20); }
+    assert.equal((await call('/api/atur/siaran', { nomor: number, teks: 'keenam', grup: [grup] })).status, 429);
+    await call('/api/atur/reaksi', { nomor: number, link: 'https://whatsapp.com/channel/0029VaAbc/77', emoji: '❤️' });
+    assert.deepEqual(calls.at(-1), ['reaksi', '1@newsletter', '77', '❤️']);
+    assert.equal((await call('/api/atur/reaksi', { nomor: number, link: 'https://whatsapp.com/channel/0029VaAbc/77', emoji: 'teks' })).status, 400);
+    await call('/api/atur/sewa', { nomor: number, link: 'https://chat.whatsapp.com/AbCdEfGhIjKl', hari: 3 });
+    await runBotCare(web.manager);
+    assert.ok(readRules(number).sewa[grup], 'belum habis');
+    saveRules(number, { sewa: { [grup]: { nama: 'Uji', sampai: Date.now() - 1 } } });
+    await runBotCare(web.manager);
+    assert.ok(calls.some(([name, jid]) => name === 'keluar' && jid === grup));
+    assert.deepEqual(readRules(number).sewa, {});
+
+    // Kendali: restart memakai sesi yang sama, logout menghapusnya tanpa menghapus paket.
+    web.manager.store.ensureSessionDir(number);
+    fs.writeFileSync(`${web.manager.store.sessionDir(number)}/creds.json`, '{}');
+    const created = web.fake.created.length;
+    assert.equal((await call('/api/restart', { nomor: number })).status, 200);
+    assert.equal(web.fake.created.length, created + 1);
+    web.fake.created.at(-1).emit('open');
+    await sleep(20);
+    const listed = (await call('/api/daftar-bot')).json.find((item) => item.nama === 'Bot Uji');
+    assert.equal(listed.nomor, '6287****2021', 'nomor disamarkan');
+    assert.ok((await call(`/api/log?nomor=${number}`)).json.some((item) => /dinyalakan ulang/.test(item.pesan)));
+    assert.equal((await call('/api/hapus-bot', { nomor: number })).status, 400, 'masa aktif masih berjalan');
+    assert.equal((await call('/api/putuskan', { nomor: number })).json.bot[0].status, 'belum-tertaut');
+    db.setJbInstance(number, { expiresAt: 1, status: 'EXPIRED' });
+    assert.deepEqual((await call('/api/hapus-bot', { nomor: number })).json.bot, []);
+    const other = web.client('10.0.1.22');
+    await other.login('6287700002022');
+    for (const path of ['atur', 'log', 'cadangan', 'gambar-bot', 'grup']) assert.equal((await other(`/api/${path}?nomor=${number}`)).status, 404, path);
+  } finally {
+    config.jadibot.web.jedaSiaran = realDelay;
+    config.jadibot.kuotaHarian = realQuota;
+    await web.manager.closeAll();
+    await web.close();
+  }
+});
+
+await test('panel web 4: waktu sholat dan pengingatnya', async () => {
+  const { waktuSholat, jamKota, DAFTAR_KOTA } = await import('../src/services/waktuSholat.js');
+  const { runBotCare } = await import('../src/services/jadibot/jagaBot.js');
+  const { saveRules } = await import('../src/services/jadibot/aturanBot.js');
+  const menit = (jam) => Number(jam.slice(0, 2)) * 60 + Number(jam.slice(3));
+  // Pembanding: jadwal Jakarta 2 Januari dan 21 Juni, toleransi 3 menit.
+  for (const [at, jadwal] of [[Date.UTC(2027, 0, 2, 3), ['04:18', '11:58', '15:24', '18:12', '19:27']], [Date.UTC(2027, 5, 21, 3), ['04:39', '11:57', '15:18', '17:50', '19:05']]]) {
+    waktuSholat('Jakarta', at).forEach((item, index) => assert.ok(Math.abs(menit(jamKota('Jakarta', item.at)) - menit(jadwal[index])) <= 3, `${item.nama} ${jamKota('Jakarta', item.at)}`));
+  }
+  for (const kota of DAFTAR_KOTA) assert.equal(waktuSholat(kota).every((item, index, list) => Number.isFinite(item.at) && (!index || item.at > list[index - 1].at)), true, kota);
+  const number = '6287700002031';
+  db.setJbInstance(number, { number, ownerJid: `${number}@s.whatsapp.net`, status: 'ACTIVE', plan: 'mingguan', expiresAt: Date.now() + 9e9 });
+  saveRules(number, { sholat: { aktif: true, kota: 'Jayapura', grup: ['1@g.us'] } });
+  const sentTo = [];
+  const manager = { sockets: new Map([[number, { key: number, ready: true, socket: { sendMessage: async (jid, { text }) => { sentTo.push([jid, text]); } } }]]) };
+  const dzuhur = waktuSholat('Jayapura')[1].at;
+  for (const offset of [-6 * 60_000, -5 * 60_000, -5 * 60_000 + 30_000, 1000, 31_000, 10 * 60_000]) await runBotCare(manager, dzuhur + offset);
+  assert.equal(sentTo.length, 2, JSON.stringify(sentTo));
+  assert.match(sentTo[0][1], /5 menit lagi waktu \*Dzuhur\* untuk \*Jayapura\*/);
+  assert.match(sentTo[1][1], /Sudah masuk waktu \*Dzuhur\*/);
+  db.setJbInstance(number, { expiresAt: 0, status: 'EXPIRED' });
+});
+
+await test('panel web 5: admin terbatas, peran, dan blokir akun', async () => {
+  const web = await openJbWeb();
+  const number = '6287700002041';
+  try {
+    const [owner, admin] = [web.client('10.0.1.41'), web.client('10.0.1.42')];
+    await owner.login(config.owner.numbers[0]);
+    await admin.login(number);
+    assert.equal((await admin('/api/admin')).status, 403);
+    const { id } = (await owner('/api/admin')).json.akun.find((item) => item.nomor === number);
+    await owner('/api/admin/peran', { id, admin: true });
+    const view = (await admin('/api/admin')).json;
+    assert.equal(view.owner, false);
+    assert.ok(view.akun.every((item) => !item.nomor || item.nomor.includes('*')) && view.akun.every((item) => !item.email), 'admin melihat nomor samaran');
+    for (const name of ['harga', 'voucher', 'peran', 'hentikan']) assert.equal((await admin(`/api/admin/${name}`, { id, admin: true, nomor: number })).status, 403, name);
+    const ownerId = (await owner('/api/admin')).json.akun.find((item) => item.peran === 'owner').id;
+    assert.equal((await admin('/api/admin/blokir', { id: ownerId, blokir: true })).status, 400);
+    await owner('/api/admin/peran', { id, admin: false });
+    await owner('/api/admin/blokir', { id, blokir: true });
+    assert.equal((await admin('/api/bot')).status, 401, 'sesi akun yang diblokir langsung berakhir');
+    assert.equal((await web.client('10.0.1.43')('/api/otp', { nomor: number })).status, 403);
+    await owner('/api/admin/blokir', { id, blokir: false });
+    await admin.login(number).catch(() => null);
+    assert.equal((await owner('/api/admin')).json.harian.length, 7);
+    assert.ok((await admin('/api/pembaruan')).json.length > 0);
+  } finally {
     await web.close();
   }
 });

@@ -15,6 +15,44 @@ export function el(tag, props = {}, ...children) {
 }
 export const teks = (tag, isi, className = '') => el(tag, { textContent: isi, className });
 export const panel = (...isi) => el('section', { className: 'panel' }, ...isi);
+export const baris = (...isi) => el('div', { className: 'baris' }, ...isi);
+export const catatan = (isi, jenis = '') => teks('p', isi, `catatan ${jenis}`);
+export const samar = (nomor) => String(nomor).replace(/^(\d{4})\d+(\d{4})$/, '$1****$2');
+
+export function gambarSvg(d, isi = 'none') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  for (const [key, value] of Object.entries({ viewBox: '0 0 24 24', fill: isi, stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(key, value);
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', d);
+  svg.append(path);
+  return svg;
+}
+
+/** Sakelar dengan keterangan. `saat(nyala)` mengembalikan false bila gagal, lalu sakelar kembali. */
+export function saklar(judul, ket, nyala, saat) {
+  const input = el('input', { type: 'checkbox', checked: nyala });
+  input.onchange = async () => { if (saat && (await saat(input.checked, input)) === false) input.checked = !input.checked; };
+  const label = el('label', { className: 'saklar' }, el('span', {}, teks('b', judul), ket && teks('small', ket)), input);
+  return Object.assign(label, { kotak: input });
+}
+
+export function tabel(kepala, isi, kosong) {
+  if (!isi.length) return teks('p', kosong);
+  return el('div', { className: 'gulung' }, el('table', { className: 'tumpuk' }, el('thead', {}, el('tr', {}, kepala.map((nama) => teks('th', nama)))),
+    el('tbody', {}, isi.map((kolom) => el('tr', {}, kolom.map((nilaiKolom, index) => el('td', { data: { l: kepala[index] } }, nilaiKolom instanceof Object ? nilaiKolom : teks('span', nilaiKolom ?? '-'))))))));
+}
+
+/** Area pilih berkas yang juga menerima tarik dan lepas. */
+export function unggah(tulisan, terima, saat) {
+  const input = el('input', { type: 'file', accept: terima });
+  const kotak = el('label', { className: 'unggah' }, input, teks('b', tulisan[0]), teks('small', tulisan[1]));
+  const pakai = (file) => { if (file) saat(file); };
+  input.onchange = () => { pakai(input.files[0]); input.value = ''; };
+  kotak.ondragover = (event) => { event.preventDefault(); kotak.classList.add('di-atas'); };
+  kotak.ondragleave = () => kotak.classList.remove('di-atas');
+  kotak.ondrop = (event) => { event.preventDefault(); kotak.classList.remove('di-atas'); pakai(event.dataTransfer.files[0]); };
+  return kotak;
+}
 
 let pesanTimer = 0;
 export function pesan(isi, salah = false) {
@@ -68,7 +106,7 @@ export function isian(id, label, props = {}, ket = '') {
 }
 
 export const pilihan = (nama, daftar, terpilih) =>
-  el('div', { className: 'pilih' }, daftar.map(({ id, judul, ket }) =>
+  el('div', { className: 'pilih' }, daftar.filter(Boolean).map(({ id, judul, ket }) =>
     el('label', {}, el('input', { type: 'radio', name: nama, value: id, checked: id === terpilih }), el('span', {}, teks('b', judul), ket))));
 
 /** Dialog berisi form. `simpan` mengembalikan true bila dialog boleh ditutup. */

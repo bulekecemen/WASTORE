@@ -5,7 +5,7 @@ import { runInScope } from '../scope.js';
 
 const KEY = 'stats.harian';
 const DAYS = 7;
-const dayOf = (at) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(at);
+export const dayOf = (at) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(at);
 const load = () => db.getSetting(KEY) || {};
 
 export function recordUse(number, command, now = Date.now()) {
@@ -17,6 +17,8 @@ export function recordUse(number, command, now = Date.now()) {
     recordCommand(command);
   });
 }
+
+export const usedToday = (number, now = Date.now()) => runInScope({ key: String(number) }, () => Number(load()[dayOf(now)] || 0));
 
 export function readUse(number, now = Date.now()) {
   return runInScope({ key: number }, () => {

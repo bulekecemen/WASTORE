@@ -27,7 +27,9 @@ function clearTimer(jid) {
 
 async function fireGcTimer(jid, action, attempt = 0) {
   // Timer dijadwalkan di dalam scope instance: pakai socket instance, bukan bot utama.
-  const sock = currentScope()?.getSock?.() || sockProvider();
+  // Di dalam scope jadibot, jangan pernah memakai socket bot utama.
+  const scope = currentScope();
+  const sock = scope ? scope.getSock?.() : sockProvider();
   if (!sock || typeof sock.groupSettingUpdate !== 'function') {
     if (attempt < RETRY_MAX) {
       const retry = setTimeout(() => {

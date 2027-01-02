@@ -457,6 +457,8 @@ const config = {
     archiveGraceDays: Math.max(1, toNumber(process.env.JADIBOT_ARCHIVE_GRACE_DAYS, 3)),
     // Prefix default bot instance.
     prefix: process.env.JADIBOT_PREFIX || '!',
+    // Perintah per hari untuk tiap jadibot; direset tengah malam WIB.
+    kuotaHarian: Math.max(1, toNumber(process.env.JADIBOT_KUOTA_HARIAN, 100_000)),
     // Kunci enkripsi sesi. Kosong = dibuat otomatis di data/jadibot.key.
     secret: process.env.JADIBOT_SECRET || '',
     // Panel admin web sederhana. Kosongkan port untuk menonaktifkan.
@@ -474,6 +476,12 @@ const config = {
       host: process.env.JADIBOT_WEB_HOST || '0.0.0.0',
       // Alamat yang dibagikan ke pengguna. Kosong = dicatat saat owner masuk lewat HTTPS.
       url: /^https?:\/\//.test(process.env.JADIBOT_WEB_URL || '') ? process.env.JADIBOT_WEB_URL.replace(/\/+$/, '') : '',
+      // Nama yang tampil di web. Nama bot tetap dari BOT_NAME.
+      jedaSiaran: Math.max(0, toNumber(process.env.JADIBOT_JEDA_SIARAN_MS, 3000)),
+      brand: process.env.WEB_BRAND || 'AkszynStore',
+      // Login Google. Kosong = tombolnya tidak ditampilkan.
+      googleId: process.env.GOOGLE_CLIENT_ID || '',
+      googleSecret: process.env.GOOGLE_CLIENT_SECRET || '',
       // Reverse proxy di mesin yang sama dikenali sendiri; true hanya untuk proxy di komputer lain.
       trustProxy: process.env.JADIBOT_WEB_TRUST_PROXY === 'true'
     },

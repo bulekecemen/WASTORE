@@ -19,6 +19,9 @@ const ALIASES = {
 const BUTTON_COMMANDS = { jb: 'jadibot', catalog: 'katalog', fav: 'favorit' };
 const MENU_BUTTONS = { 'menu:grouphelp': 'group', 'menu:gc': 'group', 'menu:ownerhelp': 'owner', 'admin:open': 'admin' };
 
+/** Nama utama sebuah perintah dari nama lain atau aliasnya. */
+export const normalizeCommand = (name) => canonical(name);
+
 const canonical = (name) => {
   const cmd = String(name || '').toLowerCase();
   if (/^brat\w+vid$/.test(cmd)) return cmd.slice(0, -3);

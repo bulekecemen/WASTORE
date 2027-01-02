@@ -17,6 +17,7 @@ import {
   truncate
 } from '../../helpers.js';
 import { runInScope } from '../scope.js';
+import { commandBlock, readRules } from './aturanBot.js';
 import { recordUse } from './statistikBot.js';
 import { brandFor } from './merekBot.js';
 import * as store from './store.js';
@@ -295,9 +296,22 @@ function handleSetGambar({ record, message, reply, prefix, rest, number, args, n
 
 /** Menu dan balasan memakai nama serta watermark milik bot ini. */
 export function handleInstanceCommand(args = {}) {
-  const command = String(getText(args.message) || '').trim().match(/^[.!#$/]([a-z0-9]+)/i)?.[1];
-  if (command) recordUse(args.record?.number || args.record?.key, command);
-  return runInScope({ prefix: args.record?.prefix, ...brandFor(args.record) }, () => routeInstanceCommand(args));
+  const { record, message } = args;
+  const number = record?.number || record?.key;
+  const choice = extractInteraction(message)?.id || '';
+  const command = (String(getText(message) || '').trim().match(/^[.!#$/]([a-z0-9]+)/i)?.[1] || (choice && (choice.match(/^(?:inst|menu):cmd:(\w+)/)?.[1] || 'menu')) || '').toLowerCase();
+  if (command) {
+    const key = message?.key || {};
+    const senders = [key.participant, key.participantAlt, key.senderPn, ...(key.participant ? [] : [key.remoteJid, key.remoteJidAlt])].map(digitsOf).filter(Boolean);
+    const isOwner = Boolean(args.isOwnerDevice) || senders.includes(digitsOf(record?.ownerJid));
+    const block = commandBlock({ number, botName: brandFor(record).botName, command, jid: key.remoteJid, senders, isOwner, pushName: message?.pushName, now: args.now });
+    if (block !== null) {
+      if (block) args.reply?.(block);
+      return true;
+    }
+    recordUse(number, command);
+  }
+  return runInScope({ prefix: record?.prefix, ...brandFor(record) }, () => routeInstanceCommand(args));
 }
 
 function routeInstanceCommand({ record, message, reply, sendList, now = Date.now(), isOwnerDevice = false, sock = null, logger = null, ...args } = {}) {
@@ -424,7 +438,8 @@ function routeInstanceCommand({ record, message, reply, sendList, now = Date.now
   const cmd = match ? match[1].toLowerCase() : text.toLowerCase();
   const rest = match ? String(match[2] || '').trim() : '';
 
-  if (match && (cmd === 'menuv2' || (cmd === 'menu' && /^v2$/i.test(rest)))) {
+  const wantsV2 = cmd === 'menu' && (/^v2$/i.test(rest) || (!rest && readRules(record.number || record.key).gayaMenu === 'v2'));
+  if (match && (cmd === 'menuv2' || wantsV2)) {
     return openMenuV2({
       owner: isOwner,
       isGroup: String(message?.key?.remoteJid || '').endsWith('@g.us'),

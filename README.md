@@ -148,9 +148,9 @@ pm2 startup
 
 Jalankan `npm start` sekali dulu sampai pairing selesai sebelum memakai pm2. Jangan menjalankan nomor bot yang sama di Termux dan VPS bersamaan.
 
-### Web jadibot
+### Panel web AkszynStore
 
-Halaman web tempat orang menjadikan nomornya bot tanpa mengetik perintah. Isi di `.env` lalu nyalakan ulang bot:
+Panel web tempat orang masuk, menjadikan nomornya bot, dan mengatur semuanya tanpa mengetik perintah. Isi di `.env` lalu nyalakan ulang bot (di panel Pterodactyl langsung aktif):
 
 ```env
 JADIBOT_WEB=1
@@ -159,7 +159,25 @@ JADIBOT_WEB_PORT=8080
 JADIBOT_WEB_URL=https://bot.domain.com
 ```
 
-Isinya: halaman depan (fitur, paket, tanya jawab), beranda dengan statistik, pembuatan bot langkah demi langkah, pengaturan grup (penjaga, sambutan, kata kasar, balasan otomatis, jadwal buka tutup), tagihan dan voucher, daftar perintah, serta halaman owner (semua bot, bukti pembayaran, harga, voucher, pengumuman) yang hanya terbuka untuk nomor di `OWNER_NUMBERS`. Berkas tampilannya ada di `src/web/`.
+| Kelompok | Halaman |
+| --- | --- |
+| Utama | Dashboard, Profil, Terminal (Start, Stop, Restart, Logout, log), Buat Bot, Image Bot, Commands, Users, Grup & Chat, Sewa Group, Broadcast Status, Settings (fitur, identitas, menu, jadwal sholat, pesan, backup, reset), Changelog |
+| Layanan | List Bot, Beli Paket, Add On, Invoice dan voucher, Dokumentasi API |
+| Lainnya | Kirim Reaction, Panel Admin (owner dan admin) |
+| Belum tersedia | Music & Canvas, Store Menu (Pterodactyl), AI Agent |
+
+Panel berjalan di proses yang sama dengan bot dan memakai database yang sama (`data/db.json`), jadi `!jadibot` di chat dan panel selalu sinkron dan cukup satu port. Berkas tampilannya ada di `src/web/`, servernya di `src/services/jadibot/web*.js`.
+
+**Cara masuk.** Kode OTP WhatsApp, kata sandi (dibuat di Profil), atau Google. Akun Google baru diminta menghubungkan nomor WhatsApp sekali, karena pemilik bot dikenali dari nomornya. Sesi berlaku 7 hari dan tetap ada setelah bot dinyalakan ulang.
+
+**Mengaktifkan login Google.**
+
+1. Buka [Google Cloud Console](https://console.cloud.google.com/), buat project, lalu isi **OAuth consent screen** (jenis External, lalu Publish).
+2. **Credentials → Create credentials → OAuth client ID → Web application**.
+3. Di **Authorized redirect URIs** isi `https://bot.domain.com/auth/google/balik` dengan domain webmu. Google menolak alamat IP dan `http`.
+4. Salin hasilnya ke `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET`, pastikan `JADIBOT_WEB_URL` berisi domain yang sama, lalu nyalakan ulang bot.
+
+**API.** Token dibuat di Profil. `GET /api/v1/bot` untuk daftar bot dan `POST /api/v1/kirim` untuk mengirim teks, paling banyak 20 permintaan per menit.
 
 Pengunjung masuk dengan kode OTP yang dikirim bot utama ke WhatsApp-nya, memberi nama bot, memilih trial atau paket, lalu menautkan nomor dengan kode 8 digit atau QR. Di halaman yang sama ia bisa mengganti nama, menghentikan, menyalakan, dan membeli paket (QRIS otomatis lewat gateway bot utama, atau transfer manual dengan bukti yang diteruskan ke owner). Datanya sama dengan `!jadibot`.
 

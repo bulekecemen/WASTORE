@@ -6,9 +6,12 @@ import { fileURLToPath } from 'node:url';
 import config from '../../../config.js';
 import db, { flushDatabase } from '../../db.js';
 import { formatRupiah } from '../../helpers.js';
+import { banUser, getAccess, unbanUser } from '../aksesBot.js';
+import { listErrors } from '../errorLog.js';
 import { sniffProof } from './bukti.js';
 import { brandFor } from './merekBot.js';
 import { confirmManualOrder, findJbPlan, isValidJbNumber, jbPlans, rejectManualOrder } from './payment.js';
+import { dayOf, readUse } from './statistikBot.js';
 import { WebError } from './webError.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -51,14 +54,23 @@ export async function redeemVoucher({ manager, account, ownerJid, number, code, 
   flushDatabase();
 }
 
-export function createAdminWeb({ manager, now }) {
-  const isAdmin = (number) => (config.owner.numbers || []).includes(number);
-  const guard = (number) => {
-    if (!isAdmin(number)) throw new WebError('Halaman ini khusus owner.', 403);
+/** Aksi yang hanya boleh dilakukan owner; sisanya boleh admin. */
+const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'voucher', 'hapus-voucher', 'peran']);
+const mask = (value) => String(value || '').replace(/^(\d{4})\d+(\d{4})$/, '$1****$2');
+
+export function createAdminWeb({ manager, accounts, now }) {
+  /** `account` = akun yang sedang masuk. */
+  const guard = (account) => {
+    const role = accounts.roleOf(account);
+    if (role === 'user') throw new WebError('Halaman ini khusus owner dan admin.', 403);
+    return role === 'owner';
   };
 
-  function overview(number) {
-    guard(number);
+  function overview(account) {
+    const owner = guard(account);
+    const show = owner ? String : mask;
+    const { banned } = getAccess();
+    const bannedIds = new Set(Object.values(banned).flatMap((entry) => entry.ids));
     const at = now();
     const records = db.listJbInstances();
     const orders = db.listJbOrders();
@@ -78,9 +90,9 @@ export function createAdminWeb({ manager, now }) {
         .sort((a, b) => Number(active(b)) - Number(active(a)) || Number(b.updatedAt || 0) - Number(a.updatedAt || 0))
         .slice(0, 200)
         .map((record) => ({
-          nomor: record.number || record.key,
+          nomor: show(record.number || record.key),
           nama: brandFor(record).botName,
-          pemilik: String(record.ownerJid || '').replace(/@.*/, ''),
+          pemilik: show(String(record.ownerJid || '').replace(/@.*/, '')),
           paket: planName(record.plan),
           aktif: active(record),
           menyala: Boolean(manager.sockets.get(record.key)?.ready),
@@ -88,15 +100,31 @@ export function createAdminWeb({ manager, now }) {
         })),
       tunggu: orders
         .filter((order) => order.status === 'PENDING' && order.method === 'manual' && order.proofPath)
-        .map((order) => ({ id: order.id, nomor: order.number, paket: findJbPlan(order.paket)?.nama || order.paket, harga: formatRupiah(order.harga), gambar: order.proofType === 'image', at: order.proofAt })),
+        .map((order) => ({ id: order.id, nomor: show(order.number), paket: findJbPlan(order.paket)?.nama || order.paket, harga: formatRupiah(order.harga), gambar: order.proofType === 'image', at: order.proofAt })),
       harga: jbPlans().map((plan) => ({ id: plan.id, nama: plan.nama, harga: plan.harga })),
       voucher: Object.entries(loadVouchers()).map(([kode, item]) => ({ kode, hari: item.hari, kuota: item.kuota, dipakai: item.dipakai.length, sampai: item.sampai })),
-      pengumuman: readNews()?.teks || ''
+      pengumuman: readNews()?.teks || '',
+      owner,
+      harian: weekly(records, paid, at),
+      akun: accounts.all().sort((a, b) => Number(b.masuk || 0) - Number(a.masuk || 0)).slice(0, 200).map((item) => ({
+        id: item.id, nomor: show(item.nomor), username: item.username || '', email: owner ? item.email || '' : '', peran: accounts.roleOf(item), masuk: Number(item.masuk || 0), diblokir: bannedIds.has(item.nomor)
+      })),
+      masalah: listErrors(20).map(({ at: time, scope, plugin, message }) => ({ at: time, asal: [scope, plugin].filter(Boolean).join(' / '), pesan: message }))
     };
   }
 
-  function proof(number, id) {
-    guard(number);
+  /** Pemakaian, akun baru, dan pemasukan 7 hari terakhir. */
+  function weekly(records, paid, at) {
+    const days = readUse('0', at).harian.map(({ tanggal }) => ({ tanggal, perintah: 0, akun: 0, pemasukan: 0 }));
+    const byDay = new Map(days.map((day) => [day.tanggal, day]));
+    for (const record of records) for (const { tanggal, jumlah } of readUse(record.number || record.key, at).harian) byDay.get(tanggal).perintah += jumlah;
+    for (const item of accounts.all()) if (byDay.has(dayOf(item.dibuat))) byDay.get(dayOf(item.dibuat)).akun += 1;
+    for (const order of paid) if (byDay.has(dayOf(order.paidAt || 0))) byDay.get(dayOf(order.paidAt || 0)).pemasukan += Number(order.harga || 0);
+    return days;
+  }
+
+  function proof(account, id) {
+    guard(account);
     const order = db.getJbOrder(id);
     const root = path.resolve(ROOT, config.jadibot.proofDir || 'data/jadibot-proof');
     const file = order?.proofPath ? path.resolve(ROOT, order.proofPath) : '';
@@ -111,15 +139,32 @@ export function createAdminWeb({ manager, now }) {
     if (!result.ok) throw new WebError(result.error);
   };
 
+  function target(id, by) {
+    const found = accounts.get(String(id));
+    if (!found) throw new WebError('Akun tidak ditemukan.', 404);
+    if (accounts.roleOf(found) === 'owner' || found.id === by.id) throw new WebError('Akun ini tidak bisa diubah.');
+    return found;
+  }
+
   const actions = {
+    peran: ({ id, admin }, by) => { accounts.save({ ...target(id, by), admin: admin === true }); },
+    blokir: ({ id, blokir }, by) => {
+      const found = target(id, by);
+      if (!found.nomor) throw new WebError('Akun ini belum punya nomor WhatsApp.');
+      if (accounts.roleOf(by) !== 'owner' && accounts.roleOf(found) === 'admin') throw new WebError('Hanya owner yang bisa memblokir admin.', 403);
+      if (blokir === true) {
+        banUser([found.nomor], 'Diblokir dari web');
+        accounts.closeAll(found.id);
+      } else unbanUser([found.nomor]);
+    },
     hentikan: async ({ nomor }) => check(await manager.stopInstance(isValidJbNumber(nomor), { byOwner: true, reason: 'Dihentikan owner dari web' })),
     nyalakan: async ({ nomor }) => {
       const record = db.getJbInstance(isValidJbNumber(nomor));
       if (!record || Number(record.expiresAt || 0) <= now()) throw new WebError('Masa aktif bot ini sudah habis.');
       check(await manager.activate({ ownerJid: record.ownerJid, number: record.number || record.key, days: 0, plan: record.plan }));
     },
-    terima: async ({ id }, by) => check(await confirmManualOrder(String(id), { manager, by })),
-    tolak: async ({ id }, by) => check(await rejectManualOrder(String(id), { manager, by })),
+    terima: async ({ id }, by) => check(await confirmManualOrder(String(id), { manager, by: by.nomor })),
+    tolak: async ({ id }, by) => check(await rejectManualOrder(String(id), { manager, by: by.nomor })),
     harga: ({ harga }) => {
       const prices = Object.fromEntries(jbPlans().map((plan) => [plan.id, whole(harga?.[plan.id], 0, 100_000_000, `Harga ${plan.nama}`)]));
       db.setSetting('jadibot.prices', prices);
@@ -144,13 +189,14 @@ export function createAdminWeb({ manager, now }) {
     }
   };
 
-  async function run(number, name, body) {
-    guard(number);
+  async function run(account, name, body) {
+    const owner = guard(account);
     if (!Object.hasOwn(actions, name)) throw new WebError('Halaman tidak ditemukan.', 404);
-    await actions[name](body, number);
+    if (OWNER_ONLY.has(name) && !owner) throw new WebError('Aksi ini khusus owner.', 403);
+    await actions[name](body, account);
     flushDatabase();
-    return overview(number);
+    return overview(account);
   }
 
-  return { isAdmin, overview, proof, run };
+  return { overview, proof, run };
 }

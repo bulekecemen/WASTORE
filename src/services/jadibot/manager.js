@@ -16,6 +16,7 @@ import { createSessionStore } from './sessionStore.js';
 import { handleInstanceCommand } from './instanceHandler.js';
 import { restoreInstanceTimers, runInstanceGroupParticipants } from './instancePipeline.js';
 import { autoPaymentReady, findJbPlan, jbPlans, normalizeJbNumber, isValidJbNumber } from './payment.js';
+import { readRules } from './aturanBot.js';
 import { createBaileysSocket } from './baileysFactory.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -719,6 +720,10 @@ export function createJadibotManager({
     inst.socket.on('open', () => void handleOpen(inst));
     inst.socket.on('close', (info) => handleClose(inst, info || {}));
     inst.socket.on('message', (message) => handleInstanceMessage(inst, message));
+    inst.socket.on('call', (call) => {
+      if (call?.status !== 'offer' || !inst.ready || !readRules(inst.key).antiCall) return;
+      Promise.resolve(inst.socket.rejectCall?.(call.id, call.from)).catch((error) => writeLog(inst.number, 'warn', 'gagal menolak panggilan', { error: error?.message }));
+    });
     inst.socket.on('group-participants', (event) => handleInstanceGroupParticipants(inst, event));
   }
 
@@ -988,6 +993,41 @@ export function createJadibotManager({
     return { ok: true, record: db.getJbInstance(record.key), hadSocket: Boolean(inst) };
   }
 
+  /** Sambungkan ulang dengan sesi yang sama, tanpa pairing. */
+  async function restartInstance(key) {
+    const record = db.getJbInstance(key);
+    if (!activeStatus(record) || !hasLinkedSession(key)) return { ok: false, error: 'Bot ini belum tertaut atau masa aktifnya habis.' };
+    const inst = sockets.get(key);
+    if (inst) {
+      if (['pairing', 'qr'].includes(inst.mode) && !inst.ready) return { ok: false, error: 'Penautan sedang berjalan.' };
+      detachSocket(inst);
+      sockets.delete(key);
+    }
+    try {
+      await createInstance({ key, ownerJid: record.ownerJid || `${key}@s.whatsapp.net`, number: record.number || key, mode: 'restore' });
+    } catch (error) {
+      writeLog(key, 'error', 'gagal menyalakan ulang instance', { error: error?.message });
+      return { ok: false, error: 'Bot gagal dinyalakan ulang. Coba lagi.' };
+    }
+    writeLog(key, 'info', 'instance dinyalakan ulang dari web');
+    return { ok: true };
+  }
+
+  /** Putuskan tautan WhatsApp dan hapus sesinya. Paket yang masih berjalan tidak berubah. */
+  async function unlinkInstance(key) {
+    const record = db.getJbInstance(key);
+    if (!record) return { ok: false, error: 'Instance tidak ditemukan.' };
+    const inst = sockets.get(key);
+    if (inst) {
+      if (inst.ready) await Promise.race([Promise.resolve(inst.socket.logout?.()).catch(() => {}), new Promise((resolve) => { setTimeout(resolve, 5000).unref?.(); })]);
+      detachSocket(inst);
+      sockets.delete(key);
+    }
+    deleteSessionQuietly(sessionKeyFor(record));
+    writeLog(key, 'info', 'tautan WhatsApp diputus dari web');
+    return { ok: true };
+  }
+
   /** Hentikan penautan tanpa mengubah status paket yang sudah aktif. */
   async function cancelLinking(key) {
     const inst = sockets.get(key);
@@ -1098,6 +1138,7 @@ export function createJadibotManager({
       }
       const record = db.getJbInstance(inst.key);
       if (!activeStatus(record)) return;
+      if (!fromMe && readRules(inst.key).autoRead) Promise.resolve(inst.socket.readMessages?.([message.key])).catch(() => {});
       const text = getText(message);
       // Tombol/list menu instance tidak berisi teks; tetap teruskan ke handler.
       const interaction = extractInteraction(message);
@@ -1168,6 +1209,7 @@ export function createJadibotManager({
     store,
     sockets,
     counters,
+    logsRoot,
     writeLog,
     notifyUser,
     startPairing,
@@ -1178,6 +1220,8 @@ export function createJadibotManager({
     activate,
     stopInstance,
     cancelLinking,
+    restartInstance,
+    unlinkInstance,
     stopAll,
     listStopTargets,
     expireInstance,

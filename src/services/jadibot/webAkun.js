@@ -1,0 +1,182 @@
+/**
+ * Akun web: sesi, kata sandi, dan login Google. Pemilik bot dikenali dari nomor WhatsApp,
+ * jadi akun Google harus menautkan nomor lewat OTP sekali sebelum bisa membuat bot.
+ */
+import crypto from 'node:crypto';
+import { promisify } from 'node:util';
+import config from '../../../config.js';
+import db from '../../db.js';
+import { isValidJbNumber } from './payment.js';
+import { WebError } from './webError.js';
+
+const ACCOUNTS = 'web.akun';
+const SESSIONS = 'web.sesi';
+export const SESSION_MS = 7 * 86_400_000;
+const MAX_SESSIONS = 2000;
+const STATE_MS = 10 * 60_000;
+const SCRYPT = { N: 16_384, r: 8, p: 1 };
+const scrypt = promisify(crypto.scrypt);
+const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
+const b64 = (buffer) => buffer.toString('base64url');
+
+const isMap = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const load = (key) => (isMap(db.getSetting(key)) ? db.getSetting(key) : {});
+
+export const googleReady = () => Boolean(config.jadibot.web.googleId && config.jadibot.web.googleSecret);
+
+async function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  return `${b64(salt)}.${b64(await scrypt(password, salt, 32, SCRYPT))}`;
+}
+async function checkPassword(password, stored) {
+  // Akun tanpa kata sandi tetap dihitung supaya lamanya jawaban tidak membocorkan akun yang ada.
+  const [salt, hash] = String(stored || `${b64(Buffer.alloc(16))}.${b64(Buffer.alloc(32))}`).split('.').map((part) => Buffer.from(part, 'base64url'));
+  return crypto.timingSafeEqual(await scrypt(password, salt, 32, SCRYPT), hash) && Boolean(stored);
+}
+
+export function createAccounts({ now, fetcher = (...args) => fetch(...args) }) {
+  const pending = new Map(); // state OAuth -> { verifier, nonce, until, link }
+
+  const all = () => Object.values(load(ACCOUNTS));
+  const get = (id) => load(ACCOUNTS)[id] || null;
+  function save(account) {
+    db.setSetting(ACCOUNTS, { ...load(ACCOUNTS), [account.id]: account });
+    return account;
+  }
+  function remove(id) {
+    const accounts = { ...load(ACCOUNTS) };
+    delete accounts[id];
+    db.setSetting(ACCOUNTS, accounts);
+  }
+  const byNumber = (number) => all().find((item) => item.nomor === number) || null;
+  const create = (data) => save({ id: crypto.randomBytes(9).toString('hex'), dibuat: now(), nomor: '', ...data });
+  const forNumber = (number) => byNumber(number) || create({ nomor: number });
+
+  // ---------- Sesi ----------
+  function open(account) {
+    const at = now();
+    const sid = crypto.randomBytes(24).toString('hex');
+    const sessions = Object.entries(load(SESSIONS)).filter(([, item]) => item.until > at);
+    db.setSetting(SESSIONS, Object.fromEntries([...sessions.slice(-(MAX_SESSIONS - 1)), [sha(sid), { akun: account.id, until: at + SESSION_MS }]]));
+    save({ ...account, masuk: at });
+    return sid;
+  }
+  function session(sid) {
+    const item = sid && load(SESSIONS)[sha(sid)];
+    return item && item.until > now() ? get(item.akun) : null;
+  }
+  function close(sid) {
+    const sessions = { ...load(SESSIONS) };
+    delete sessions[sha(sid)];
+    db.setSetting(SESSIONS, sessions);
+  }
+  const closeAll = (id) => db.setSetting(SESSIONS, Object.fromEntries(Object.entries(load(SESSIONS)).filter(([, item]) => item.akun !== id)));
+
+  // ---------- Kata sandi dan profil ----------
+  async function loginPassword({ siapa, sandi }) {
+    const name = String(siapa || '').trim().toLowerCase();
+    const number = isValidJbNumber(name);
+    const account = name ? all().find((item) => (number && item.nomor === number) || item.username?.toLowerCase() === name) : null;
+    if (!(await checkPassword(String(sandi || '').slice(0, 200), account?.sandi))) throw new WebError('Nomor, username, atau kata sandi salah.', 401);
+    return account;
+  }
+  async function setPassword(account, { lama, baru }) {
+    const password = String(baru || '');
+    if (password.length < 8 || password.length > 200) throw new WebError('Kata sandi minimal 8 karakter.');
+    if (account.sandi && !(await checkPassword(String(lama || ''), account.sandi))) throw new WebError('Kata sandi lama salah.');
+    save({ ...get(account.id), sandi: await hashPassword(password) });
+  }
+  function setUsername(account, value) {
+    const username = String(value || '').trim();
+    if (!/^[A-Za-z][A-Za-z0-9_.]{2,29}$/.test(username)) throw new WebError('Username harus 3 sampai 30 karakter: huruf, angka, titik, atau garis bawah, dan diawali huruf.');
+    if (all().some((item) => item.id !== account.id && item.username?.toLowerCase() === username.toLowerCase())) throw new WebError('Username itu sudah dipakai.');
+    save({ ...account, username });
+  }
+  function createToken(account) {
+    const token = `aks_${crypto.randomBytes(24).toString('hex')}`;
+    save({ ...account, token: sha(token) });
+    return token;
+  }
+  const byToken = (token) => (/^aks_[a-f0-9]{48}$/.test(token) ? all().find((item) => item.token === sha(token)) || null : null);
+
+  /** Nomor sudah dibuktikan lewat OTP: pasang ke akun ini, atau gabung ke akun lama milik nomor itu. */
+  function attachNumber(account, number) {
+    const owner = byNumber(number);
+    if (!owner) return save({ ...account, nomor: number });
+    if (owner.googleId && owner.googleId !== account.googleId) throw new WebError('Nomor ini sudah terhubung ke akun Google lain. Masuk dengan kode WhatsApp, lalu lepaskan Google di Profil.');
+    remove(account.id);
+    closeAll(account.id);
+    return save({ ...owner, googleId: account.googleId, email: account.email });
+  }
+
+  // ---------- Google (OAuth 2.0, kode otorisasi + PKCE) ----------
+  function googleStart({ base, link = '' }) {
+    if (!googleReady()) throw new WebError('belum-siap');
+    const at = now();
+    for (const [key, item] of pending) if (item.until <= at) pending.delete(key);
+    if (pending.size > 1000) pending.delete(pending.keys().next().value);
+    const state = b64(crypto.randomBytes(24));
+    const verifier = b64(crypto.randomBytes(32));
+    const nonce = b64(crypto.randomBytes(16));
+    pending.set(state, { verifier, nonce, link, until: at + STATE_MS, redirect: `${base}/auth/google/balik` });
+    const query = new URLSearchParams({
+      client_id: config.jadibot.web.googleId,
+      redirect_uri: `${base}/auth/google/balik`,
+      response_type: 'code',
+      scope: 'openid email profile',
+      state,
+      nonce,
+      code_challenge: b64(crypto.createHash('sha256').update(verifier).digest()),
+      code_challenge_method: 'S256',
+      prompt: 'select_account'
+    });
+    return { state, url: `https://accounts.google.com/o/oauth2/v2/auth?${query}` };
+  }
+
+  /** @returns akun yang masuk. `cookieState` mengikat jawaban Google ke browser yang memulai. */
+  async function googleFinish({ state, code, cookieState }) {
+    const entry = pending.get(state);
+    pending.delete(state);
+    if (!entry || entry.until <= now() || state !== cookieState || !code) throw new WebError('gagal');
+    const res = await fetcher('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ code, client_id: config.jadibot.web.googleId, client_secret: config.jadibot.web.googleSecret, redirect_uri: entry.redirect, grant_type: 'authorization_code', code_verifier: entry.verifier }).toString(),
+      signal: AbortSignal.timeout(15_000)
+    });
+    const body = await res.json().catch(() => null);
+    // ID token diterima langsung dari Google lewat HTTPS, jadi cukup isinya yang diperiksa.
+    let claims = null;
+    try {
+      claims = JSON.parse(Buffer.from(String(body?.id_token).split('.')[1], 'base64url').toString('utf8'));
+    } catch {
+      // Ditangani di bawah.
+    }
+    const valid = res.ok && claims?.sub && claims.aud === config.jadibot.web.googleId && ['https://accounts.google.com', 'accounts.google.com'].includes(claims.iss) && claims.exp * 1000 > now() && claims.nonce === entry.nonce && claims.email_verified === true;
+    if (!valid) throw new WebError('gagal');
+    const google = { googleId: String(claims.sub), email: String(claims.email || '').slice(0, 200) };
+    const known = all().find((item) => item.googleId === google.googleId);
+    if (!entry.link) return known ? save({ ...known, email: google.email }) : create(google);
+    const target = get(entry.link);
+    if (!target) throw new WebError('gagal');
+    if (known && known.id !== target.id) {
+      // Akun Google yang belum punya nomor hanya sisa pendaftaran, jadi aman digabung.
+      if (known.nomor) throw new WebError('dipakai');
+      remove(known.id);
+    }
+    return save({ ...target, ...google });
+  }
+  function unlinkGoogle(account) {
+    if (!account.nomor) throw new WebError('Hubungkan nomor WhatsApp dulu.');
+    const { googleId: _id, email: _email, ...rest } = account;
+    save(rest);
+  }
+
+  const isOwner = (number) => Boolean(number) && (config.owner.numbers || []).includes(number);
+  const roleOf = (account) => (isOwner(account?.nomor) ? 'owner' : account?.admin ? 'admin' : 'user');
+  const describe = (account) => ({
+    nomor: account.nomor, username: account.username || '', email: account.email || '', google: Boolean(account.googleId), sandi: Boolean(account.sandi), token: Boolean(account.token), peran: roleOf(account), dibuat: account.dibuat
+  });
+
+  return { all, get, save, forNumber, open, session, close, closeAll, loginPassword, setPassword, setUsername, createToken, byToken, attachNumber, googleStart, googleFinish, unlinkGoogle, roleOf, describe };
+}

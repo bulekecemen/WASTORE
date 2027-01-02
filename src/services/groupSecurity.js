@@ -322,7 +322,9 @@ function clearScheduleTimer(jid) {
 }
 
 async function applyScheduleAction(jid, action) {
-  const sock = currentScope()?.getSock?.() || sockProvider();
+  // Di dalam scope jadibot, jangan pernah memakai socket bot utama.
+  const scope = currentScope();
+  const sock = scope ? scope.getSock?.() : sockProvider();
   if (!sock || typeof sock.groupSettingUpdate !== 'function') return false;
   try {
     await sock.groupSettingUpdate(jid, action === 'open' ? 'not_announcement' : 'announcement');

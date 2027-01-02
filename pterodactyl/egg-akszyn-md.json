@@ -120,6 +120,26 @@
             "field_type": "text"
         },
         {
+            "name": "Google Client ID",
+            "description": "Opsional, untuk tombol masuk dengan Google di web. Cara membuatnya ada di README.",
+            "env_variable": "GOOGLE_CLIENT_ID",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:200",
+            "field_type": "text"
+        },
+        {
+            "name": "Google Client Secret",
+            "description": "Opsional, pasangan dari Google Client ID.",
+            "env_variable": "GOOGLE_CLIENT_SECRET",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:200",
+            "field_type": "text"
+        },
+        {
             "name": "Update otomatis",
             "description": "1 = aktif, 0 = mati. Update diambil dari GitHub saat server dinyalakan dan secara berkala.",
             "env_variable": "AUTO_UPDATE",

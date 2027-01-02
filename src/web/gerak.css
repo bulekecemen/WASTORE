@@ -1,0 +1,81 @@
+/* Semua gerak ada di sini. Tanpa berkas ini halaman tetap lengkap. */
+.cipratan{position:absolute;width:12px;height:12px;margin:-6px;border-radius:50%;background:#fff;opacity:.5;pointer-events:none;animation:ciprat .5s ease-out forwards}
+@keyframes ciprat{to{transform:scale(28);opacity:0}}
+.arsir-hidup{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.layar{display:grid;gap:14px;align-content:start;min-height:180px}
+.stiker{justify-self:start;width:124px;height:124px;border:6px solid #fff;border-radius:26px;box-shadow:0 0 0 1px #c5d8ce;background:#201a52 url(/gambar) 69% 12%/620px auto}
+.stiker.brat{display:grid;place-items:center;background:#fff;color:#111;font-size:26px;line-height:1.05;text-align:center;border-radius:6px}
+.cip-baris{gap:8px}
+.cip{min-height:42px;padding:5px 14px;font-size:14px;background:var(--latar);color:var(--tinta);border-color:var(--garis);border-radius:99px}
+.cip[aria-pressed=true]{background:var(--hijau);color:var(--di-hijau)}
+.ketik{display:flex;gap:6px;padding:17px}
+.ketik i{width:8px;height:8px;border-radius:50%;background:var(--pudar)}
+.sampul .judul::before{content:"";position:absolute;z-index:-1;left:50%;top:50%;width:180vmax;height:180vmax;margin:-90vmax;background:repeating-conic-gradient(#0a6b50 0 1.1deg,transparent 1.1deg 7deg)}
+.sampul .judul::after{content:"";position:absolute;z-index:-1;inset:0;background:radial-gradient(ellipse at center,#064e3b 46%,transparent 92%)}
+.sampul .gambar::before{content:"";position:absolute;inset:-26px;background:url(/gambar) 8% 15%/cover;transform:translate(var(--gx,0),var(--gy,0))}
+.pita-jalan{overflow:hidden;background:var(--hijau);color:var(--di-hijau)}
+.rel{display:flex;width:max-content}
+.rel>div{display:flex}
+.rel span{padding:11px 20px;font:400 16px/1.2 var(--judul);white-space:nowrap}
+details::details-content{height:0;overflow:clip}
+details[open]::details-content{height:auto}
+.ledakan{position:fixed;inset:0;z-index:30;display:grid;place-items:center;pointer-events:none}
+.ledakan>*{grid-area:1/1}
+.ledakan i{width:22px;height:22px;background:#34d399;clip-path:polygon(50% 0,62% 36%,100% 50%,62% 64%,50% 100%,38% 64%,0 50%,38% 36%)}
+.ledakan i:nth-child(odd){background:#047857}.ledakan i:nth-child(3n){background:#fbbf24}
+.bintang{display:grid;place-items:center;width:min(330px,82vw);aspect-ratio:1.25;padding:20%;text-align:center;background:#047857;color:#fff;clip-path:polygon(50% 0,59% 17%,77% 5%,76% 24%,97% 21%,85% 38%,100% 50%,84% 60%,96% 80%,75% 76%,76% 96%,59% 82%,50% 100%,41% 82%,24% 96%,25% 76%,4% 80%,16% 60%,0 50%,15% 38%,3% 21%,24% 24%,23% 5%,41% 17%)}
+.bintang b{font:400 26px/1.1 var(--judul)}
+#isi{view-transition-name:isi;overflow-x:clip}
+#atas{view-transition-name:atas}
+#sisi{view-transition-name:sisi}
+::view-transition-old(root),::view-transition-new(root),::view-transition-old(atas),::view-transition-new(atas),::view-transition-old(sisi),::view-transition-new(sisi){animation:none}
+::view-transition-old(atas),::view-transition-old(sisi),::view-transition-old(isi){display:none}
+::view-transition-group(atas){z-index:5}
+::view-transition-group(sisi){z-index:8;animation:none}
+::view-transition-group(isi){animation:none}
+::view-transition-new(isi){height:auto;animation:naik-halaman .28s cubic-bezier(.2,.8,.2,1)}
+@keyframes naik-halaman{from{transform:translateY(18px);opacity:0}}
+
+@media(prefers-reduced-motion:no-preference){
+  .muncul{animation:muncul .32s cubic-bezier(.2,1.5,.5,1) backwards;transform-origin:left top}
+  .balon.aku.muncul{transform-origin:right top}
+  @keyframes muncul{from{transform:scale(.6);opacity:0}}
+  .ketik i{animation:loncat .7s infinite alternate}.ketik i:nth-child(2){animation-delay:.15s}.ketik i:nth-child(3){animation-delay:.3s}
+  @keyframes loncat{to{transform:translateY(-7px)}}
+  .sampul .judul::before{animation:putar 160s linear infinite}
+  @keyframes putar{to{transform:rotate(1turn)}}
+  .sampul .gambar::before{transition:transform .35s ease-out}
+  .rel{animation:jalan 48s linear infinite}
+  .pita-jalan:hover .rel{animation-play-state:paused}
+  @keyframes jalan{to{transform:translateX(-50%)}}
+  /* Hanya digeser, tidak disembunyikan, supaya isinya selalu bisa dibaca. */
+  .siap>*{transform:translateY(30px);transition:transform .5s calc(var(--urut)*60ms) cubic-bezier(.2,1.3,.4,1)}
+  .siap.tampil>*{transform:none}
+  .langkah.tampil>li:hover,.harga.tampil>*:hover{transform:translateY(-5px);transition-duration:.18s;transition-delay:0s}
+  details{interpolate-size:allow-keywords}
+  details::details-content{transition:height .28s ease,content-visibility .28s allow-discrete}
+  .tombol,button{transition:background .15s,transform .12s,filter .15s}
+  .tombol:active,button:active:enabled{transform:scale(.97)}
+  #sisi nav a{transition:background .15s}
+  #sisi nav a[aria-current]::after{animation:pop .4s cubic-bezier(.2,1.8,.4,1)}
+  @keyframes pop{from{transform:scale(0)}}
+  .saklar input{transition:background-position .18s,background-color .18s}
+  .ukur i{transition:width .5s}
+  .baru .grafik i{animation:tumbuh .6s cubic-bezier(.2,1.2,.4,1) backwards}
+  .baru .grafik div:nth-child(2) i{animation-delay:.05s}.baru .grafik div:nth-child(3) i{animation-delay:.1s}.baru .grafik div:nth-child(4) i{animation-delay:.15s}.baru .grafik div:nth-child(5) i{animation-delay:.2s}.baru .grafik div:nth-child(6) i{animation-delay:.25s}.baru .grafik div:nth-child(7) i{animation-delay:.3s}
+  @keyframes tumbuh{from{transform:scaleY(0)}}
+  .geser{animation:geser .3s cubic-bezier(.2,.9,.3,1)}
+  @keyframes geser{from{transform:translateX(30px);opacity:0}}
+  .kode{animation:stempel .35s cubic-bezier(.2,1.5,.4,1)}
+  @keyframes stempel{from{transform:scale(1.2);opacity:0}}
+  .rangka{animation:kilap 1.2s linear infinite}
+  @keyframes kilap{from{background-position:130% 0}to{background-position:-30% 0}}
+  #pesan{animation:naik .3s cubic-bezier(.2,1.4,.4,1)}
+  @keyframes naik{from{transform:translateY(80px)}}
+  dialog[open]{animation:kotak .22s cubic-bezier(.2,1.2,.4,1)}
+  @keyframes kotak{from{transform:scale(.94);opacity:0}}
+  .ledakan i{animation:terbang 1s cubic-bezier(.1,.8,.3,1) forwards}
+  @keyframes terbang{from{transform:scale(.2)}70%{opacity:1}to{transform:translate(var(--x),var(--y)) rotate(200deg) scale(1.3);opacity:0}}
+  .bintang{animation:dor 2.1s forwards}
+  @keyframes dor{0%{transform:scale(0) rotate(-25deg)}14%{transform:scale(1.12) rotate(4deg)}22%,84%{transform:none}100%{transform:scale(0)}}
+}

@@ -3,7 +3,6 @@
 import { INFO, el, teks } from './alat.js';
 
 export const tenang = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const TINTA = '#16123b';
 const jedaMs = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 /** Jalankan `mulai(node)` sekali saat elemen pertama kali terlihat. */
@@ -43,7 +42,9 @@ function arsirHidup(wadah) {
   let tinggi = 0;
   let terlihat = false;
   let terakhir = 0;
+  let warna = '#047857';
   const ukur = () => {
+    warna = window.getComputedStyle(wadah).getPropertyValue('--hijau').trim() || warna;
     const skala = Math.min(2, devicePixelRatio || 1);
     lebar = wadah.clientWidth;
     tinggi = wadah.clientHeight;
@@ -54,7 +55,7 @@ function arsirHidup(wadah) {
   };
   const lukis = (kini) => {
     gambar.clearRect(0, 0, lebar, tinggi);
-    gambar.fillStyle = TINTA;
+    gambar.fillStyle = warna;
     gambar.globalAlpha = 0.16;
     gambar.beginPath();
     for (let y = 8; y < tinggi; y += 15) {
@@ -178,7 +179,7 @@ export function hidupkanDepan(akar) {
 }
 
 export function hidupkanDalam(akar) {
-  if (!tenang()) akar.querySelectorAll('.angka-besar .angka').forEach(hitungNaik);
+  if (!tenang()) akar.querySelectorAll('.empat .angka').forEach(hitungNaik);
 }
 
 /** Ledakan bintang komik, dipakai saat bot berhasil menyala. */
@@ -209,7 +210,7 @@ document.addEventListener('pointerdown', (event) => {
   setTimeout(() => tinta.remove(), 500);
 });
 
-/** Ganti halaman dengan sapuan miring seperti membalik lembar komik. */
+/** Ganti halaman dengan gerakan naik singkat. */
 export function denganTransisi(ganti) {
   if (tenang() || typeof document.startViewTransition !== 'function' || document.hidden) return ganti();
   const transisi = document.startViewTransition(ganti);

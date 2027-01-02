@@ -25,6 +25,7 @@ import {
 import { getJadibotRuntime, setJadibotRuntime } from '../services/jadibot/runtime.js';
 import { PROOF_MAX_BYTES, saveProof, sendProofToOwners } from '../services/jadibot/bukti.js';
 import { setBotName } from '../services/jadibot/merekBot.js';
+import { startBotCare } from '../services/jadibot/jagaBot.js';
 import { createWebHandler, startWebServer, webUrl } from '../services/jadibot/webPublik.js';
 import { startJadibotAdminServer } from '../services/jadibot/adminPanel.js';
 import { PREFIX } from '../services/prefix.js';
@@ -892,6 +893,7 @@ export default {
 
     startWebServer({ handler: getJadibotRuntime().webHandler, logger: ctx.logger });
     adminServer = startJadibotAdminServer({ manager, logger: ctx.logger || null });
+    startBotCare(manager);
     await manager.restoreActive().catch(() => {});
     if (!expiryInterval) {
       expiryInterval = setInterval(() => {

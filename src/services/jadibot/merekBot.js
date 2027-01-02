@@ -28,10 +28,17 @@ export function brandFor(record) {
     botName: custom || bot.name,
     footer: bot.footer.replaceAll('{name}', bot.name),
     watermark: bot.name,
-    watermarkAuthor: owner.name
+    watermarkAuthor: owner.name,
+    menuImage: record?.menuImage || ''
   };
-  if (!custom || isTrialRecord(record)) return original;
-  return { botName: custom, footer: `© ${custom}`, watermark: custom, watermarkAuthor: custom };
+  if (isTrialRecord(record)) return original;
+  const own = custom ? { ...original, footer: `© ${custom}`, watermark: custom, watermarkAuthor: custom } : original;
+  return {
+    ...own,
+    footer: cleanBotName(record?.footerTeks) || own.footer,
+    watermark: cleanBotName(record?.stickerPack) || own.watermark,
+    watermarkAuthor: cleanBotName(record?.stickerAuthor) || own.watermarkAuthor
+  };
 }
 
 /** Simpan nama; teks kosong mengembalikan nama bot utama. */
