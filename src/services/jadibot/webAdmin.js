@@ -23,6 +23,7 @@ import { topupReady } from './webTopup.js';
 import { webUrl } from './alamatWeb.js';
 import { getJadibotRuntime } from './runtime.js';
 import { toUserMessage } from '../../errors.js';
+import { readTurnstile, verifyTurnstile, writeTurnstile } from '../turnstile.js';
 import { CASAKU_APPS, CASAKU_WEBHOOK_PATH, casakuActive, casakuRequest, casakuUsable, readCasaku, resetCasakuHealth, writeCasaku } from '../casaku.js';
 import { WEBHOOK_PATH, installWebhook, noteFailure, readWebhook, saveSecret, testWebhook } from '../webhookPesanan.js';
 
@@ -67,7 +68,7 @@ export async function redeemVoucher({ manager, account, ownerJid, number, code, 
 }
 
 /** Aksi yang hanya boleh dilakukan owner; sisanya boleh admin. */
-const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'untung', 'voucher', 'hapus-voucher', 'peran', 'maintenance', 'tutup', 'cadangan', 'cadangan-otomatis', 'audit', 'webhook', 'webhook-uji', 'webhook-kunci', 'casaku', 'casaku-mati', 'casaku-cek']);
+const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'untung', 'voucher', 'hapus-voucher', 'peran', 'maintenance', 'tutup', 'cadangan', 'cadangan-otomatis', 'audit', 'webhook', 'webhook-uji', 'webhook-kunci', 'casaku', 'casaku-mati', 'casaku-cek', 'turnstile', 'turnstile-mati']);
 const ANNOUNCE_DELAY_MS = 4000;
 const DONE = new Set(['completed', 'success', 'paid', 'done']);
 const mask = (value) => String(value || '').replace(/^(\d{4})\d+(\d{4})$/, '$1****$2');
@@ -122,6 +123,7 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
       perawatan: { pesan: maintenance, tutup: [...menu.map((key) => ({ nama: `menu ${key}`, label: `Menu ${key}` })), ...fitur.map((key) => ({ nama: key, label: `Fitur ${key}` }))] },
       cadangan: autoBackup(),
       casaku: owner ? casakuView() : null,
+      turnstile: owner ? turnstileView() : null,
       webhook: owner && topupReady() ? webhookView() : null,
       keamanan: owner && security ? security.view() : null,
       untung: owner && topupReady() ? { persen: getMargin(), bulan: formatRupiah(profitSince(at - 30 * 86_400_000)) } : null,
@@ -266,6 +268,17 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
       writeCasaku({ ...next, aktif: true, alih: 0, alasan: '' });
       resetCasakuHealth();
     },
+    /** Baru dipakai setelah owner sendiri lolos verifikasi dengan kunci itu, supaya kunci yang salah tidak mengunci semua orang. */
+    async turnstile({ siteKey, rahasia, token }) {
+      const next = { siteKey: String(siteKey || '').trim(), rahasia: String(rahasia || '').trim() || readTurnstile().rahasia };
+      if (!/^[\w-]{10,100}$/.test(next.siteKey)) throw new WebError('Site Key tidak valid. Salin ulang dari Cloudflare.');
+      if (!/^[\w-]{10,100}$/.test(next.rahasia)) throw new WebError('Secret Key tidak valid. Salin ulang dari Cloudflare.');
+      const result = await verifyTurnstile(token, next.rahasia);
+      if (result === 'tidak-terhubung') throw new WebError('Cloudflare tidak bisa dihubungi dari server. Coba lagi sebentar.', 502);
+      if (result !== 'lolos') throw new WebError(result === 'kunci-salah' ? 'Secret Key ditolak Cloudflare. Salin ulang Secret Key.' : 'Verifikasi ditolak. Pastikan Site Key dan Secret Key dari widget yang sama, lalu coba lagi.');
+      writeTurnstile({ ...next, aktif: true, masalah: '' });
+    },
+    'turnstile-mati': () => void writeTurnstile({ aktif: false, masalah: '' }),
     'casaku-mati': () => void writeCasaku({ aktif: false }),
     'casaku-cek': async () => {
       await checkCasaku(readCasaku(), true);
@@ -301,6 +314,10 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
     }
   };
 
+  function turnstileView() {
+    const { rahasia, ...state } = readTurnstile();
+    return { ...state, punyaRahasia: Boolean(rahasia), domain: webUrl().replace(/^https?:\/\//, '') };
+  }
   function casakuView() {
     const { lisensi, rahasia, ...state } = readCasaku();
     return { ...state, punyaLisensi: Boolean(lisensi), punyaRahasia: Boolean(rahasia), pilihan: CASAKU_APPS, alamat: webUrl() ? `${webUrl()}${CASAKU_WEBHOOK_PATH}` : '' };

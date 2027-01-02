@@ -150,6 +150,10 @@ pm2 startup
 
 Jalankan `npm start` sekali dulu sampai pairing selesai sebelum memakai pm2. Jangan menjalankan nomor bot yang sama di Termux dan VPS bersamaan.
 
+### Cloudflare Turnstile dan logo web
+
+Kunci Turnstile diisi di Panel Admin, Keamanan, dan baru dipakai setelah lolos uji di halaman itu. Kuncinya disimpan di `data/turnstile.key`. Bila terkunci, hapus berkas itu; tidak perlu menyalakan ulang bot. Logo untuk tab browser, layar utama HP, dan pratinjau link diganti di Panel Admin, Tampilan.
+
 ### QR dan PDF
 
 `!bacaqr` membaca QR dan menampilkan penerima QRIS, `!bacapdf` mengambil teks PDF, `!topdf` mengubah foto yang baru dikirim menjadi PDF, dan `!gabungpdf` menyatukan beberapa PDF. Semuanya diproses di bot sendiri dengan paket `qr`, `unpdf`, dan `@cantoo/pdf-lib`.

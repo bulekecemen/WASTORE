@@ -11004,6 +11004,71 @@ await test('dokumen: baca QR dan QRIS, baca PDF, foto jadi PDF, dan gabung PDF',
   assert.deepEqual([merged.fileName, merged.caption, (await readPdf(merged.document)).total], ['Gabungan.pdf', '2 file, 3 halaman', 3]);
 });
 
+await test('web turnstile dan logo: kunci diuji dulu, login dijaga, Cloudflare mati tidak mengunci, logo bisa diganti', async () => {
+  const { setTurnstileFetcher, readTurnstile, writeTurnstile } = await import('../src/services/turnstile.js');
+  const [owner] = config.owner.numbers;
+  const web = await openJbWeb();
+  let answer = { success: true };
+  let asked = [];
+  setTurnstileFetcher(async (url, { body }) => {
+    asked.push(Object.fromEntries(body));
+    if (answer === 'mati') throw new TypeError('fetch failed');
+    return Response.json(answer);
+  });
+  try {
+    const call = web.client('10.0.1.240');
+    await call.login(owner);
+    const keys = { siteKey: '0x4AAAAAAAujisite', rahasia: '0x4AAAAAAArahasiauji', token: 'token-uji' };
+    answer = { success: false, 'error-codes': ['invalid-input-secret'] };
+    assert.match((await call('/api/admin/turnstile', keys)).json.error, /Secret Key ditolak/);
+    assert.equal(readTurnstile().aktif, false, 'kunci salah tidak pernah aktif');
+    answer = { success: true };
+    const saved = await call('/api/admin/turnstile', keys);
+    assert.deepEqual([saved.status, saved.json.turnstile.aktif, saved.json.turnstile.punyaRahasia], [200, true, true]);
+    assert.ok(!saved.raw.includes(keys.rahasia), 'secret tidak dikirim ke halaman');
+    const page = await call('/app');
+    assert.ok(page.raw.includes(keys.siteKey) && !page.raw.includes(keys.rahasia));
+    assert.match(page.headers.get('content-security-policy'), /frame-src https:\/\/challenges\.cloudflare\.com;/);
+    assert.match((await call('/')).headers.get('content-security-policy'), /script-src 'self'; frame-src 'none'/);
+
+    const guest = web.client('10.0.1.241');
+    asked = [];
+    for (const [route, body] of [['otp', { nomor: owner }], ['masuk-sandi', { siapa: 'a', sandi: 'b' }], ['daftar', { nomor: owner }]]) {
+      const res = await guest(`/api/${route}`, body);
+      assert.ok(res.status === 403 && /Saya manusia/.test(res.json.error), route);
+    }
+    assert.equal(asked.length, 0, 'tanpa token tidak bertanya ke Cloudflare');
+    answer = { success: false, 'error-codes': ['timeout-or-duplicate'] };
+    assert.equal((await guest('/api/masuk-sandi', { siapa: 'a', sandi: 'b', manusia: 'lama' })).status, 403);
+    answer = { success: true };
+    assert.equal((await guest('/api/masuk-sandi', { siapa: 'a', sandi: 'b', manusia: 'baru' })).status, 401, 'lolos, lalu kata sandinya diperiksa');
+    assert.deepEqual(asked.at(-1), { secret: keys.rahasia, response: 'baru' });
+    answer = 'mati';
+    assert.equal((await guest('/api/masuk-sandi', { siapa: 'a', sandi: 'b', manusia: 'x' })).status, 401, 'Cloudflare mati tidak mengunci');
+    assert.match((await call('/api/admin')).json.turnstile.masalah, /tidak bisa dihubungi/);
+    assert.equal((await call('/api/admin/turnstile-mati', {})).json.turnstile.aktif, false);
+    assert.equal((await guest('/api/masuk-sandi', { siapa: 'a', sandi: 'b' })).status, 401);
+
+    const bundled = await guest('/favicon.ico');
+    assert.deepEqual([bundled.status, bundled.headers.get('content-type')], [200, 'image/png']);
+    assert.equal((await guest('/manifest.webmanifest')).json.icons.length, 2);
+    assert.match((await guest('/')).raw.toString(), /rel="icon"[\s\S]*og:image/);
+    const logo = Buffer.from(bundled.raw);
+    assert.equal((await call('/api/admin/ikon', logo)).status, 400, 'hanya 512x512');
+    logo.writeUInt32BE(512, 16);
+    logo.writeUInt32BE(512, 20);
+    assert.ok([401, 403].includes((await guest('/api/admin/ikon', logo)).status));
+    assert.equal((await call('/api/admin/ikon', logo)).json.sendiri, true);
+    assert.ok((await guest('/favicon.ico')).raw.equals(logo));
+    assert.equal((await call('/api/admin/ikon', Buffer.alloc(0))).json.sendiri, false);
+    assert.ok((await guest('/favicon.ico')).raw.equals(bundled.raw));
+  } finally {
+    setTurnstileFetcher(null);
+    writeTurnstile({ aktif: false });
+    await web.close();
+  }
+});
+
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
   assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
   for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');

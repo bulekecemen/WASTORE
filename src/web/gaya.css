@@ -241,3 +241,7 @@ details p{padding-bottom:18px}
   .saring{grid-template-columns:minmax(0,1fr)}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* Kotak Turnstile sudah disediakan tempatnya supaya tombol tidak bergeser saat ia muncul. */
+.manusia{min-height:65px;max-width:100%}
+.logo-web{width:96px;height:96px;object-fit:contain;border-radius:20px;flex:none}

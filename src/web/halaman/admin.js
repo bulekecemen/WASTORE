@@ -1,6 +1,7 @@
-/* global document, confirm */
+/* global document, location, confirm, createImageBitmap */
 /** Halaman owner dan admin. Aksi khusus owner juga diperiksa ulang di server. */
-import { api, baris, catatan, dialog, el, isian, isianSandi, jalankan, nilai, panel, pesan, saklar, tabel, teks, tombol, waktu } from '../alat.js';
+import { INFO, api, baris, catatan, dialog, el, isian, isianSandi, jalankan, nilai, panel, pesan, saklar, tabel, teks, tombol, waktu } from '../alat.js';
+import { kotakManusia } from '../cekManusia.js';
 import { hidupkanAngka } from '../gerak.js';
 import { S, halaman, rangka, tanda } from '../inti.js';
 import { angka, grafik } from './utama.js';
@@ -21,8 +22,9 @@ function unduhCsv(nama, kepala, isi) {
 const contohJual = (persen) => `Contoh: harga penyedia Rp 20.000 dijual ${rupiah(Math.ceil(20000 * (1 + (Number(persen) || 0) / 100) - 1e-6))}.`;
 const contoh = teks('p', '');
 const contohUntung = (persen) => { contoh.textContent = contohJual(persen); return contoh; };
-const TAB = ['Ringkasan', 'Pembayaran', 'Pembeli', 'Bot', 'Pengguna', 'Harga & Voucher', 'Pengumuman', 'Maintenance', 'Cadangan', 'Keamanan', 'Log'];
+const TAB = ['Ringkasan', 'Pembayaran', 'Pembeli', 'Bot', 'Pengguna', 'Harga & Voucher', 'Pengumuman', 'Tampilan', 'Maintenance', 'Cadangan', 'Keamanan', 'Log'];
 let aktif = TAB[0];
+let versiIkon = new URL(document.querySelector('link[rel=icon]').href).searchParams.get('v');
 
 export async function admin() {
   const wadah = el('div', { className: 'susun' }, rangka());
@@ -104,6 +106,7 @@ export async function admin() {
         panel(el('div', { className: 'baris ujung' }, teks('h2', 'Daftar pembeli'), tombol('Unduh CSV', () => unduhCsv('pembeli.csv', ['Nomor', 'Nama', 'Email', 'Jumlah bot', 'Pembelian', 'Total belanja', 'Terakhir beli'], semua.pembeli.map((item) => [item.nomor, item.nama, item.email, item.bot, item.jumlah, item.total, new Date(item.terakhir).toISOString().slice(0, 10)])))),
           isian('cari-pembeli', 'Cari', { type: 'search', placeholder: 'Nomor, nama, atau email', oninput: (event) => tampil(event.target.value.toLowerCase()) }), daftar)];
     },
+    Tampilan: () => (semua.owner ? kartuLogo() : panel(teks('p', 'Logo web hanya bisa diganti owner.'))),
     Ringkasan: () => [semua.database.masalah && catatan(`MySQL belum tersambung: ${semua.database.masalah}. Data tetap aman di berkas server.`, 'perlu'), el('div', { className: 'empat' }, angka(`${semua.ringkas.menyala} / ${semua.ringkas.batas}`, 'Bot menyala'), angka(semua.akun.length, 'Akun web'), angka(semua.ringkas.bulan, 'Pemasukan 30 hari'), angka(semua.ringkas.semua, 'Total pemasukan')),
       el('div', { className: 'dua' }, panel(teks('h2', 'Perintah 7 hari'), grafik(semua.harian, (hari) => hari.perintah)), panel(teks('h2', 'Akun baru 7 hari'), grafik(semua.harian, (hari) => hari.akun))),
       panel(teks('h2', 'Penyimpanan data'), el('p', {}, teks('b', semua.database.jenis), semua.database.tersambung ? `, tersambung ke ${semua.database.alamat}${semua.database.terakhir ? `. Terakhir disimpan ${waktu(semua.database.terakhir)}` : ''}.` : semua.database.aktif ? ', belum tersambung.' : '. Data disimpan di berkas data/db.json di server bot.'))],
@@ -147,9 +150,55 @@ export async function admin() {
         panel(el('div', { className: 'baris ujung' }, teks('h2', skor === periksa.length ? 'Semua pemeriksaan lolos' : `${periksa.length - skor} hal perlu dibereskan`), teks('div', `${skor}/${periksa.length}`, 'angka')),
           el('ul', { className: 'daftar' }, [...periksa].sort((a, b) => Number(a.lolos) - Number(b.lolos)).map((item) => el('li', { className: 'rapat' }, el('div', { className: 'baris ujung' }, teks('b', item.nama), tanda(item.lolos ? 'Lolos' : 'Perlu dibereskan', item.lolos ? 'nyala' : 'perlu')), teks('p', item.ket), item.buka && perbaiki[item.buka] && el('div', {}, perbaiki[item.buka]())))),
           el('div', { className: 'baris' }, tombol('Periksa library lagi', (b) => kirim(b, 'audit', {}, 'Library selesai diperiksa.')), diaudit ? teks('small', `Terakhir ${waktu(diaudit)}.`) : '')),
+        semua.turnstile && kartuTurnstile(semua.turnstile),
         panel(teks('h2', 'Catatan masuk'), tabel(['Waktu', 'Kejadian', 'Akun', 'Alamat IP'], daftarCatatan.map((item) => [waktu(item.at), tanda(...(JENIS[item.jenis] || [item.jenis, ''])), item.akun, item.ip]), 'Belum ada catatan.'))];
     },
     Log: () => panel(teks('h2', 'Kesalahan terbaru'), tabel(['Waktu', 'Bagian', 'Pesan'], semua.masalah.map((item) => [waktu(item.at), item.asal, item.pesan]), 'Tidak ada kesalahan tercatat.'))
+  };
+  const kartuTurnstile = (data) => {
+    const uji = el('div', {});
+    const ulang = (f) => { const kunci = nilai(f, 'ts-site'); if (uji.dataset.kunci === kunci && uji.kotak) return uji.kotak; uji.dataset.kunci = kunci; uji.kotak = kotakManusia(kunci); uji.replaceChildren(uji.kotak.node); return uji.kotak; };
+    const simpan = async (event) => {
+      event.preventDefault();
+      const f = event.target;
+      const token = await jalankan(event.submitter, () => ulang(f).ambil());
+      if (!token) return;
+      if (await kirim(event.submitter, 'turnstile', { siteKey: nilai(f, 'ts-site'), rahasia: nilai(f, 'ts-rahasia'), token }, 'Turnstile lolos uji dan sekarang dipakai.')) INFO.turnstile = semua.turnstile.siteKey;
+    };
+    return el('form', { className: 'panel', onsubmit: (event) => void simpan(event) },
+      el('div', { className: 'baris ujung' }, teks('h2', 'Cloudflare Turnstile'), tanda(data.aktif ? 'Dipakai' : 'Tidak dipakai', data.aktif ? 'nyala' : '')),
+      teks('p', 'Menahan bot dan percobaan massal di halaman Masuk, Daftar, dan Lupa kata sandi.'),
+      data.aktif && data.masalah && catatan(`${data.masalah}. Selama itu orang tetap bisa masuk tanpa verifikasi.`, 'perlu'),
+      el('p', {}, 'Buat widget di dash.cloudflare.com, menu Turnstile. Di kolom hostname isi ', teks('b', data.domain || location.hostname), ', lalu salin kedua kuncinya ke sini.'),
+      isian('ts-site', 'Site Key', { required: true, value: data.siteKey, maxLength: 100, autocomplete: 'off', autocapitalize: 'none', placeholder: '0x4AAA...' }),
+      isianSandi('ts-rahasia', 'Secret Key', { required: !data.punyaRahasia, maxLength: 100, autocomplete: 'off' }, data.punyaRahasia ? 'Sudah tersimpan. Kosongkan bila tidak diganti.' : 'Hanya disimpan di server.'),
+      uji, teks('small', 'Kuncinya diuji dulu di sini. Bila gagal, tidak ada yang berubah.'),
+      baris(teks('button', data.aktif ? 'Uji dan simpan' : 'Uji dan pakai'), data.aktif && tombol('Berhenti memakai', async (b) => { if (confirm('Matikan Turnstile?') && await kirim(b, 'turnstile-mati', {}, 'Turnstile dimatikan.')) INFO.turnstile = ''; }, 'teks')));
+  };
+  /** Logo diubah menjadi PNG persegi 512 piksel di browser, tanpa memotong gambarnya. */
+  const siapkanLogo = async (file) => {
+    const gambarAsli = await createImageBitmap(file).catch(() => { throw new Error('File ini bukan gambar yang bisa dibuka.'); });
+    const kanvas = el('canvas', { width: 512, height: 512 });
+    const skala = Math.min(512 / gambarAsli.width, 512 / gambarAsli.height);
+    const [lebar, tinggi] = [gambarAsli.width * skala, gambarAsli.height * skala];
+    const kuas = kanvas.getContext('2d');
+    kuas.imageSmoothingQuality = 'high';
+    kuas.drawImage(gambarAsli, (512 - lebar) / 2, (512 - tinggi) / 2, lebar, tinggi);
+    return new Promise((selesai) => { kanvas.toBlob(selesai, 'image/png'); });
+  };
+  const kartuLogo = () => {
+    const ganti = (button, ambil, sukses) => jalankan(button, async () => {
+      const hasil = await api('admin/ikon', await ambil());
+      INFO.ikonSendiri = hasil.sendiri;
+      for (const link of document.querySelectorAll('link[rel=icon], link[rel=apple-touch-icon]')) link.href = `${link.href.split('?')[0]}?v=${hasil.ikon}`;
+      versiIkon = hasil.ikon;
+      pesan(sukses);
+      gambar();
+    });
+    const berkas = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, 'aria-label': 'Logo web', onchange: () => berkas.files[0] && ganti(pilihLogo, () => siapkanLogo(berkas.files[0]), 'Logo web diganti.') });
+    const pilihLogo = tombol('Ganti logo', () => berkas.click(), '');
+    return panel(teks('h2', 'Logo web'), el('div', { className: 'baris' }, el('img', { className: 'logo-web', src: `/ikon-512.png?v=${versiIkon}`, alt: 'Logo web sekarang' }),
+      el('div', { className: 'susun' }, teks('p', 'Tampil di tab browser, di layar utama HP, dan saat link web dibagikan di WhatsApp. Paling bagus gambar persegi.'), baris(pilihLogo, INFO.ikonSendiri && tombol('Pakai logo bawaan', (b) => ganti(b, async () => new Blob([]), 'Kembali ke logo bawaan.'), 'teks')))), berkas);
   };
   let digambar = '';
   function gambar() {

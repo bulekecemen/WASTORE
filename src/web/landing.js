@@ -1,6 +1,7 @@
 /* global IntersectionObserver */
 /** Halaman masuk, daftar, dan daftar perintah untuk umum. Halaman depannya ada di depan.html. */
 import { $, INFO, api, catatan, el, gambarSvg, isian, isianSandi, jalankan, nilai, pesan, teks, tombol } from './alat.js';
+import { kotakManusia } from './cekManusia.js';
 import { halaman } from './inti.js';
 import { sapa, titipSapa } from './maskot.js';
 
@@ -53,7 +54,8 @@ const semuaNilai = (form) => Object.fromEntries([...form.querySelectorAll('input
  * @param {{bidang: Node[], kirim: string, jalurKode: string, periksa?: Function, jalur: string, tambahan?: Node[], tulisan: string, berhasil: Function}} opsi
  */
 function duaLangkah({ bidang, kirim, jalurKode, untuk, belumAda = null, periksa = () => '', jalur, tambahan = [], tulisan, berhasil }) {
-  const awal = el('form', { className: 'susun' }, ...bidang, el('div', {}, teks('button', kirim)));
+  const manusia = kotakManusia();
+  const awal = el('form', { className: 'susun' }, ...bidang, manusia.node, el('div', {}, teks('button', kirim)));
   const tujuan = el('b');
   const akhir = el('form', { className: 'susun', hidden: true }, el('p', {}, 'Cek WhatsApp nomor ', tujuan, '. Bot mengirim kode 6 angka ke sana.'),
     isian('kode', 'Kode 6 angka', { type: 'text', inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 6, required: true }), ...tambahan,
@@ -75,7 +77,7 @@ function duaLangkah({ bidang, kirim, jalurKode, untuk, belumAda = null, periksa 
     };
   };
   jaga(awal, async () => {
-    const hasil = await api(jalurKode, { ...semuaNilai(awal), untuk });
+    const hasil = await api(jalurKode, { ...semuaNilai(awal), untuk, manusia: await manusia.ambil() });
     $('nomor').value = hasil.nomor;
     tujuan.textContent = hasil.nomor;
     awal.hidden = true;
@@ -129,11 +131,12 @@ export function halamanMasuk(berhasil, alasan = '') {
   const tab = el('div', { className: 'tab', role: 'group', 'aria-label': 'Cara masuk' });
   const judul = teks('h1', '');
   const sandi = () => {
-    const form = el('form', { className: 'susun' }, isian('siapa', 'Username, email, atau nomor WhatsApp', { required: true, autocomplete: 'username', autocapitalize: 'none' }), isianSandi('sandi', 'Kata sandi'),
+    const manusia = kotakManusia();
+    const form = el('form', { className: 'susun' }, isian('siapa', 'Username, email, atau nomor WhatsApp', { required: true, autocomplete: 'username', autocapitalize: 'none' }), isianSandi('sandi', 'Kata sandi'), manusia.node,
       el('div', { className: 'baris' }, teks('button', 'Masuk'), tombol('Lupa kata sandi', () => pilih('lupa'), 'teks')));
     form.onsubmit = (event) => { event.preventDefault(); void jalankan(event.submitter, async () => {
       try {
-        const hasil = await api('masuk-sandi', { siapa: nilai(form, 'siapa'), sandi: nilai(form, 'sandi') });
+        const hasil = await api('masuk-sandi', { siapa: nilai(form, 'siapa'), sandi: nilai(form, 'sandi'), manusia: await manusia.ambil() });
         if (hasil.perluKode) cara.replaceChildren(formKodeKedua(hasil));
         else berhasil(hasil);
       } catch (error) {

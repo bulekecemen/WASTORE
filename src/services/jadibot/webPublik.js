@@ -16,7 +16,9 @@ import { MAIN_BOT, runInScope } from '../scope.js';
 import { TEMA, sampleChampions } from '../kartuJuara.js';
 import { createLogos } from '../logoProduk.js';
 import { TEMP_PATH, readTemp } from '../mediaSementara.js';
+import { hasCustomIcon, iconVersion, isIconRoute, readIcon, saveIcon } from '../ikonWeb.js';
 import { renderQrPng } from '../qrImage.js';
+import { TURNSTILE_ORIGIN, passesTurnstile, turnstileSiteKey } from '../turnstile.js';
 import { CASAKU_WEBHOOK_PATH, receiveCasaku } from '../casaku.js';
 import { WEBHOOK_PATH, receiveWebhook } from '../webhookPesanan.js';
 import { PROOF_MAX_BYTES, saveProof, sendProofToOwners, sniffProof } from './bukti.js';
@@ -114,6 +116,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
   // Terlalu banyak pesan ke nomor baru bisa membuat bot utama diblokir WhatsApp.
   const otpTotal = createLimiter(30, 10 * MINUTE);
   const loginPerIp = createLimiter(30, 10 * MINUTE);
+  const humanPerIp = createLimiter(40, 10 * MINUTE);
   const passwordPerName = createLimiter(8, 10 * MINUTE);
   const apiPerAccount = createLimiter(20, MINUTE);
   const startPerNumber = createLimiter(12, 60 * MINUTE);
@@ -127,6 +130,13 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     // Proxy menambahkan alamat asli di urutan terakhir; isi sebelumnya bisa dipalsukan pengunjung.
     if (web.trustProxy || isLocalProxy(ip)) return String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || ip;
     return ip;
+  }
+
+  async function mustBeHuman(body, ip) {
+    if (!turnstileSiteKey()) return;
+    if (!body.manusia) throw new WebError('Selesaikan dulu verifikasi "Saya manusia". Bila kotaknya tidak tampil, muat ulang halaman.', 403);
+    if (!humanPerIp(ip, now())) throw new WebError('Terlalu banyak percobaan. Coba lagi nanti.', 429);
+    if (!(await passesTurnstile(body.manusia))) throw new WebError('Verifikasi "Saya manusia" gagal atau kedaluwarsa. Coba lagi.', 403);
   }
 
   const sessionId = (req) => String(req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([a-f0-9]{48})(?:;|$)`))?.[1] || '';
@@ -456,6 +466,8 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     nama: config.bot.name,
     footer: brandFor(null).footer,
     google: googleReady(),
+    turnstile: turnstileSiteKey(),
+    ikonSendiri: hasCustomIcon(),
     kuota: config.jadibot.kuotaHarian,
     addon: { harga: formatRupiah(jbStoreAddon().harga), hari: jbStoreAddon().hari },
     otomatis: autoPaymentReady(),
@@ -473,13 +485,15 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
   const fill = (file, values) => readAsset(file).toString('utf8').replace(/\{\{(\w+)\}\}/g, (all, key) => values[key]);
   function panelPage() {
     const data = info();
-    return fill('src/web/index.html', { brand: escapeHtml(data.brand), info: JSON.stringify(data).replace(/</g, '\\u003c') });
+    return fill('src/web/index.html', { brand: escapeHtml(data.brand), ikon: iconVersion(), info: JSON.stringify(data).replace(/</g, '\\u003c') });
   }
   /** Halaman depan. Yang sudah masuk langsung diantar ke dashboard. */
   function frontPage(signedIn) {
     const data = info();
     return fill('src/web/depan.html', {
       brand: escapeHtml(data.brand),
+      ikon: iconVersion(),
+      alamat: escapeHtml(webUrl()),
       nama: escapeHtml(data.nama),
       trial: data.trialJam,
       jumlah: data.menu.reduce((sum, menu) => sum + menu.jumlah, 0),
@@ -578,11 +592,19 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       if (req.method === 'GET') {
         if (route === '/' || route === '/app') {
           const html = route === '/' ? frontPage(Boolean(accounts.session(sessionId(req)))) : panelPage();
+          // Hanya panel yang memakai Turnstile. Cloudflare perlu tahu domain asalnya, tanpa alamat lengkapnya.
+          const outside = route === '/app' ? ` ${TURNSTILE_ORIGIN}` : '';
           return send(200, html, 'text/html; charset=utf-8', {
-            'Content-Security-Policy': "default-src 'none'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            ...(outside ? { 'Referrer-Policy': 'strict-origin' } : {}),
+            'Content-Security-Policy': `default-src 'none'; img-src 'self' blob:; font-src 'self'; manifest-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'${outside}; frame-src ${outside.trim() || "'none'"}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
           });
         }
         const cache = { 'Cache-Control': 'public, max-age=86400' };
+        if (isIconRoute(route)) return send(200, readIcon(route), 'image/png', cache);
+        if (route === '/manifest.webmanifest') {
+          const icon = (size) => ({ src: `/ikon-${size}.png?v=${iconVersion()}`, sizes: `${size}x${size}`, type: 'image/png', purpose: 'any' });
+          return send(200, JSON.stringify({ name: web.brand, short_name: web.brand, start_url: '/app', scope: '/', display: 'standalone', background_color: '#1d1640', theme_color: '#1d1640', icons: [icon(192), icon(512)] }), 'application/manifest+json; charset=utf-8');
+        }
         if (FILES.has(route)) {
           const [file, type] = FILES.get(route);
           // Kode halaman berubah bersama update bot, jadi hanya font yang disimpan browser.
@@ -718,7 +740,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       // Header khusus tidak bisa dikirim situs lain tanpa izin CORS, yang tidak pernah diberikan.
       if (req.headers['x-jadibot-web'] !== '1') throw new WebError('Permintaan ditolak.', 403);
 
-      const raw = { '/api/bukti': PROOF_MAX_BYTES, '/api/gambar-bot': PROOF_MAX_BYTES, '/api/media': MEDIA_MAX_BYTES, '/api/topup/logo': LOGO_MAX_BYTES }[route];
+      const raw = { '/api/bukti': PROOF_MAX_BYTES, '/api/gambar-bot': PROOF_MAX_BYTES, '/api/media': MEDIA_MAX_BYTES, '/api/topup/logo': LOGO_MAX_BYTES, '/api/admin/ikon': LOGO_MAX_BYTES }[route];
       if (raw) {
         if (!number) throw new WebError('Silakan masuk.', 401);
         ensureOpen(number);
@@ -726,6 +748,12 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
         if (route === '/api/bukti') {
           await uploadProof(number, req, url);
           return send(200, state(account));
+        }
+        if (route === '/api/admin/ikon') {
+          if (accounts.roleOf(account) !== 'owner') throw new WebError('Logo web hanya bisa diganti owner.', 403);
+          const image = await readBody(req, raw);
+          if (saveIcon(image.length ? image : null) === false) throw new WebError('Logo harus berupa gambar PNG 512x512.');
+          return send(200, { ikon: iconVersion(), sendiri: hasCustomIcon() });
         }
         if (route === '/api/topup/logo') {
           if (accounts.roleOf(account) !== 'owner') throw new WebError('Gambar produk hanya bisa diganti owner.', 403);
@@ -747,6 +775,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
         security.entered(who, clientIp(req), req.headers['user-agent']);
         return send(200, { ...state(who), ...extra }, undefined, { 'Set-Cookie': cookie(accounts.open(who), SESSION_MS / 1000) });
       };
+      if (['/api/otp', '/api/masuk-sandi', '/api/daftar'].includes(route)) await mustBeHuman(body, clientIp(req));
       if (route === '/api/otp') return send(200, await requestOtp(body, clientIp(req)));
       if (route === '/api/masuk') {
         const nomor = verifyOtp(body, clientIp(req));
