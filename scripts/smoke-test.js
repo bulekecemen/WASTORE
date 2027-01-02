@@ -6521,9 +6521,10 @@ await test('review 51: menu jadibot mengikuti semua baris menu bot utama', async
   }
   const rowIds = allRows.map((row) => row.id);
   assert.ok(rowIds.includes('inst:store') && rowIds.includes('inst:stok') && !rowIds.includes('inst:key'));
-  for (const id of buildMenuItems({ owner: true }).map((item) => item.id)) {
+  for (const id of buildMenuItems({ owner: false }).map((item) => item.id)) {
     assert.ok(rowIds.includes(id), `baris bot utama ${id} ikut di menu instance`);
   }
+  for (const id of ['menu:balance', 'admin:open', 'menu:features:jpm:0']) assert.ok(!rowIds.includes(id), `${id} hanya untuk owner bot utama`);
   const rec = { number: '628111111111', key: '628111111111', status: 'TRIAL', expiresAt: Date.now() + 86_400_000, prefix: '!' };
   const text = instance.instanceMenuText(rec, Date.now(), {
     owner: true,
@@ -6768,6 +6769,65 @@ await test('review 54: plugin bot utama berjalan di bot instance dengan identita
 
   // Helper config/state di luar scope tetap memakai nilai bot utama.
   assert.equal(db.getSetting('channel.current'), null);
+});
+
+await test('jadibot 25: pemilik jadibot tidak bisa memakai perintah khusus bot utama', async () => {
+  const { IZIN_PEMILIK_JADIBOT } = await import('../src/services/jadibot/izinPemilik.js');
+  const { getMigrasiPlugin, getMigrasiPlugins, loadMigrasiPlugins } = await import('../src/migrasi/loader.js');
+  const { accessDenied } = await import('../src/plugins/migrasi.js');
+  await loadMigrasiPlugins();
+  const number = '6287700002511';
+  const renter = '6287700002512';
+  db.setJbInstance(number, { ownerJid: `${renter}@s.whatsapp.net`, ownerNumber: renter, number, status: 'TRIAL', plan: 'trial', trialUsed: true, storeActive: false, prefix: '!', expiresAt: Date.now() + 86_400_000 });
+  const sent = [];
+  const calls = [];
+  const sock = {
+    user: { id: `${number}@s.whatsapp.net` },
+    sendMessage: async (jid, payload) => { sent.push(payload); return { key: { id: 'x' } }; },
+    updateProfileName: async (name) => { calls.push(name); }
+  };
+  const send = async (text, from = renter) => {
+    sent.length = 0;
+    const jid = `${from}@s.whatsapp.net`;
+    await handleInstanceCommand({
+      record: db.getJbInstance(number), message: { key: { remoteJid: jid, fromMe: false, id: 'm' }, pushName: 'Penyewa', message: { conversation: text } },
+      reply: async (payload) => sock.sendMessage(jid, typeof payload === 'string' ? { text: payload } : payload), sendList: async (payload) => sock.sendMessage(jid, { text: JSON.stringify(payload) }), sock, logger, now: Date.now()
+    });
+    return sent.map((payload) => payload.text || payload.caption || JSON.stringify(payload)).join('\n');
+  };
+  try {
+    for (const text of ['!getfile package.json', '!getfile .env', '!exec 2+2', '!addfile src/x.js isi', '!gantifile src/x.js', '!delfile README.md', '!autorestart on', '!resetdb', '!bcpc halo', '!get https://contoh.test']) {
+      const body = await send(text);
+      assert.match(body, /khusus bot utama/, text);
+      assert.ok(!body.includes('"dependencies"'), text);
+    }
+    assert.match(await send('!getfile package.json', config.owner.numbers[0]), /khusus/, 'owner utama juga tidak bisa lewat nomor penyewa');
+    assert.match(await send('!setname Toko Budi'), /./);
+    assert.deepEqual(calls, ['Toko Budi'], 'tetap owner untuk botnya sendiri');
+    assert.match(await send('!setname Orang Lain', '6281200009999'), /khusus owner/);
+
+    // Perintah owner baru otomatis tertutup sampai ditambahkan dengan sengaja, dan yang diizinkan tidak menyentuh server.
+    const owners = getMigrasiPlugins().filter((plugin) => plugin.config.isOwner);
+    for (const { config: meta } of owners) assert.equal(accessDenied({ ...meta, isGroup: false, isPrivate: false, isBotAdmin: false }, { isOwner: true, isInstance: true }) === null, IZIN_PEMILIK_JADIBOT.has(meta.name.toLowerCase()), meta.name);
+    const manifest = JSON.parse(fs.readFileSync('src/migrasi/plugin-manifest.json', 'utf8')).plugins;
+    for (const name of IZIN_PEMILIK_JADIBOT) {
+      assert.ok(getMigrasiPlugin(name), `${name} ada`);
+      const code = fs.readFileSync(`src/migrasi/${manifest.find((entry) => entry.name === name).file}`, 'utf8');
+      assert.ok(!/node:fs|["']fs["']|fs\/promises|child_process|process\.(?:env|exit)|eval\(/.test(code), `${name} tidak menyentuh server`);
+    }
+
+    // Data pemain jadibot terpisah dari bot utama.
+    const before = fs.existsSync('data/migrasi-store-main.json') ? fs.readFileSync('data/migrasi-store-main.json', 'utf8') : '';
+    await send(`!addkoin 100 6281200009999`);
+    assert.equal(fs.existsSync('data/migrasi-store-main.json') ? fs.readFileSync('data/migrasi-store-main.json', 'utf8') : '', before);
+
+    const menu = `${await send('!menuowner')}\n${await send('!menu')}`;
+    for (const hidden of ['⌘ maintenance', '⌘ backup', '⌘ getfile', '⌘ kredit', 'admin:open']) assert.ok(!menu.includes(hidden), `${hidden} tidak ditawarkan`);
+    assert.ok((await send('!menuowner')).includes('⌘ setname') || (await send('!menuowner')).includes('⌘ '), 'menu owner miliknya tetap ada');
+  } finally {
+    db.removeJbInstance(number);
+    fs.rmSync(`data/migrasi-store-${number}.json`, { force: true });
+  }
 });
 
 await test('review 55: !jadibot bisa dipakai di bot instance, perintah owner bot utama tetap terkunci', async () => {

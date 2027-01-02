@@ -4,6 +4,7 @@
  */
 import config from '../../config.js';
 import { groupCommandPrefixes } from '../services/groupStore.js';
+import { IZIN_PEMILIK_JADIBOT } from '../services/jadibot/izinPemilik.js';
 import { isFeatureClosed } from '../services/maintenanceFitur.js';
 import sourceConfig from '../migrasi/adapters/config.js';
 import { createMessage } from '../migrasi/adapters/message.js';
@@ -52,6 +53,9 @@ function friendlyError(parsed, ctx, error) {
 /** Syarat akses dari config plugin. Mengembalikan alasan penolakan atau null. */
 export function accessDenied(pluginConfig, ctx) {
   if (pluginConfig.isOwner && !ctx.isOwner) return '❌ Perintah ini khusus owner.';
+  // Penyewa adalah owner di jadibotnya, tetapi bukan owner server. Berlaku juga untuk owner utama di chat
+  // jadibot, karena jawabannya ikut terlihat oleh pemilik nomor itu.
+  if (pluginConfig.isOwner && ctx.isInstance && !IZIN_PEMILIK_JADIBOT.has(String(pluginConfig.name).toLowerCase())) return '❌ Perintah ini khusus bot utama.';
   if (pluginConfig.isGroup && !ctx.isGroup) return '❌ Perintah ini hanya untuk grup.';
   if (pluginConfig.isPrivate && ctx.isGroup) return '❌ Perintah ini hanya untuk chat pribadi.';
   if (pluginConfig.isAdmin && ctx.isGroup && !ctx.isAdmin && !ctx.isOwner) return '❌ Perintah ini khusus admin grup.';

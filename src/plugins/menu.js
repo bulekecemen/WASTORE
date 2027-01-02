@@ -1,3 +1,4 @@
+import { jadibotOwnerCommands } from '../services/jadibot/izinPemilik.js';
 import config from '../../config.js';
 import { fillTemplate, footerText, formatUptime, truncate, userJidOf, loadMenuImage } from '../helpers.js';
 import db from '../db.js';
@@ -647,8 +648,8 @@ const menuRow = (row) => ({
   description: truncate(row.description || '', 72)
 });
 
-function featureGroupRows({ owner = false } = {}) {
-  return visibleGroups({ owner }).map((group) => ({
+function featureGroupRows({ owner = false, jadibot = false } = {}) {
+  return visibleGroups({ owner }).filter((group) => !jadibot || !group.ownerOnly || jadibotOwnerCommands(group).length).map((group) => ({
     section: group.ownerOnly ? 'Khusus Owner' : 'Fitur',
     id: FEATURE_ROW_IDS[group.key] || `menu:features:${group.key}:0`,
     title: truncate(group.title, 24),
@@ -657,7 +658,7 @@ function featureGroupRows({ owner = false } = {}) {
 }
 
 /** Semua baris menu utama, berurutan. Dipakai menu utama dan menu jadibot. */
-export function buildMenuItems({ owner = false } = {}) {
+export function buildMenuItems({ owner = false, jadibot = false } = {}) {
   const before = [];
   const bantuan = [];
   const seen = new Set();
@@ -666,7 +667,7 @@ export function buildMenuItems({ owner = false } = {}) {
     const isBantuan = /bantuan/i.test(sectionTitle);
     for (const row of section.rows || []) {
       if (!row || !row.id || !row.title) continue;
-      if (row.ownerOnly && !owner) continue;
+      if (row.ownerOnly && (!owner || jadibot)) continue;
       if (seen.has(row.id)) continue;
       seen.add(row.id);
       const item = { section: sectionTitle, ...menuRow(row) };
@@ -674,7 +675,7 @@ export function buildMenuItems({ owner = false } = {}) {
       else before.push(item);
     }
   }
-  const features = featureGroupRows({ owner }).filter((row) => !seen.has(row.id));
+  const features = featureGroupRows({ owner, jadibot }).filter((row) => !seen.has(row.id));
   return [
     ...before,
     ...features.filter((row) => row.section === 'Fitur'),
@@ -725,11 +726,13 @@ export function buildMenuSections({ owner = false, isGroup = false, page = 0 } =
 }
 
 /** Daftar perintah satu grup fitur sebagai list (dipaginasi, maks 10 baris). */
-export function buildFeatureListSections(groupKey, { owner = false, page = 0, pageId, cmdId, backId = 'menu:home' } = {}) {
+export function buildFeatureListSections(groupKey, { owner = false, jadibot = false, page = 0, pageId, cmdId, backId = 'menu:home' } = {}) {
   const group = FEATURE_GROUPS.find((entry) => entry.key === groupKey);
   // Kategori owner tidak boleh terbuka untuk orang lain, termasuk lewat ID tombol.
   if (!group || (group.ownerOnly && !owner)) return { page: 0, totalPages: 1, sections: [], group: null };
-  const items = group.commands.map((entry) => ({
+  const commands = jadibot && group.ownerOnly ? jadibotOwnerCommands(group) : group.commands;
+  if (!commands.length) return { page: 0, totalPages: 1, sections: [], group: null };
+  const items = commands.map((entry) => ({
     section: truncate(group.title, 24),
     id: cmdId ? cmdId(entry.cmd) : `menu:cmd:${entry.cmd}`,
     title: truncate(`⌘ ${entry.cmd}`, 24),

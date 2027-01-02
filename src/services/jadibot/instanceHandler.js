@@ -149,7 +149,7 @@ function buildInstanceMenuRows({ owner }) {
       { section: 'Bot Ini', id: 'inst:orderlist', title: '🧾 Order Toko', description: 'Daftar order masuk' }
     );
   }
-  for (const item of buildMenuItems({ owner })) items.push(item);
+  for (const item of buildMenuItems({ owner, jadibot: true })) items.push(item);
   return items;
 }
 
@@ -203,6 +203,7 @@ async function sendInstanceFeatureList({ groupKey, page = 0, owner = false, repl
   }
   const result = buildFeatureListSections(groupKey, {
     owner,
+    jadibot: true,
     page,
     pageId: (n) => `inst:fl:${groupKey}:${n}`,
     cmdId: (cmd) => `inst:cmd:${cmd}`,
