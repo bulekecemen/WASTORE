@@ -11,7 +11,7 @@ const KEY = 'pembayaran.webhook';
 export const WEBHOOK_PATH = '/webhook/pesanan';
 const TEST_WAIT_MS = 8000;
 
-export const readWebhook = () => ({ secret: '', url: '', dipasang: 0, diuji: 0, terakhir: 0, ditolak: 0, alasan: '', gagal: '', bentrok: '', ...db.getSetting(KEY) });
+export const readWebhook = () => ({ secret: '', url: '', dipasang: 0, diuji: 0, terakhir: 0, ditolak: 0, alasan: '', gagal: '', bentuk: '', bentrok: '', ...db.getSetting(KEY) });
 const update = (patch) => db.setSetting(KEY, { ...readWebhook(), ...patch });
 
 let checkOrder = null;
@@ -21,6 +21,12 @@ export const setOrderChecker = (fn) => { checkOrder = fn; };
 /** SHA256(ref_id:invoice:status:secret), sesuai dokumentasi penyedia. */
 export function signatureOf(body, secret, status = { 'order.item.sent': 'item.sent', 'webhook.test': 'test' }[body?.event] || body?.data?.status || '') {
   return crypto.createHash('sha256').update([body?.data?.ref_id || '', body?.data?.invoice || '', status, secret].join(':')).digest('hex');
+}
+
+/** Bentuk kiriman tanpa isinya, untuk mencari sebab penolakan: nama event, nama kolom, dan panjang tanda tangan. */
+function shapeOf(body, event, length) {
+  const names = (value) => Object.keys(value && typeof value === 'object' ? value : {}).slice(0, 12).map((key) => key.replace(/[^\w.-]/g, '').slice(0, 24) + (value[key] === null || value[key] === '' ? '=kosong' : '')).join(', ');
+  return `event ${String(body.event || event || '-').replace(/[^\w.-]/g, '').slice(0, 30)}; kolom ${names(body) || '-'}; data ${names(body.data) || '-'}; tanda tangan ${length} huruf`.slice(0, 500);
 }
 
 /** @returns {{status: number, body: object, done?: Promise}} `done` selesai setelah pesanannya diperiksa. */
@@ -40,10 +46,14 @@ export function receiveWebhook(raw, signature, { now = Date.now(), logger = null
   };
   // Uji coba tidak selalu ditandatangani persis seperti di dokumentasi. Semua bentuk tetap membutuhkan kunci yang benar.
   const isTest = body.event === 'webhook.test' || event === 'webhook.test';
-  const valid = Boolean(secret) && (matches() || (isTest && ['test', String(body.data?.status || ''), 'webhook.test', ''].some(matches)));
+  const rawHmac = () => {
+    const expected = Buffer.from(crypto.createHmac('sha256', secret).update(raw).digest('hex'));
+    return expected.length === given.length && crypto.timingSafeEqual(expected, given);
+  };
+  const valid = Boolean(secret) && (matches() || rawHmac() || (isTest && ['test', String(body.data?.status || ''), 'webhook.test', ''].some(matches)));
   if (!valid) {
     // Dicatat paling sering tiap 10 detik supaya kiriman iseng tidak membebani database.
-    if (now - readWebhook().ditolak > 10_000) update({ ditolak: now, alasan: !secret ? 'tanpa-kunci' : given.length ? 'kunci-beda' : 'tanpa-tanda' });
+    if (now - readWebhook().ditolak > 10_000) update({ ditolak: now, alasan: !secret ? 'tanpa-kunci' : given.length ? 'kunci-beda' : 'tanpa-tanda', bentuk: shapeOf(body, event, given.length) });
     return { status: 401, body: { error: 'Invalid signature' } };
   }
   if (isTest) {
@@ -94,12 +104,20 @@ export function saveSecret(value, base, now = Date.now()) {
 export async function testWebhook(api, { now = Date.now, waitMs = TEST_WAIT_MS } = {}) {
   const started = now();
   update({ ditolak: 0, alasan: '' });
-  const response = await api.testWebhook();
-  const answer = String(response?.message || response?.data?.message || '').slice(0, 200);
+  let answer = '';
+  let failure = null;
+  try {
+    const response = await api.testWebhook();
+    answer = String(response?.message || response?.data?.message || '').slice(0, 200);
+  } catch (error) {
+    // Penyedia menjawab gagal bila kirimannya kami tolak, jadi lihat dulu apa yang sampai ke sini.
+    failure = error;
+  }
   for (const end = Date.now() + waitMs; Date.now() < end; ) {
     const state = readWebhook();
     if (state.diuji >= started) return { ok: true, rejected: false, answer };
     if (state.ditolak) return { ok: false, rejected: true, answer };
+    if (failure) throw failure;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   return { ok: false, rejected: false, answer };

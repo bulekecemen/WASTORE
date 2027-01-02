@@ -34,25 +34,27 @@ export async function admin() {
   }
   let semua = await jalankan(null, () => api('admin'));
   if (!semua) return wadah.replaceChildren(panel(teks('p', 'Data gagal dimuat.'), el('div', {}, tombol('Muat ulang', admin))));
-  const kirim = (button, nama, body, sukses) => jalankan(button, async () => { semua = await api(`admin/${nama}`, body); pesan(sukses); gambar(); return true; });
+  const kirim = (button, nama, body, sukses) => jalankan(button, async () => { semua = await api(`admin/${nama}`, body); pesan(...(typeof sukses === 'function' ? sukses(semua) : [sukses])); gambar(); return true; });
   const form = (judul, nama, ambil, sukses, tulisan, ...bidang) => el('form', { className: 'panel', onsubmit: (event) => { event.preventDefault(); void kirim(event.submitter, nama, ambil(event.target), sukses); } }, teks('h2', judul), ...bidang, el('div', {}, teks('button', tulisan)));
   const kartuTunggu = () => panel(teks('h2', 'Menunggu diperiksa'), semua.tunggu.length ? el('div', { className: 'dua' }, semua.tunggu.map((item) => el('div', { className: 'susun' },
       item.gambar ? el('a', { href: `/api/admin/bukti?id=${item.id}`, target: '_blank' }, el('img', { className: 'qr', alt: `Bukti ${item.id}`, src: `/api/admin/bukti?id=${item.id}` })) : teks('p', 'Bukti berupa dokumen. Buka di chat WhatsApp.'),
       el('p', {}, teks('b', item.harga), ` ${item.paket} untuk ${item.nomor}`, el('br'), teks('small', item.id)),
       baris(tombol('Terima', (b) => kirim(b, 'terima', { id: item.id }, 'Pembayaran diterima.'), ''), tombol('Tolak', (b) => confirm(`Tolak pembayaran ${item.id}?`) && kirim(b, 'tolak', { id: item.id }, 'Pembayaran ditolak.'), 'bahaya'))))) : teks('p', 'Tidak ada bukti yang perlu diperiksa.'));
   const kartuWebhook = (hook) => {
-    const pasang = (tulisan, ganti, utama) => tombol(tulisan, (b) => (!ganti || confirm(`Ganti webhook ${hook.bentrok} dengan alamat web ini? Aplikasi yang memakai alamat lama tidak akan dikabari lagi.`)) && kirim(b, 'webhook', { ganti }, 'Permintaan diproses. Periksa statusnya di sini.'), utama ? '' : 'polos');
+    const pasang = (tulisan, ganti, utama) => tombol(tulisan, (b) => (!ganti || confirm(`Ganti webhook ${hook.bentrok} dengan alamat web ini? Aplikasi yang memakai alamat lama tidak akan dikabari lagi.`)) && kirim(b, 'webhook', { ganti }, hasil), utama ? '' : 'polos');
     const siap = hook.dipasang > 0;
+    const hasil = ({ webhook }) => (webhook.bentrok ? ['Ada webhook lain di akun penyedia.', true] : webhook.gagal ? ['Uji coba gagal. Alasannya ada di kartu.', true] : ['Webhook aktif. Uji coba diterima.']);
     const ALASAN = { 'tanpa-kunci': 'bot belum punya kunci rahasianya. Tekan Pasang otomatis, atau tempel kuncinya di bawah.', 'kunci-beda': 'kunci di bot tidak sama dengan di penyedia. Tekan Pasang ulang, atau tempel kunci yang terbaru di bawah.', 'tanpa-tanda': 'kirimannya tidak membawa tanda tangan, jadi kemungkinan bukan dari penyedia.' };
     const ditolak = hook.ditolak > Math.max(hook.diuji, hook.terakhir);
     return panel(el('div', { className: 'baris ujung' }, teks('h2', 'Webhook status pesanan'), tanda(!siap ? 'Belum dipasang' : hook.diuji >= hook.dipasang ? 'Aktif' : 'Belum teruji', siap && hook.diuji >= hook.dipasang ? 'nyala' : 'perlu')),
       teks('p', 'Penyedia langsung mengabari bot saat pesanan selesai, dibatalkan, atau kodenya terkirim, jadi pembeli dikabari lebih cepat. Bot memasangnya sendiri di akun penyediamu.'),
       hook.alamat && teks('p', hook.alamat, 'token'),
       ditolak && catatan(`Kiriman terakhir ditolak ${waktu(hook.ditolak)}: ${ALASAN[hook.alasan]}`, 'salah'),
-      hook.gagal && !ditolak && catatan(`Uji coba gagal: ${hook.gagal}`, 'salah'),
+      hook.gagal && catatan(`Uji coba gagal: ${hook.gagal}`, 'salah'),
+      ditolak && hook.bentuk && teks('small', `Yang diterima: ${hook.bentuk}`),
       hook.bentrok && catatan(`Akun penyedia sudah memakai webhook lain: ${hook.bentrok}`, 'perlu'),
       siap && teks('small', `Dipasang ${waktu(hook.dipasang)}. ${hook.diuji ? `Uji coba terakhir diterima ${waktu(hook.diuji)}. ` : 'Uji coba belum diterima. '}${hook.terakhir ? `Kabar pesanan terakhir ${waktu(hook.terakhir)}.` : 'Belum ada kabar pesanan.'}`),
-      baris(hook.bentrok ? pasang('Ganti dengan alamat ini', true, true) : pasang(siap ? 'Pasang ulang' : 'Pasang otomatis', false, !siap), siap && tombol('Kirim uji coba', (b) => kirim(b, 'webhook-uji', {}, 'Uji coba diterima.'))),
+      baris(hook.bentrok ? pasang('Ganti dengan alamat ini', true, true) : pasang(siap ? 'Pasang ulang' : 'Pasang otomatis', false, !siap), siap && tombol('Kirim uji coba', (b) => kirim(b, 'webhook-uji', {}, hasil))),
       el('details', {}, teks('summary', 'Pasang sendiri dengan kunci'), el('form', { className: 'susun', onsubmit: (event) => { event.preventDefault(); void kirim(event.submitter, 'webhook-kunci', { kunci: nilai(event.target, 'kunci-webhook') }, 'Kunci disimpan. Sekarang kirim uji coba.'); } },
         teks('p', 'Tempel alamat di atas ke kolom webhook penyedia, buat kunci rahasianya (secret) di sana, lalu tempel kuncinya di sini.'), isianSandi('kunci-webhook', 'Kunci rahasia webhook', { autocomplete: 'off', maxLength: 200 }, 'Ini bukan kunci API. Kunci hanya ditampilkan sekali oleh penyedia.'), el('div', {}, teks('button', 'Simpan kunci')))));
   };

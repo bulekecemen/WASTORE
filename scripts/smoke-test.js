@@ -10370,15 +10370,25 @@ await test('panel web 22: webhook pesanan dipasang sekali tekan, tanda tangan di
     assert.equal((await send(test)).status, 401);
     assert.equal((await owner('/api/admin')).json.webhook.alasan, 'kunci-beda');
     assert.equal((await send(test, 'kunci-manual-456')).status, 200);
-    const mismatch = await owner('/api/admin/webhook-uji', {});
-    assert.ok(mismatch.status === 502 && /kuncinya berbeda/.test(mismatch.json.error));
-    await owner('/api/admin/webhook-kunci', { kunci: SECRET });
+    // Kunci yang salah diperbaiki sendiri saat uji coba: dibuat ulang, dipasang, lalu diuji lagi.
+    const repaired = (await owner('/api/admin/webhook-uji', {})).json.webhook;
+    assert.deepEqual([repaired.gagal, repaired.diuji >= repaired.dipasang], ['', true]);
+    assert.match(hook.readWebhook().secret, new RegExp(SECRET));
+    // Bila tetap ditolak, yang diterima dicatat tanpa isinya.
+    const signer = api.testWebhook;
+    api.testWebhook = async () => { await send({ event: 'webhook.test', data: { ref_id: 'RAHASIA-REF', invoice: '' } }, 'beda-terus'); throw Object.assign(new Error('Test callback gagal.'), { status: 400, code: 'HTTP_400' }); };
+    const stuck = (await owner('/api/admin/webhook-uji', {})).json.webhook;
+    assert.match(stuck.gagal, /sampai ke bot, tetapi tanda tangannya tidak cocok/);
+    assert.match(stuck.bentuk, /event webhook\.test; kolom event, data; data ref_id, invoice=kosong; tanda tangan 64 huruf/);
+    assert.ok(!stuck.bentuk.includes('RAHASIA-REF'));
+    api.testWebhook = signer;
+    await owner('/api/admin/webhook', {});
     // Uji coba yang ditandatangani dengan bentuk lain tetap butuh kunci yang benar.
     const other = (secret) => post(hook.WEBHOOK_PATH, { data: { ref_id: 'T', invoice: 'I', status: 'completed' } }, { 'x-event': 'webhook.test', 'x-signature': crypto.createHash('sha256').update(`T:I:webhook.test:${secret}`).digest('hex') });
     assert.deepEqual([(await other(SECRET)).status, (await other('salah')).status], [200, 401]);
     const normalTest = api.testWebhook;
     api.testWebhook = async () => { throw Object.assign(new Error('IP belum terdaftar'), { status: 401, code: 'INVALID_IP' }); };
-    assert.match((await owner('/api/admin/webhook-uji', {})).json.error, /whitelist.*HTTP 401, INVALID_IP, IP belum terdaftar/);
+    assert.match((await owner('/api/admin/webhook-uji', {})).json.webhook.gagal, /whitelist.*HTTP 401, INVALID_IP, IP belum terdaftar/);
     const failed = (await owner('/api/admin/webhook', {})).json.webhook;
     assert.ok(failed.dipasang > 0 && /INVALID_IP/.test(failed.gagal), 'alasan gagal tampil setelah dipasang');
     api.testWebhook = normalTest;

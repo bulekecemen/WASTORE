@@ -256,14 +256,14 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
       if (!base.startsWith('https://')) throw new WebError('Alamat web belum memakai HTTPS. Buka web lewat domain https, masuk sekali, lalu coba lagi.');
       const result = await gateway((api) => installWebhook(api, base, { now, replace: ganti === true }));
       // Alamat lama ditampilkan di halaman, jadi owner yang memutuskan.
-      if (result.ok) await tryWebhook().catch((error) => noteFailure(error.message));
+      if (result.ok) await tryWebhook(false);
     },
     'webhook-kunci'({ kunci }) {
       if (!saveSecret(kunci, webUrl(), now())) throw new WebError('Kunci webhook harus 8 sampai 200 karakter tanpa spasi.');
     },
     async 'webhook-uji'() {
       if (!readWebhook().dipasang) throw new WebError('Webhook belum dipasang.');
-      await tryWebhook();
+      await tryWebhook(true);
     },
     async audit() {
       try {
@@ -296,11 +296,17 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
     }
   }
 
-  async function tryWebhook() {
-    const result = await gateway((api) => testWebhook(api, { now }));
-    if (result.ok) return;
-    const answer = result.answer ? ` Jawaban penyedia: ${result.answer}` : '';
-    throw new WebError(result.rejected ? 'Uji coba sampai, tetapi kuncinya berbeda. Tekan Pasang ulang.' : `Uji coba diminta, tetapi tidak sampai ke web ini.${answer}`, 502);
+  /** Uji webhook dan simpan alasannya bila gagal. Kunci yang tidak cocok diperbaiki sendiri satu kali. */
+  async function tryWebhook(repair) {
+    const attempt = () => gateway((api) => testWebhook(api, { now })).catch((error) => ({ ok: false, error: error.message }));
+    let result = await attempt();
+    if (!result.ok && repair) {
+      const fixed = await gateway((api) => installWebhook(api, webUrl(), { now })).catch((error) => ({ ok: false, error: error.message }));
+      if (fixed.ok) result = await attempt();
+      else if (fixed.conflict) return noteFailure('Alamat webhook di akun penyedia berbeda dengan alamat web ini.');
+    }
+    if (result.ok) return undefined;
+    return noteFailure(result.rejected ? 'kiriman penyedia sampai ke bot, tetapi tanda tangannya tidak cocok.' : `${result.error || 'kiriman penyedia tidak sampai ke bot.'}${result.answer ? ` Jawaban penyedia: ${result.answer}` : ''}`);
   }
 
   /** Kabari chat yang menunggu, di belakang layar, sama seperti perintah di chat. */
