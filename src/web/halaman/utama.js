@@ -30,7 +30,7 @@ function karcisBot(bot, data) {
   const aktif = bot.sampai > data.sekarang;
   const [jumlah, satuan] = aktif ? sisa(bot.sampai - data.sekarang) : ['0', 'hari'];
   const node = karcis([tandaBot(bot), teks('h2', bot.nama), teks('small', samar(bot.nomor)), el('div', { className: 'ukur' }, isiUkur), teks('small', `${ribu(bot.hariIni)} dari ${ribu(INFO.kuota)} perintah hari ini`)],
-    [teks('small', aktif ? bot.paket || 'Paket' : 'Tidak aktif'), teks('div', jumlah, 'angka'), teks('b', satuan)], 'besar miring');
+    [teks('small', aktif ? bot.paket || 'Paket' : 'Tidak aktif'), teks('div', jumlah, 'angka'), teks('b', satuan)], 'besar');
   node.prepend(hujan());
   return node;
 }

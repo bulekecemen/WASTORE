@@ -188,12 +188,12 @@ dialog::backdrop{background:#120b2bcc}
 dialog form{display:grid;gap:18px}
 
 /* halaman depan */
-body.depan{background:var(--air)}
+body.depan,body.depan #atas{background:var(--air)}
 body.depan{color:var(--di-air)}
 body.depan #atas .merek,body.depan #atas>a:not(.tombol){color:var(--di-air)}
 body.depan main>*{color:var(--tinta)}
 body.depan #kaki{max-width:none;padding-inline:max(18px,calc(50vw - 560px + 3vw));background:var(--latar)}
-.muka{margin-top:-66px;background:var(--air);color:var(--di-air)!important;padding-block:calc(66px + clamp(18px,4vw,52px)) clamp(44px,6vw,84px)}
+.muka{background:var(--air);color:var(--di-air)!important;padding-block:clamp(18px,4vw,52px) clamp(44px,6vw,84px)}
 .muka>.lebar{display:grid;gap:clamp(28px,5vw,64px);grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);align-items:center}
 .muka h1{font-size:clamp(50px,6.7vw,86px);line-height:.96}
 .muka form{display:grid;gap:12px;max-width:460px}
@@ -202,7 +202,7 @@ body.depan #kaki{max-width:none;padding-inline:max(18px,calc(50vw - 560px + 3vw)
 .muka small{color:inherit}
 .cetakan{display:grid;gap:20px}
 .cetakan .karcis{--sobek:112px;background:var(--malam);color:var(--di-malam)}
-.cetakan .karcis>div:first-of-type{padding:0;gap:0}
+.cetakan .karcis>:first-child{padding:0;gap:0}
 .cetakan .karcis>:last-child::before{border-color:var(--malam)}
 .cetakan .karcis img{width:100%;aspect-ratio:16/10;object-fit:cover;object-position:68% 12%}
 .cetakan .karcis p{padding:14px 20px 18px;font:var(--judul);font-size:clamp(26px,3.4vw,38px);min-height:2.1em}
