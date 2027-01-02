@@ -95,7 +95,7 @@ export function sharesWebhookPort(cfg = config) {
 }
 
 export function createWebHandler({ manager, getSock = () => null, logger = null, now = () => Date.now(), web = config.jadibot.web, fetcher } = {}) {
-  const accounts = createAccounts({ now, fetcher });
+  const accounts = createAccounts({ now, logger, fetcher });
   const otps = new Map(); // nomor -> { hash, until, tries, nextAt }
   const otpPerNumber = createLimiter(5, 60 * MINUTE);
   const otpPerIp = createLimiter(8, 60 * MINUTE);
@@ -522,13 +522,16 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       // Google mengembalikan pengunjung lewat GET (dengan Secret) atau formulir POST (tanpa Secret).
       if (route === '/auth/google/balik' || (req.method === 'GET' && route === '/auth/google')) {
         const go = (target, cookies = []) => send(303, '', 'text/plain', { Location: target, 'Set-Cookie': [`${STATE_COOKIE}=; HttpOnly; SameSite=Lax; Path=/auth/google; Max-Age=0${secure}`, ...cookies] });
+        const toGoogle = (options) => {
+          const { state: value, url: target, direct } = accounts.googleStart(options);
+          return send(302, '', 'text/plain', { Location: target, 'Set-Cookie': `${STATE_COOKIE}=${value}; HttpOnly; ${direct ? 'SameSite=None; Secure' : `SameSite=Lax${secure}`}; Path=/auth/google; Max-Age=600` });
+        };
         try {
           if (route === '/auth/google') {
             const base = baseUrl(req, Boolean(secure));
             if (!base) throw new WebError('belum-siap');
             if (!loginPerIp(clientIp(req), now())) throw new WebError('gagal');
-            const { state: value, url: target, direct } = accounts.googleStart({ base, link: query.hubungkan === '1' && account ? account.id : '' });
-            return send(302, '', 'text/plain', { Location: target, 'Set-Cookie': `${STATE_COOKIE}=${value}; HttpOnly; ${direct ? 'SameSite=None; Secure' : `SameSite=Lax${secure}`}; Path=/auth/google; Max-Age=600` });
+            return toGoogle({ base, link: query.hubungkan === '1' && account ? account.id : '' });
           }
           if (req.method === 'GET' || req.method === 'POST') {
             const reply = req.method === 'POST' ? Object.fromEntries(new URLSearchParams((await readBody(req, 32 * 1024)).toString('utf8'))) : query;
@@ -539,6 +542,10 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
             return go('/#/dashboard', [cookie(accounts.open(signed), SESSION_MS / 1000)]);
           }
         } catch (error) {
+          if (error.message === 'ulang') {
+            logger?.warn?.({}, 'jadibot web: GOOGLE_CLIENT_SECRET ditolak Google, login dilanjutkan tanpa Secret. Kosongkan atau perbaiki nilainya.');
+            return toGoogle({ base: baseUrl(req, Boolean(secure)), link: error.link, retry: true });
+          }
           if (!(error instanceof WebError)) logger?.warn?.({ error: error?.message }, 'jadibot web: login Google gagal');
           return go(`/#/masuk/${['belum-siap', 'dipakai'].includes(error.message) ? error.message : 'gagal'}`);
         }

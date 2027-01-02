@@ -23,8 +23,6 @@ const isMap = (value) => Boolean(value) && typeof value === 'object' && !Array.i
 const load = (key) => (isMap(db.getSetting(key)) ? db.getSetting(key) : {});
 
 export const googleReady = () => Boolean(config.jadibot.web.googleId);
-/** Tanpa Client Secret, Google mengirim ID token langsung lewat formulir dan tanda tangannya diperiksa di sini. */
-export const googleDirect = () => !config.jadibot.web.googleSecret;
 const GOOGLE_KEYS = 'https://www.googleapis.com/oauth2/v3/certs';
 
 const decodePart = (part) => {
@@ -45,8 +43,10 @@ async function checkPassword(password, stored) {
   return crypto.timingSafeEqual(await scrypt(password, salt, 32, SCRYPT), hash) && Boolean(stored);
 }
 
-export function createAccounts({ now, fetcher = (...args) => fetch(...args) }) {
+export function createAccounts({ now, logger = null, fetcher = (...args) => fetch(...args) }) {
   let keys = { at: 0, list: [] };
+  // Secret yang pernah ditolak Google tidak dicoba lagi sampai bot dinyalakan ulang.
+  let secretRejected = false;
   const pending = new Map(); // state OAuth -> { verifier, nonce, until, link }
 
   const all = () => Object.values(load(ACCOUNTS));
@@ -149,11 +149,18 @@ export function createAccounts({ now, fetcher = (...args) => fetch(...args) }) {
       signal: AbortSignal.timeout(15_000)
     });
     const body = await res.json().catch(() => null);
+    if (body?.error === 'invalid_client') {
+      secretRejected = true;
+      // Biasanya Secret milik client lain. Login diulang tanpa Secret.
+      throw Object.assign(new WebError('ulang'), { link: entry.link });
+    }
+    if (!res.ok) logger?.warn?.({ alasan: String(body?.error || res.status).slice(0, 80) }, 'jadibot web: Google menolak kode login');
     return res.ok ? decodePart(String(body?.id_token).split('.')[1]) : null;
   }
 
   // ---------- Google (OpenID Connect) ----------
-  function googleStart({ base, link = '' }) {
+  /** Tanpa Client Secret, Google mengirim ID token lewat formulir dan tanda tangannya diperiksa di sini. */
+  function googleStart({ base, link = '', retry = false }) {
     if (!googleReady()) throw new WebError('belum-siap');
     const at = now();
     for (const [key, item] of pending) if (item.until <= at) pending.delete(key);
@@ -161,7 +168,7 @@ export function createAccounts({ now, fetcher = (...args) => fetch(...args) }) {
     const state = b64(crypto.randomBytes(24));
     const verifier = b64(crypto.randomBytes(32));
     const nonce = b64(crypto.randomBytes(16));
-    const direct = googleDirect();
+    const direct = secretRejected || !config.jadibot.web.googleSecret;
     pending.set(state, { verifier, nonce, link, direct, until: at + STATE_MS, redirect: `${base}/auth/google/balik` });
     const query = new URLSearchParams({
       client_id: config.jadibot.web.googleId,
@@ -170,7 +177,8 @@ export function createAccounts({ now, fetcher = (...args) => fetch(...args) }) {
       scope: 'openid email profile',
       state,
       nonce,
-      prompt: 'select_account'
+      // Saat diulang otomatis, pengunjung sudah memilih akunnya.
+      ...(retry ? {} : { prompt: 'select_account' })
     });
     return { state, direct, url: `https://accounts.google.com/o/oauth2/v2/auth?${query}` };
   }

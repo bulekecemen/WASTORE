@@ -9371,6 +9371,44 @@ await test('panel web 8: login Google tanpa Client Secret memeriksa tanda tangan
   }
 });
 
+await test('panel web 9: Client Secret yang salah tidak menggagalkan login Google', async () => {
+  const http = await import('node:http');
+  const saved = { ...config.jadibot.web };
+  Object.assign(config.jadibot.web, { googleId: 'klien-uji', googleSecret: 'milik-client-lain', url: 'https://bot.toko.test' });
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  let exchanges = 0;
+  const web = await openJbWeb({ fetcher: async (url) => {
+    if (url.endsWith('/certs')) return new Response(JSON.stringify({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1' }] }));
+    exchanges += 1;
+    return new Response(JSON.stringify({ error: 'invalid_client' }), { status: 401 });
+  } });
+  const request = (method, path, { cookie = '', form = null } = {}) => new Promise((resolve) => {
+    const req = http.request(`${web.base}${path}`, { method, headers: { cookie } }, (res) => res.resume().on('end', () => resolve({ location: res.headers.location, cookies: (res.headers['set-cookie'] || []).map((item) => item.split(';')[0]) })));
+    req.end(form ? new URLSearchParams(form).toString() : undefined);
+  });
+  const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  try {
+    const call = web.client('10.0.1.91');
+    const mine = (await call.login('6287700002091')).headers.get('set-cookie').split(';')[0];
+    // Dimulai dari "Hubungkan Google" di Profil; tujuan itu harus tetap diingat saat diulang.
+    const start = await request('GET', '/auth/google?hubungkan=1', { cookie: mine });
+    const first = new URL(start.location);
+    assert.equal(first.searchParams.get('response_type'), 'code');
+    const again = await request('GET', `/auth/google/balik?code=abc&state=${first.searchParams.get('state')}`, { cookie: start.cookies[0] });
+    const second = new URL(again.location);
+    assert.deepEqual([second.origin, second.searchParams.get('response_type'), second.searchParams.get('prompt')], ['https://accounts.google.com', 'id_token', null]);
+    const body = `${b64({ alg: 'RS256', kid: 'k1' })}.${b64({ sub: 'g-9', email: 'didi@contoh.test', email_verified: true, aud: 'klien-uji', iss: 'https://accounts.google.com', exp: Date.now() / 1000 + 600, nonce: second.searchParams.get('nonce') })}`;
+    const done = await request('POST', '/auth/google/balik', { cookie: again.cookies[0], form: { state: second.searchParams.get('state'), id_token: `${body}.${crypto.sign('RSA-SHA256', Buffer.from(body), privateKey).toString('base64url')}` } });
+    assert.equal(done.location, '/#/dashboard');
+    assert.equal((await call('/api/bot')).json.akun.email, 'didi@contoh.test', 'terhubung ke akun yang memulai');
+    assert.equal(new URL((await request('GET', '/auth/google')).location).searchParams.get('response_type'), 'id_token', 'Secret yang ditolak tidak dicoba lagi');
+    assert.equal(exchanges, 1);
+  } finally {
+    Object.assign(config.jadibot.web, saved);
+    await web.close();
+  }
+});
+
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
   assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
   for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');
