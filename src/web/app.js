@@ -1,7 +1,7 @@
 /* global document, window, location */
 /** Kerangka web: bagian utama di kepala (di bawah layar pada HP), halaman di dalamnya sebagai baris kedua. */
-import { $, INFO, api, el, gambarSvg, pasangKeluar, teks } from './alat.js';
-import { bukaHalaman, geserPenanda } from './gerak.js';
+import { $, INFO, api, el, gambarSvg, pasangKeluar, teks, tombol } from './alat.js';
+import { aturEfek, bukaHalaman, efekHidup, geserPenanda, hidupkanDepan } from './gerak.js';
 import { S, aturKeluar, aturTerima, hitung, isi, keluar, pasangBukti, segarkan, terima } from './inti.js';
 import { formOtp, halamanDepan, halamanMasuk } from './landing.js';
 import { lonceng, segarkanLonceng } from './lonceng.js';
@@ -78,7 +78,10 @@ function buka() {
   const depan = !dikenal && nama !== 'masuk';
   kerangka(nama, depan);
   document.title = dikenal ? `${HALAMAN.get(nama).judul} - ${INFO.brand}` : INFO.brand;
-  if (depan) isi(halamanDepan(Boolean(data)));
+  if (depan) {
+    isi(halamanDepan(Boolean(data)));
+    hidupkanDepan($('isi'));
+  }
   else if (nama === 'masuk') isi(halamanMasuk((baru) => { terima(baru); location.hash = S.draf.nama ? '#/buat' : '#/beranda'; }, alasan));
   else if (!data.nomor && nama !== 'admin') hubungkanNomor(formOtp);
   else void HALAMAN.get(nama).fungsi();
@@ -88,6 +91,17 @@ function buka() {
   urutan = urutanBaru;
   if (depan && DEPAN.some(([id]) => id === nama)) $(nama).scrollIntoView();
   else window.scrollTo(0, 0);
+}
+
+/** HP yang mematikan animasi: beri tahu sekali dan biarkan pengunjung menyalakannya di sini. */
+function tawarkanEfek() {
+  if (efekHidup() || localStorage.getItem('efek')) return;
+  const pilih = (hidup) => () => {
+    aturEfek(hidup);
+    $('info-efek').remove();
+    if (hidup) buka();
+  };
+  $('atas').before(el('div', { id: 'info-efek' }, teks('span', 'Animasi dimatikan oleh setelan perangkat ini.'), tombol('Nyalakan animasi', pilih(true), 'teks'), tombol('Biarkan mati', pilih(false), 'teks')));
 }
 
 const keMasuk = () => {
@@ -107,3 +121,4 @@ try {
   // Belum masuk.
 }
 buka();
+tawarkanEfek();

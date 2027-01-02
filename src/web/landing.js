@@ -1,6 +1,7 @@
 /* global location, IntersectionObserver */
 /** Halaman depan dan halaman masuk. */
-import { $, INFO, api, catatan, contohMenu, el, gambarSvg, isian, jalankan, karcis, nilai, teks, tombol } from './alat.js';
+import { $, INFO, api, catatan, el, gambarSvg, isian, jalankan, karcis, nilai, teks, tombol } from './alat.js';
+import { hujan, obrolanHidup, pitaBerjalan } from './gerak.js';
 import { S } from './inti.js';
 
 const TANYA = [
@@ -45,21 +46,19 @@ export function halamanDepan(sudahMasuk) {
   const total = INFO.menu.reduce((sum, menu) => sum + menu.jumlah, 0);
   const tujuan = sudahMasuk ? '#/buat' : '#/masuk';
   const namaKarcis = teks('p', '');
-  const obrolan = el('div', { className: 'obrolan' });
-  const cetak = (nama) => {
-    namaKarcis.textContent = nama || 'Nama botmu';
-    obrolan.replaceChildren(...contohMenu(nama || 'Nama botmu', false));
-  };
-  const form = el('form', {}, isian('nama-depan', 'Nama botmu', { maxLength: 30, autocomplete: 'off', value: S.draf.nama, placeholder: 'contoh: Budi Bot', oninput: (event) => { S.draf.nama = event.target.value; cetak(event.target.value.trim()); } }),
+  const obrolan = obrolanHidup(() => S.draf.nama.trim(), (nama) => { namaKarcis.textContent = nama; });
+  const contoh = karcis([el('img', { src: '/gambar', alt: `Gambar menu ${INFO.nama}` }), namaKarcis], [teks('small', 'Trial'), teks('div', `${INFO.trialJam} jam`, 'angka'), teks('small', 'Gratis')], 'miring');
+  contoh.prepend(hujan());
+  const form = el('form', {}, isian('nama-depan', 'Nama botmu', { maxLength: 30, autocomplete: 'off', value: S.draf.nama, placeholder: 'contoh: Budi Bot', oninput: (event) => { S.draf.nama = event.target.value; obrolan.namaBerubah(); } }),
     el('div', { className: 'baris' }, teks('button', 'Buat bot ini'), teks('small', `Gratis ${INFO.trialJam} jam. Cukup satu nomor WhatsApp.`)));
   form.onsubmit = (event) => { event.preventDefault(); location.hash = tujuan; };
-  cetak(S.draf.nama.trim());
   const bagian = (kelas, id, ...isi) => el('section', { className: `bagian ${kelas}`, id }, el('div', { className: 'lebar' }, ...isi));
   return [
     el('section', { className: 'muka' }, el('div', { className: 'lebar' },
       el('div', { className: 'susun' }, teks('h1', 'Beri nama, jadilah bot'), teks('p', `${INFO.brand} mengubah nomor WhatsApp-mu menjadi bot dengan nama pilihanmu. Perintah dan grupnya diatur dari HP.`), form),
-      el('div', { className: 'cetakan' }, karcis([el('img', { src: '/gambar', alt: `Gambar menu ${INFO.nama}` }), namaKarcis], [teks('small', 'Trial'), teks('div', `${INFO.trialJam} jam`, 'angka'), teks('small', 'Gratis')]), obrolan))),
-    bagian('putih', 'fitur', teks('h2', `Cari dari ${total} perintah`), cariPerintah()),
+      el('div', { className: 'cetakan' }, contoh, obrolan.node))),
+    pitaBerjalan(),
+    bagian('putih', 'fitur', el('h2', { data: { hitung: '' }, textContent: `Cari dari ${total} perintah` }), cariPerintah()),
     bagian('samping', 'cara', teks('h2', 'Menyala dalam empat langkah'), el('ol', { className: 'langkah' },
       [['Masuk', 'Bot mengirim kode ke WhatsApp nomormu.'], ['Beri nama', 'Pilih nama bot dan nomor yang dipakai.'], ['Pilih paket', 'Mulai dari trial, atau langsung paket.'], ['Tautkan', 'Masukkan kode 8 digit di WhatsApp, atau scan QR.']]
         .map(([judul, ket]) => el('li', {}, teks('h3', judul), teks('p', ket))))),

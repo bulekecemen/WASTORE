@@ -1,6 +1,6 @@
-/* global document, window, matchMedia, devicePixelRatio, requestAnimationFrame */
+/* global document, window, matchMedia, devicePixelRatio, requestAnimationFrame, IntersectionObserver */
 /** Efek visual. Semuanya hiasan: saat dimatikan di Profil, isi halaman tidak berubah. */
-import { el, teks } from './alat.js';
+import { INFO, contohMenu, el, teks } from './alat.js';
 
 export const efekHidup = () => document.documentElement.dataset.efek === 'hidup';
 export function aturEfek(hidup) {
@@ -51,6 +51,105 @@ export function geserPenanda(link, dari) {
   const jarak = dari - link.getBoundingClientRect().left;
   if (Math.abs(jarak) < 2) return;
   link.animate([{ transform: `translateX(${jarak}px) skewX(-10deg)` }, { transform: 'skewX(-10deg)' }], { duration: 280, easing: 'cubic-bezier(.3,1.25,.5,1)', pseudoElement: '::before' });
+}
+
+// ---------- Halaman depan ----------
+const jedaMs = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const NAMA = ['Budi Bot', 'Warung Sari', 'Raka Store', 'Kelas 9B'];
+const ADEGAN = [
+  ['!menu', (nama) => contohMenu(nama, false)[1]],
+  ['!sticker', () => el('div', { className: 'stiker', role: 'img', 'aria-label': 'Stiker dari foto' })],
+  ['!brat halo dunia', () => teks('div', 'halo dunia', 'stiker brat')],
+  ['!calc 12*8', () => el('div', { className: 'balon' }, teks('b', '12*8 = 96'))],
+  ['!kick @spammer', () => el('div', { className: 'balon' }, 'Anggota dikeluarkan dari grup.')]
+];
+
+/**
+ * Chat contoh yang mengetik sendiri. Sebelum pengunjung mengisi nama, nama contohnya ikut berganti.
+ * @param {() => string} ambilNama nama yang diketik pengunjung, atau kosong
+ * @param {(nama: string) => void} tulisNama menulis nama ke karcis
+ */
+export function obrolanHidup(ambilNama, tulisNama) {
+  const layar = el('div', { className: 'obrolan' });
+  let otomatis = efekHidup();
+  let giliran = 0;
+  let urutanNama = 0;
+  const cip = ADEGAN.map(([perintah], index) => el('button', { type: 'button', className: 'cip', textContent: perintah.split(' ')[0], onclick: () => { otomatis = false; void main(index); } }));
+  const nama = () => ambilNama() || (otomatis ? NAMA[urutanNama % NAMA.length] : 'Nama botmu');
+  async function ketik(tulisan, tulis, ini, jeda) {
+    for (let huruf = 1; huruf <= tulisan.length; huruf += 1) {
+      if (ini !== giliran) return false;
+      tulis(tulisan.slice(0, huruf));
+      await jedaMs(jeda);
+    }
+    return ini === giliran;
+  }
+  async function main(index) {
+    const ini = ++giliran;
+    cip.forEach((item, urut) => item.setAttribute('aria-pressed', String(urut === index)));
+    const [perintah, balas] = ADEGAN[index];
+    const kirim = el('div', { className: 'balon aku muncul' });
+    layar.replaceChildren();
+    if (!efekHidup()) {
+      kirim.textContent = perintah;
+      tulisNama(nama());
+      layar.replaceChildren(kirim, balas(nama()));
+      return;
+    }
+    if (index === 0 && otomatis && !ambilNama()) {
+      if (!(await ketik(nama(), (isi) => { if (!ambilNama()) tulisNama(isi); }, ini, 70))) return;
+    } else tulisNama(nama());
+    layar.replaceChildren(kirim);
+    if (!(await ketik(perintah, (isi) => { kirim.textContent = isi; }, ini, 45))) return;
+    const menunggu = el('div', { className: 'balon ketik muncul', 'aria-hidden': 'true' }, el('i'), el('i'), el('i'));
+    layar.append(menunggu);
+    await jedaMs(700);
+    if (ini !== giliran) return;
+    const jawaban = balas(nama());
+    jawaban.classList.add('muncul');
+    menunggu.replaceWith(jawaban);
+    await jedaMs(2400);
+    while (document.hidden) await jedaMs(1000);
+    if (!otomatis || ini !== giliran || !layar.isConnected) return;
+    if (index === ADEGAN.length - 1) urutanNama += 1;
+    void main((index + 1) % ADEGAN.length);
+  }
+  void main(0);
+  return {
+    node: el('div', { className: 'susun' }, layar, el('div', { className: 'baris cip-baris', role: 'group', 'aria-label': 'Coba contoh perintah' }, cip)),
+    /** Pengunjung mengetik nama: langsung perlihatkan menunya. */
+    namaBerubah() {
+      giliran += 1;
+      cip.forEach((item, urut) => item.setAttribute('aria-pressed', String(urut === 0)));
+      tulisNama(nama());
+      layar.replaceChildren(teks('div', '!menu', 'balon aku'), ADEGAN[0][1](nama()));
+    }
+  };
+}
+
+/** Nama perintah asli yang berjalan. Salinan kedua hanya supaya putarannya tidak terputus. */
+export function pitaBerjalan() {
+  const isi = (salinan) => el('div', salinan ? { 'aria-hidden': 'true' } : {}, INFO.contoh.map((cmd) => teks('span', `!${cmd}`)));
+  return el('div', { className: 'pita-jalan' }, el('div', { className: 'rel' }, isi(false), isi(true)));
+}
+
+/** Langkah, harga, dan angka bergerak saat pertama kali terlihat. */
+export function hidupkanDepan(akar) {
+  if (!efekHidup()) return;
+  const pengamat = new IntersectionObserver((daftar) => {
+    for (const { target, isIntersecting } of daftar) {
+      if (!isIntersecting) continue;
+      pengamat.unobserve(target);
+      if (target.matches('h2')) hitungNaik(target);
+      else target.classList.add('tampil');
+    }
+  }, { rootMargin: '0px 0px -12% 0px' });
+  for (const grup of akar.querySelectorAll('.langkah, .harga')) {
+    [...grup.children].forEach((anak, index) => anak.style.setProperty('--urut', index));
+    grup.classList.add('siap');
+    pengamat.observe(grup);
+  }
+  for (const judul of akar.querySelectorAll('h2[data-hitung]')) pengamat.observe(judul);
 }
 
 // ---------- Hujan neon di karcis ----------
@@ -115,8 +214,8 @@ const luruskan = (karcis) => {
 };
 document.addEventListener('pointermove', (event) => {
   if (event.pointerType !== 'mouse' || !efekHidup()) return;
-  const karcis = event.target.closest?.('.karcis.besar');
-  for (const lain of document.querySelectorAll('.karcis.besar.disorot')) if (lain !== karcis) luruskan(lain);
+  const karcis = event.target.closest?.('.karcis.miring');
+  for (const lain of document.querySelectorAll('.karcis.miring.disorot')) if (lain !== karcis) luruskan(lain);
   if (!karcis) return;
   const kotak = karcis.getBoundingClientRect();
   miringkan(karcis, (event.clientX - kotak.left) / kotak.width - 0.5, (event.clientY - kotak.top) / kotak.height - 0.5);
@@ -126,7 +225,7 @@ if (matchMedia('(hover: none)').matches) {
   let acuan = null;
   let terakhir = 0;
   window.addEventListener('deviceorientation', ({ beta, gamma }) => {
-    const karcis = document.querySelector('.karcis.besar');
+    const karcis = document.querySelector('.karcis.miring');
     if (beta === null || gamma === null || !karcis || !efekHidup() || performance.now() - terakhir < 50) return;
     terakhir = performance.now();
     acuan ??= { beta, gamma };

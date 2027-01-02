@@ -402,6 +402,8 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     paket: jbPlans().map((plan) => ({ id: plan.id, nama: plan.nama.replace(/\s*\(.*\)$/, ''), harga: formatRupiah(plan.harga) })),
     // Jumlah perintah asli dari daftar menu, tanpa menu khusus owner.
     menu: publicMenus().map(({ nama, perintah }) => ({ nama, jumlah: perintah.length })),
+    // Beberapa perintah dari tiap menu untuk pita berjalan.
+    contoh: publicMenus().flatMap(({ perintah }) => perintah.slice(0, 2).map(({ cmd }) => cmd)),
     maksBot: MAX_BOTS,
     tema: Object.entries(TEMA).map(([id, { nama }]) => ({ id, nama })),
     // Teks bawaan ditulis untuk chat; di web buktinya dikirim lewat tombol.
