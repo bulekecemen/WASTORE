@@ -32,6 +32,7 @@ import {
 } from '../services/catalogGroups.js';
 import { unwrapData, isNotFoundError } from '../sekalipay.js';
 import { orderMoney } from '../services/hargaJual.js';
+import { checkAccount } from '../services/pesananGagal.js';
 import { sendReceipt } from '../services/receipt.js';
 import db from '../db.js';
 
@@ -1053,6 +1054,18 @@ async function continueOrder(ctx, order) {
     const ok = await fetchInquiry(ctx, order, req);
     if (!ok) return;
   }
+
+  // ID dicek sebelum pembeli membayar, karena ID yang salah baru ditolak penyedia setelah lunas.
+  const account = await checkAccount(ctx.api, order);
+  if (!account.ok) {
+    for (const field of ['target', 'zone_id']) delete order.fields?.[field];
+    Object.assign(order, { target: '', zoneId: '', validation: null, step: null });
+    updateSession(key, { ...order });
+    await ctx.sendText(`❌ ${account.message}`);
+    await continueOrder(ctx, order);
+    return;
+  }
+  if (account.name) order.validation = { name: account.name, region: account.region };
 
   order.step = 'confirm';
   updateSession(key, { ...order, step: 'confirm', submitting: false });

@@ -1,6 +1,7 @@
 import config from '../config.js';
 import { formatRupiah, formatDateTimeLoose } from './helpers.js';
 import { unwrapData } from './sekalipay.js';
+import { casakuActive } from './services/casaku.js';
 import { buyerView, roundUp, sellPrice } from './services/hargaJual.js';
 import { isPostpaidProduct } from './services/catalogForm.js';
 
@@ -26,7 +27,7 @@ const NEUTRAL_CHECK_CODES = new Set([
 ]);
 
 const CHECK_MESSAGES = {
-  BALANCE_IS_INSUFFICIENT: 'Saldo reseller tidak mencukupi untuk order ini.',
+  BALANCE_IS_INSUFFICIENT: 'Toko sedang mengisi ulang stok. Coba lagi beberapa saat.',
   PRODUCT_TEMPORARILY_UNAVAILABLE: 'Produk sedang tidak tersedia. Coba lagi nanti.',
   ITEM_ID_NOT_VALID: 'Produk sudah tidak aktif.',
   PROVIDER_QTY_NOT_ALLOWED: 'Nominal tidak diizinkan untuk produk ini.',
@@ -172,6 +173,8 @@ export function buildNote(row, { target = '', zoneId = '', providerQty = null } 
 export function isNeutralCheck(check) {
   if (!check || typeof check !== 'object') return true;
   if (check.purchasable !== false) return true;
+  // QRIS penyedia mengisi saldo saat dibayar, jadi saldo yang kurang sebelum bayar bukan halangan.
+  if (check.code === 'BALANCE_IS_INSUFFICIENT' && !casakuActive()) return true;
   return NEUTRAL_CHECK_CODES.has(String(check.code || ''));
 }
 
@@ -187,15 +190,17 @@ export function purchaseCheckReason(check) {
 export async function refreshDetail(client, order) {
   try {
     const req = getRequirements(order.row);
-    // Minta harga satuan (quantity 1) agar estimateTotal mengalikan qty sekali saja.
+    // Harga yang dijawab tetap harga satuan; jumlahnya hanya dipakai untuk memeriksa batas pesanan.
     const response = await client.itemDetail(order.row.id, {
-      quantity: 1,
+      quantity: req.openDenom ? 1 : Math.max(1, Number(order.quantity) || 1),
       ...(req.openDenom && order.providerQty ? { providerQty: order.providerQty } : {})
     });
     const data = unwrapData(response);
     if (!data || typeof data !== 'object') return order;
 
-    const price = Number(data.price);
+    const asked = req.openDenom ? 1 : Math.max(1, Number(order.quantity) || 1);
+    // Jaga-jaga bila jawabannya harga total: kembalikan ke harga satuan supaya jumlah tidak dihitung dua kali.
+    const price = asked > 1 && Number(order.price) > 0 && Math.abs(Number(data.price) - Number(order.price) * asked) < 1 ? Number(order.price) : Number(data.price);
     if (data.price !== undefined && Number.isFinite(price)) order.price = price;
     if (data.stock !== undefined && data.stock !== null) order.row.stock = Number(data.stock);
     if (data.seller_note) order.row.sellerNote = data.seller_note;
@@ -316,7 +321,7 @@ function formatH2h(payload, data) {
       lines.push(`  Unit: ${entry.delivered_units ?? 0} terkirim, ${entry.failed_units ?? 0} gagal, total ${entry.total_units}`);
     }
     if (lower(dispatch) === 'failed') {
-      lines.push('  Catatan: saldo dikembalikan otomatis.');
+      lines.push('  Pesanan ini gagal diproses.');
     }
   }
   return lines;

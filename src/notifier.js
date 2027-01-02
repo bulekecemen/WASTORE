@@ -4,6 +4,15 @@ import { splitText } from './helpers.js';
 import { formatTransaction, formatTopup, isOrderTerminal, isTopupTerminal } from './order.js';
 import { unwrapData } from './sekalipay.js';
 import { sendReceipt } from './services/receipt.js';
+import { formatRupiah } from './helpers.js';
+import { webUrl } from './services/jadibot/alamatWeb.js';
+import { notifyOwners } from './services/paymentService.js';
+import { failReason, isFailedStatus } from './services/pesananGagal.js';
+
+function failedText(record, reason) {
+  const url = webUrl();
+  return `❌ *Pesanan gagal diproses*\n\n${record.itemName}\nRef: *${record.refId}*${reason ? `\nAlasan: ${reason}` : ''}\n\nUangmu tidak hangus. ${url ? `Buka ${url}/app#/topup, lihat *Riwayat pesanan*, lalu tekan *Proses ulang*. Kamu bisa memperbaiki tujuannya tanpa membayar lagi.` : 'Hubungi admin untuk memproses ulang atau mengembalikan uangmu.'}`;
+}
 
 /**
  * Notifier: polling status transaksi pending (order manual, H2H, SMM, top up)
@@ -62,9 +71,12 @@ export function createNotifier({ api, logger, getSock }) {
     }
 
     try {
-      const text = formatTransaction(response, { title: '🔔 *Update Pesanan*' });
-      await sendToUser(sock, record.jid, text);
+      const failed = isFailedStatus(status) && record.lunas;
+      const reason = failed ? failReason(response) : '';
+      await sendToUser(sock, record.jid, failed ? failedText(record, reason) : formatTransaction(response, { title: '🔔 *Update Pesanan*' }));
+      if (failed) notifyOwners(api, sock, logger, `❌ *Pesanan gagal di penyedia*\n\n${record.itemName} untuk ${record.jid.split('@')[0]}\nRef: ${record.refId}\nAlasan: ${reason || 'tidak diberikan penyedia'}\n\nHarga modalnya kembali ke saldo penyediamu, *bukan* ke pembeli. Pembeli bisa menekan *Proses ulang* di web. Kalau mereka meminta uang kembali, transfer ${formatRupiah(record.total || record.price)} sendiri.`);
       db.updateOrder(record.refId, {
+        ...(failed ? { alasan: reason } : {}),
         status,
         lastStatus: status,
         terminal,

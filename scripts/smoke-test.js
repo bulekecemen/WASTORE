@@ -6330,7 +6330,7 @@ await test('review 43: refreshDetail minta harga satuan sehingga total qty > 1 t
     price: 1000
   };
   await refreshDetail(fakeClient, order);
-  assert.equal(detailCalls[0].opts.quantity, 1, 'itemDetail diminta quantity 1');
+  assert.equal(detailCalls[0].opts.quantity, 3, 'jumlah sebenarnya dikirim supaya batas pesanan ikut diperiksa');
   assert.equal(order.price, 20000, 'harga satuan diperbarui');
   assert.equal(estimateTotal(order.row, order), 60000, 'total = 20.000 x 3, bukan 2x lipat');
 });
@@ -10558,6 +10558,134 @@ await test('panel web 23: Casaku mengganti QRIS, saldo penyedia dijaga, dan pesa
     config.sekalipay.apiKey = savedKey;
     db.setSetting('jadibot.webUrl', savedUrl);
     db.setSetting('casaku.tagihan', null);
+    for (const record of db.listPendingPurchases()) if (record.web) db.deletePendingPurchase(record.topupRefId);
+    await web.close();
+    setJadibotRuntime(savedRuntime);
+  }
+});
+
+await test('panel web 24: pesanan lunas yang gagal di penyedia punya alasan dan bisa diproses ulang tanpa membayar lagi', async () => {
+  const pay = await import('../src/services/paymentService.js');
+  const { createNotifier } = await import('../src/notifier.js');
+  const { normalizeCatalog } = await import('../src/sekalipay.js');
+  const { parseFieldInput, getFormRequirements } = await import('../src/services/catalogForm.js');
+  const { getJadibotRuntime, setJadibotRuntime } = await import('../src/services/jadibot/runtime.js');
+  const savedRuntime = getJadibotRuntime();
+  const savedKey = config.sekalipay.apiKey;
+  const savedNotify = config.notifications.enabled;
+  const savedUrl = db.getSetting('jadibot.webUrl');
+  const rows = normalizeCatalog({ data: [
+    { id: 1, name: 'Pulsa', products: [{ id: 21, name: 'Telkomsel', variants: [{ id: 701, name: '10.000', price: 11000, order_process: 'h2h', required_fields: [{ key: 'note', label: 'Nomor tujuan' }] }] }] },
+    { id: 2, name: 'Game', products: [{ id: 22, name: 'Mobile Legends', variants: [{ id: 702, name: '86', price: 20000, order_process: 'h2h', required_fields: [{ key: 'note', label: 'User ID' }, { key: 'zone_id', label: 'Zone ID' }] }] }] }] });
+  const step = (row, key) => getFormRequirements(row).steps.find((item) => item.key === key);
+  const target = (row, value) => parseFieldInput(row, step(row, 'target'), value).value;
+  assert.deepEqual(['6281234567890', '+62 812-3456-7890', '081234567890'].map((value) => target(rows[0], value)), Array(3).fill('081234567890'));
+  assert.deepEqual([target(rows[1], '12345678 (9012)'), target(rows[1], '12345678(9012)'), target(rows[1], '6281234567890')], ['12345678', '12345678', '6281234567890'], 'User ID game tidak diubah menjadi nomor HP');
+
+  const bills = new Map();
+  const made = new Map();
+  let refuse = '';
+  let lost = false;
+  const api = {
+    items: async () => rows,
+    itemDetail: async () => ({ data: { price: 11000, purchase_check: { purchasable: false, code: 'BALANCE_IS_INSUFFICIENT' } } }),
+    channels: async () => ({ data: [{ service: 'QRIS_CUSTOM', status: 'on', minimum: 1 }] }),
+    topupBalance: async ({ refId, amount }) => { bills.set(refId, { ref_id: refId, amount, price: amount, status: 'pending', qr_link: 'https://x.test/q.png' }); return { data: bills.get(refId) }; },
+    transaction: async (ref) => {
+      if (bills.has(ref)) return { data: bills.get(ref) };
+      if (made.has(ref)) return made.get(ref);
+      throw Object.assign(new Error('x'), { code: 'TRX_NOT_FOUND', status: 404 });
+    },
+    createOrder: async ({ refId, note }) => {
+      if (refuse) throw Object.assign(new Error('x'), { code: refuse });
+      assert.ok(!made.has(refId), 'ref yang sama tidak dikirim dua kali');
+      made.set(refId, { data: { ref_id: refId, status: 'paid', amount: 11000, items: [{ note }] }, h2h_results: [] });
+      if (lost) throw Object.assign(new Error('x'), { code: 'TIMEOUT' });
+      return made.get(refId);
+    }
+  };
+  const sent = [];
+  const sock = { user: { id: '6281100000098@s.whatsapp.net' }, sendMessage: async (jid, content) => { sent.push({ jid, text: content.text || JSON.stringify(content) }); return { key: { id: 'x' } }; }, relayMessage: async (jid, content) => { sent.push({ jid, text: JSON.stringify(content) }); return 'x'; } };
+  const mine = '6287700002242@s.whatsapp.net';
+  const fail = (ref, reason) => { const trx = made.get(ref); trx.data.status = 'refunded'; trx.h2h_results = [{ variant_id: 701, sn: `failed: ${reason}`, dispatch_status: 'failed' }]; };
+  const notifier = createNotifier({ api, logger: null, getSock: () => sock });
+  const web = await openJbWeb();
+  const poll = () => pay.pollPendingPayments({ force: true, api, sock, logger: null });
+  try {
+    config.sekalipay.apiKey = 'uji';
+    config.notifications.enabled = true;
+    db.setSetting('jadibot.webUrl', 'https://toko.test');
+    pay.configurePayment({ api, getSock: () => sock });
+    setJadibotRuntime({ ...savedRuntime, manager: web.manager, api });
+    const user = web.client('10.0.1.242');
+    await user.login('6287700002242');
+    const buy = async (nomor) => {
+      const isi = { id: '701', isian: { target: nomor } };
+      const { json } = await user('/api/topup/cek', isi);
+      const bill = (await user('/api/topup/bayar', { ...isi, total: json.total })).json;
+      assert.ok(bill.baru, 'saldo penyedia yang masih kosong tidak menghalangi, karena diisi oleh pembayaran ini');
+      return bill.baru;
+    };
+    // Produk gangguan saat pembayaran masuk: menunggu, bukan gagal.
+    const ref = await buy('6281299990000');
+    bills.get(ref).status = 'paid';
+    refuse = 'PRODUCT_TEMPORARILY_UNAVAILABLE';
+    await poll();
+    await poll();
+    assert.equal(db.getPendingPurchase(ref).status, 'paid');
+    assert.equal(sent.filter((item) => item.jid === mine && /antrean/.test(item.text)).length, 1, 'pembeli dikabari sekali');
+    refuse = '';
+    await poll();
+    assert.equal(made.size, 1);
+    const [first] = made.keys();
+    assert.equal(made.get(first).data.items[0].note, '081299990000', 'nomor dikirim dengan awalan 08');
+
+    // Penyedia menggagalkan: pembeli dan owner tahu alasannya.
+    fail(first, 'Nomor tidak valid');
+    sent.length = 0;
+    await notifier.check(first);
+    const toBuyer = sent.find((item) => item.jid === mine).text;
+    assert.match(toBuyer, /gagal diproses[\s\S]*Nomor tidak valid[\s\S]*tidak hangus[\s\S]*Proses ulang/);
+    assert.doesNotMatch(toBuyer, /saldo dikembalikan/);
+    const toOwner = sent.find((item) => item.jid.startsWith(config.owner.numbers[0])).text;
+    assert.match(toOwner, /Nomor tidak valid[\s\S]*bukan\* ke pembeli/);
+    const row = (await user('/api/topup/pesanan')).json.riwayat.find((item) => item.id === first);
+    assert.deepEqual([row.status, row.ulang.alasan, row.ulang.isian[0].nilai], ['Gagal', 'Nomor tidak valid', '081299990000']);
+
+    const other = web.client('10.0.1.243');
+    await other.login('6287700002243');
+    assert.equal((await other('/api/topup/ulang', { id: first, isian: { target: '081200000000' } })).status, 404);
+    // Jawaban hilang: percobaan berikutnya menemukan pesanan yang sama.
+    lost = true;
+    const both = await Promise.all([1, 2].map(() => user('/api/topup/ulang', { id: first, isian: { target: '081277770000' } })));
+    const codes = both.map((item) => item.status).sort();
+    assert.ok(codes[0] === 200 && [404, 429].includes(codes[1]), codes.join());
+    lost = false;
+    assert.equal(made.size, 2, 'satu pesanan pengganti saja');
+    const second = [...made.keys()][1];
+    assert.equal(made.get(second).data.items[0].note, '081277770000');
+    assert.equal(bills.size, 1, 'tidak ada tagihan baru');
+    assert.equal((await user('/api/topup/ulang', { id: first, isian: { target: '081277770000' } })).status, 404, 'tidak bisa dipakai dua kali');
+
+    // Sebagian sudah terkirim: harus lewat admin. Status lokal yang keliru tidak dipercaya.
+    fail(second, 'Gagal');
+    await notifier.check(second);
+    made.get(second).h2h_results[0].delivered_units = 1;
+    assert.equal((await user('/api/topup/ulang', { id: second, isian: { target: '081277770000' } })).status, 409);
+    made.get(second).h2h_results[0].delivered_units = 0;
+    made.get(second).data.status = 'completed';
+    assert.equal((await user('/api/topup/ulang', { id: second, isian: { target: '081277770000' } })).status, 409);
+    made.get(second).data.status = 'failed';
+    refuse = 'PRODUCT_TEMPORARILY_UNAVAILABLE';
+    assert.equal((await user('/api/topup/ulang', { id: second, isian: { target: '081277770000' } })).status, 502);
+    refuse = '';
+    assert.equal((await user('/api/topup/ulang', { id: second, isian: { target: '081277770000' } })).status, 200, 'penolakan pasti boleh dicoba lagi');
+    assert.equal(made.size, 3);
+  } finally {
+    pay.stopPoller();
+    config.sekalipay.apiKey = savedKey;
+    config.notifications.enabled = savedNotify;
+    db.setSetting('jadibot.webUrl', savedUrl);
     for (const record of db.listPendingPurchases()) if (record.web) db.deletePendingPurchase(record.topupRefId);
     await web.close();
     setJadibotRuntime(savedRuntime);

@@ -1,12 +1,12 @@
 /** Store Topup: pilih produk, isi tujuan, bayar QRIS. Pesanan dibuat otomatis setelah lunas. */
-import { api, baris, catatan, el, isian, jalankan, nilai, panel, pesan, tabel, teks, tombol, unggah, waktu } from '../alat.js';
+import { api, baris, catatan, dialog, el, isian, jalankan, nilai, panel, pesan, tabel, teks, tombol, unggah, waktu } from '../alat.js';
 import { gambarProduk } from '../gambarProduk.js';
 import { cap } from '../gerak.js';
 import { S, halaman, rangka, tanda } from '../inti.js';
 import { sapa } from '../maskot.js';
 
 const rupiah = (angka) => `Rp ${Number(angka).toLocaleString('id-ID')}`;
-const WARNA = { Selesai: 'nyala', Menunggu: 'perlu', Diproses: 'perlu', Diperiksa: 'perlu', Gagal: 'salah', 'Hubungi admin': 'salah' };
+const WARNA = { Selesai: 'nyala', Menunggu: 'perlu', Diproses: 'perlu', Diperiksa: 'perlu', Gagal: 'salah', Dibatalkan: 'salah', 'Diproses ulang': 'perlu', 'Hubungi admin': 'salah' };
 const SEKALI_TAMPIL = 48;
 
 export async function topup() {
@@ -35,8 +35,18 @@ export async function topup() {
       item.link && el('a', { href: item.link, target: '_blank', rel: 'noopener noreferrer', textContent: 'Buka halaman pembayaran' }),
       teks('small', `ID tagihan: ${item.id}`),
       item.menunggu && el('div', {}, tombol('Batalkan', async (b) => { const baru = await jalankan(b, () => api('topup/batal', { id: item.id })); if (baru) { tampilPesanan(baru); pesan('Tagihan dibatalkan.'); } }))));
-    isiPesanan.replaceChildren(...kartu, ...(data.riwayat.length ? [panel(el('details', {}, teks('summary', `Riwayat pesanan (${data.riwayat.length})`), tabel(['Produk', 'Total', 'Tanggal', 'Status', 'ID'], data.riwayat.map((item) => [`${item.nama}${item.jumlah > 1 ? ` x ${item.jumlah}` : ''}`, item.harga, waktu(item.at, false), tanda(item.status, WARNA[item.status] || ''), item.id]), '')))] : []));
+    const gagal = data.riwayat.filter((item) => item.ulang).map((item) => el('article', { className: 'panel' },
+      el('div', { className: 'baris ujung' }, teks('h2', item.nama), tanda('Gagal', 'salah')),
+      teks('p', `${item.ulang.alasan ? `Alasan: ${item.ulang.alasan}. ` : ''}Uangmu tidak hangus. Periksa tujuannya, lalu proses ulang tanpa membayar lagi.`),
+      teks('small', `${item.harga}, ID: ${item.id}`), el('div', {}, tombol('Proses ulang', () => prosesUlang(item), ''))));
+    isiPesanan.replaceChildren(...kartu, ...gagal, ...(data.riwayat.length ? [panel(el('details', {}, teks('summary', `Riwayat pesanan (${data.riwayat.length})`), tabel(['Produk', 'Total', 'Tanggal', 'Status', 'ID'], data.riwayat.map((item) => [`${item.nama}${item.jumlah > 1 ? ` x ${item.jumlah}` : ''}`, item.harga, waktu(item.at, false), tanda(item.status, WARNA[item.status] || ''), item.id]), '')))] : []));
   };
+  const prosesUlang = (item) => dialog(`Proses ulang ${item.nama}`, el('div', { className: 'susun' }, item.ulang.alasan && catatan(`Alasan gagal: ${item.ulang.alasan}`, 'perlu'),
+    ...item.ulang.isian.map((isi, index) => isian(`ulang-${index}`, isi.label, { value: isi.nilai, required: isi.wajib, maxLength: 200, autocomplete: 'off', autocapitalize: 'none' }))), 'Proses ulang', async (form) => {
+    tampilPesanan({ ...(await api('topup/ulang', { id: item.id, isian: Object.fromEntries(item.ulang.isian.map((isi, index) => [isi.id, nilai(form, `ulang-${index}`)])) })), baru: true });
+    pesan('Pesanan diproses ulang. Hasilnya dikirim ke WhatsApp.');
+    return true;
+  });
   const muatPesanan = async () => {
     try {
       const data = await api('topup/pesanan');

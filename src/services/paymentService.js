@@ -16,11 +16,12 @@ import { sendReceipt } from './receipt.js';
 import { toUserMessage } from '../errors.js';
 import { estimateTotal, formatTopup, formatTransaction, getRequirements, isOrderTerminal, isTopupTerminal } from '../order.js';
 import { estimateInvoiceAmount, isPostpaidProduct } from './catalogForm.js';
-import { CASAKU_CHANNEL, casakuActive, casakuChannel, getBill, isCasakuBill, setBillChecker } from './casaku.js';
+import { CASAKU_CHANNEL, casakuActive, casakuChannel, getBill, setBillChecker } from './casaku.js';
 import { getMargin, orderMoney, roundUp } from './hargaJual.js';
 import { renderQrPng } from './qrImage.js';
-import { orderFromSnapshot, orderSnapshot, submitOrder } from './orderService.js';
+import { orderFromSnapshot, orderSnapshot, releaseLock, submitOrder } from './orderService.js';
 import { getPaymentGateway } from './paymentGateway.js';
+import { WAIT_CODES, WAIT_MAX_MS } from './pesananGagal.js';
 import { getSession, updateSession, clearSession } from '../state.js';
 
 /**
@@ -946,7 +947,9 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
   }
   order.refId = order.orderRefId;
 
-  updateSession(
+  // Pesanan yang sedang menunggu tidak boleh mengganggu sesi chat pembeli yang mungkin sudah memesan hal lain.
+  const waiting = Boolean(record.waitingSince);
+  if (!waiting) updateSession(
     key,
     {
       ...order,
@@ -965,7 +968,7 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
     if (!result) {
       const submitted = await submitOrder(api, order, {
         refId: order.refId,
-        save: (patch) => updateSession(key, patch, sessionTtl())
+        save: (patch) => (waiting ? undefined : updateSession(key, patch, sessionTtl()))
       });
       result = submitted.result;
     }
@@ -986,17 +989,22 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
       );
     }
     db.deletePendingPurchase(record.topupRefId);
-    clearSession(key);
+    if (!waiting) clearSession(key);
   } catch (error) {
     const code = String(error?.code || '');
-    if (code === 'BALANCE_IS_INSUFFICIENT' && isCasakuBill(record.topupRefId)) {
-      // Pembeli sudah lunas. Jangan ditagih lagi; pesanannya diproses sendiri setelah owner mengisi saldo.
-      const first = !record.waitingBalance;
-      db.updatePendingPurchase(record.topupRefId, { status: 'paid', waitingBalance: true, orderRefId: order.refId, nextPollAt: Date.now() + 60_000 });
-      clearSession(key);
+    const startedWaiting = Number(record.waitingSince) || Date.now();
+    if (WAIT_CODES.has(code) && mode === 'customer_topup' && Date.now() - startedWaiting < WAIT_MAX_MS) {
+      // Pembeli sudah lunas dan saldo belum dipotong. Jangan ditagih lagi; dicoba sendiri sampai berhasil.
+      const first = !record.waitingSince;
+      const noBalance = code === 'BALANCE_IS_INSUFFICIENT';
+      await releaseLock(api, order);
+      db.updatePendingPurchase(record.topupRefId, { status: 'paid', waitingSince: startedWaiting, waitingBalance: noBalance, orderRefId: order.refId, nextPollAt: Date.now() + (noBalance ? 60_000 : 120_000) });
       if (first) {
+        clearSession(key);
         await notifyUser(userCtx, { title: '✅ Pembayaran Diterima', body: `Pembayaran *${record.topupRefId}* sudah masuk. Pesananmu masuk antrean dan hasilnya dikirim ke chat ini. Kamu tidak perlu membayar lagi.` });
-        notifyOwners(api, sock, logger, `⚠️ *Saldo penyedia kurang*\n\nPembayaran ${record.topupRefId} (${formatRupiah(orderPrice)}) dari ${record.jid.split('@')[0]} sudah lunas, tetapi saldonya tidak cukup untuk memproses pesanan. Isi saldo penyedia; pesanannya diproses otomatis.`);
+        notifyOwners(api, sock, logger, noBalance
+          ? `⚠️ *Saldo penyedia kurang*\n\nPembayaran ${record.topupRefId} (${formatRupiah(orderPrice)}) dari ${record.jid.split('@')[0]} sudah lunas, tetapi saldonya tidak cukup untuk memproses pesanan. Isi saldo penyedia; pesanannya diproses otomatis.`
+          : `⏳ Pembayaran ${record.topupRefId} (${formatRupiah(orderPrice)}) sudah lunas, tetapi *${snapshot.row?.displayName || 'produknya'}* sedang gangguan di penyedia. Dicoba lagi tiap 2 menit, paling lama 6 jam.`);
       }
       return;
     }
@@ -1230,6 +1238,9 @@ export async function notifyOrderSuccess(ctx, order, result) {
     itemName: order.row.displayName,
     price: order.price,
     ...orderMoney(order, data),
+    // Sudah dibayar pembeli: bila gagal di penyedia, pesanannya bisa diproses ulang tanpa membayar lagi.
+    lunas: true,
+    snapshot: orderSnapshot(order),
     quantity: order.quantity,
     status,
     lastStatus: status,

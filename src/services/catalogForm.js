@@ -1,5 +1,6 @@
 import config from '../../config.js';
 import { cleanDigits, formatRupiah } from '../helpers.js';
+import { getItemCategory } from './catalogGroups.js';
 
 /**
  * Form dinamis berdasarkan kontrak katalog SekaliPay:
@@ -349,6 +350,15 @@ export function parseFieldInput(row, step, rawValue) {
 
   if (step.kind === 'extra' && step.numeric) {
     return validateProviderQtyValue(step, value);
+  }
+
+  if (step.key === 'target') {
+    // "12345678 (9012)" disalin dari profil game: User ID dan Zone ID sekaligus. Zone diisi di kolomnya sendiri.
+    const pair = value.match(/^(\d{4,})\s*\(\s*\d+\s*\)$/);
+    if (pair && req.steps.some((item) => item.kind === 'zone')) return { ok: true, value: pair[1] };
+    // Penyedia pulsa dan e-wallet memakai awalan 08, bukan +62.
+    const phone = value.replace(/[\s().-]/g, '');
+    if (/^(\+?62|0)8\d{7,11}$/.test(phone) && (['pulsa', 'data', 'ewallet'].includes(getItemCategory(row)) || /\b(hp|telepon|telp|ponsel|whatsapp|phone)\b/i.test(step.label))) return { ok: true, value: phone.replace(/^\+?62/, '0') };
   }
 
   // target dan field teks lain.
