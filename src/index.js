@@ -48,6 +48,7 @@ import { handleWebhook, readBodyLimited } from './services/paymentGateway.js';
 import http from 'node:http';
 import { SekaliPayClient } from './sekalipay.js';
 import { withSellPrices } from './services/hargaJual.js';
+import { setOrderChecker } from './services/webhookPesanan.js';
 import { loadPlugins } from './pluginLoader.js';
 import { cleanupSessions, getSession } from './state.js';
 import db, { acquireProcessLock, closeDatabase } from './db.js';
@@ -119,6 +120,8 @@ const notifier = createNotifier({
   logger,
   getSock: () => (connected ? sock : null)
 });
+
+setOrderChecker((refId) => notifier.check(refId));
 
 // Bio otomatis owner: dipanggil saat connect dan berkala.
 async function applyAutoBio(socket) {

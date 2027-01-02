@@ -21,51 +21,63 @@ export function createNotifier({ api, logger, getSock }) {
     }
   }
 
-  async function pollOrders(sock, now) {
-    for (const record of db.listPendingOrders()) {
-      if (now - record.createdAt > maxAgeMs) {
-        db.updateOrder(record.refId, { terminal: true, trackingExpired: true });
-        continue;
-      }
-
-      let data;
-      let response;
+  const checking = new Set();
+  async function pollOrders(sock, now, records = db.listPendingOrders()) {
+    for (const record of records) {
+      // Webhook dan pemeriksaan berkala bisa datang bersamaan; cukup satu yang mengabari pembeli.
+      if (checking.has(record.refId)) continue;
+      checking.add(record.refId);
       try {
-        response = await api.transaction(record.refId);
-        data = unwrapData(response);
-      } catch (error) {
-        if (error.code === 'HTTP_404' || error.code === 'NOT_FOUND' || error.status === 404) continue;
-        logger?.warn?.({ refId: record.refId, code: error.code }, 'Notifier: gagal cek order');
-        continue;
+        await checkOrder(sock, now, record);
+      } finally {
+        checking.delete(record.refId);
       }
+    }
+  }
 
-      const status = String(data.status || record.status || 'pending').toLowerCase();
-      const terminal = isOrderTerminal(data);
-      const changed = status !== (record.lastStatus || record.status || '').toLowerCase();
-      const licenseChanged = hasNewLicense(record, data);
+  async function checkOrder(sock, now, record) {
+    if (now - record.createdAt > maxAgeMs) {
+      db.updateOrder(record.refId, { terminal: true, trackingExpired: true });
+      return;
+    }
 
-      if (!changed && !licenseChanged && !(terminal && !record.terminal)) {
-        continue;
-      }
+    let data;
+    let response;
+    try {
+      response = await api.transaction(record.refId);
+      data = unwrapData(response);
+    } catch (error) {
+      if (error.code === 'HTTP_404' || error.code === 'NOT_FOUND' || error.status === 404) return;
+      logger?.warn?.({ refId: record.refId, code: error.code }, 'Notifier: gagal cek order');
+      return;
+    }
 
-      try {
-        const text = formatTransaction(response, { title: '🔔 *Update Pesanan*' });
-        await sendToUser(sock, record.jid, text);
-        db.updateOrder(record.refId, {
-          status,
-          lastStatus: status,
-          terminal,
-          licenseHash: licenseHashOf(data),
-          notifiedAt: Date.now(),
-          notifyAttempts: 0
-        });
-        await sendReceipt({ sock, jid: record.jid, payload: response, refId: record.refId, logger });
-      } catch (error) {
-        const attempts = Number(record.notifyAttempts || 0) + 1;
-        // Jangan timpa lastStatus/status: update yang gagal harus dikirim ulang di polling berikutnya.
-        db.updateOrder(record.refId, { notifyAttempts: attempts });
-        logger?.warn?.({ refId: record.refId, error: error.message, attempts }, 'Notifier: gagal kirim update order');
-      }
+    const status = String(data.status || record.status || 'pending').toLowerCase();
+    const terminal = isOrderTerminal(data);
+    const changed = status !== (record.lastStatus || record.status || '').toLowerCase();
+    const licenseChanged = hasNewLicense(record, data);
+
+    if (!changed && !licenseChanged && !(terminal && !record.terminal)) {
+      return;
+    }
+
+    try {
+      const text = formatTransaction(response, { title: '🔔 *Update Pesanan*' });
+      await sendToUser(sock, record.jid, text);
+      db.updateOrder(record.refId, {
+        status,
+        lastStatus: status,
+        terminal,
+        licenseHash: licenseHashOf(data),
+        notifiedAt: Date.now(),
+        notifyAttempts: 0
+      });
+      await sendReceipt({ sock, jid: record.jid, payload: response, refId: record.refId, logger });
+    } catch (error) {
+      const attempts = Number(record.notifyAttempts || 0) + 1;
+      // Jangan timpa lastStatus/status: update yang gagal harus dikirim ulang di polling berikutnya.
+      db.updateOrder(record.refId, { notifyAttempts: attempts });
+      logger?.warn?.({ refId: record.refId, error: error.message, attempts }, 'Notifier: gagal kirim update order');
     }
   }
 
@@ -144,7 +156,13 @@ export function createNotifier({ api, logger, getSock }) {
       if (timer) clearInterval(timer);
       timer = null;
     },
-    poll
+    poll,
+    /** Periksa satu pesanan sekarang, misalnya karena ada webhook. */
+    async check(refId) {
+      const record = db.getOrder(refId);
+      const sock = getSock?.();
+      if (record && sock && config.notifications.enabled) await pollOrders(sock, Date.now(), [record]);
+    }
   };
 }
 

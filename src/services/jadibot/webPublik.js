@@ -16,6 +16,7 @@ import { MAIN_BOT, runInScope } from '../scope.js';
 import { TEMA, sampleChampions } from '../kartuJuara.js';
 import { createLogos } from '../logoProduk.js';
 import { renderQrPng } from '../qrImage.js';
+import { WEBHOOK_PATH, receiveWebhook } from '../webhookPesanan.js';
 import { PROOF_MAX_BYTES, saveProof, sendProofToOwners, sniffProof } from './bukti.js';
 import { mainPhone, mainRecord, ownsMain, showsMain } from './botUtama.js';
 import { SELF_STOP, keyFromJid } from './manager.js';
@@ -42,6 +43,7 @@ const MAX_BOTS = 5;
 const JSON_MAX_BYTES = 128 * 1024;
 const BACKUP_MAX_BYTES = 4 * 1024 * 1024;
 const MEDIA_MAX_BYTES = 7 * 1024 * 1024;
+const WEBHOOK_MAX_BYTES = 1024 * 1024;
 const LOGO_MAX_BYTES = 1024 * 1024;
 const NEW_FEATURE_MS = 30 * 24 * 60 * MINUTE;
 const COOKIE = 'jb_web';
@@ -592,6 +594,11 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
           const image = loadMenuImage();
           return image ? send(200, image, sniffProof(image) || 'application/octet-stream', cache) : send(404, '', 'text/plain');
         }
+      }
+      if (req.method === 'POST' && route === WEBHOOK_PATH) {
+        const raw = (await readBody(req, WEBHOOK_MAX_BYTES)).toString('utf8');
+        const result = receiveWebhook(raw, req.headers['x-signature'], { now: now(), logger });
+        return send(result.status, result.body);
       }
       const sid = sessionId(req);
       const account = accounts.session(sid);

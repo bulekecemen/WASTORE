@@ -36,6 +36,20 @@ export async function admin() {
   if (!semua) return wadah.replaceChildren(panel(teks('p', 'Data gagal dimuat.'), el('div', {}, tombol('Muat ulang', admin))));
   const kirim = (button, nama, body, sukses) => jalankan(button, async () => { semua = await api(`admin/${nama}`, body); pesan(sukses); gambar(); return true; });
   const form = (judul, nama, ambil, sukses, tulisan, ...bidang) => el('form', { className: 'panel', onsubmit: (event) => { event.preventDefault(); void kirim(event.submitter, nama, ambil(event.target), sukses); } }, teks('h2', judul), ...bidang, el('div', {}, teks('button', tulisan)));
+  const kartuTunggu = () => panel(teks('h2', 'Menunggu diperiksa'), semua.tunggu.length ? el('div', { className: 'dua' }, semua.tunggu.map((item) => el('div', { className: 'susun' },
+      item.gambar ? el('a', { href: `/api/admin/bukti?id=${item.id}`, target: '_blank' }, el('img', { className: 'qr', alt: `Bukti ${item.id}`, src: `/api/admin/bukti?id=${item.id}` })) : teks('p', 'Bukti berupa dokumen. Buka di chat WhatsApp.'),
+      el('p', {}, teks('b', item.harga), ` ${item.paket} untuk ${item.nomor}`, el('br'), teks('small', item.id)),
+      baris(tombol('Terima', (b) => kirim(b, 'terima', { id: item.id }, 'Pembayaran diterima.'), ''), tombol('Tolak', (b) => confirm(`Tolak pembayaran ${item.id}?`) && kirim(b, 'tolak', { id: item.id }, 'Pembayaran ditolak.'), 'bahaya'))))) : teks('p', 'Tidak ada bukti yang perlu diperiksa.'));
+  const kartuWebhook = (hook) => {
+    const pasang = (tulisan, ganti, utama) => tombol(tulisan, (b) => (!ganti || confirm(`Ganti webhook ${hook.bentrok} dengan alamat web ini? Aplikasi yang memakai alamat lama tidak akan dikabari lagi.`)) && kirim(b, 'webhook', { ganti }, 'Permintaan diproses. Periksa statusnya di bawah.'), utama ? '' : 'polos');
+    const siap = hook.dipasang > 0;
+    return panel(el('div', { className: 'baris ujung' }, teks('h2', 'Webhook status pesanan'), tanda(!siap ? 'Belum dipasang' : hook.diuji >= hook.dipasang ? 'Aktif' : 'Belum teruji', siap && hook.diuji >= hook.dipasang ? 'nyala' : 'perlu')),
+      teks('p', 'Penyedia langsung mengabari bot saat pesanan selesai, dibatalkan, atau kodenya terkirim, jadi pembeli dikabari lebih cepat. Bot memasangnya sendiri di akun penyediamu.'),
+      hook.alamat && teks('p', hook.alamat, 'token'),
+      hook.bentrok && catatan(`Akun penyedia sudah memakai webhook lain: ${hook.bentrok}`, 'perlu'),
+      siap && teks('small', `Dipasang ${waktu(hook.dipasang)}. ${hook.diuji ? `Uji coba terakhir diterima ${waktu(hook.diuji)}. ` : 'Uji coba belum diterima. '}${hook.terakhir ? `Kabar pesanan terakhir ${waktu(hook.terakhir)}.` : 'Belum ada kabar pesanan.'}`),
+      baris(hook.bentrok ? pasang('Ganti dengan alamat ini', true, true) : pasang(siap ? 'Pasang ulang' : 'Pasang otomatis', false, !siap), siap && tombol('Kirim uji coba', (b) => kirim(b, 'webhook-uji', {}, 'Uji coba diterima.'))));
+  };
   const bagian = {
     Pembeli: () => {
       const daftar = el('div', { className: 'susun' });
@@ -52,10 +66,7 @@ export async function admin() {
     Ringkasan: () => [semua.database.masalah && catatan(`MySQL belum tersambung: ${semua.database.masalah}. Data tetap aman di berkas server.`, 'perlu'), el('div', { className: 'empat' }, angka(`${semua.ringkas.menyala} / ${semua.ringkas.batas}`, 'Bot menyala'), angka(semua.akun.length, 'Akun web'), angka(semua.ringkas.bulan, 'Pemasukan 30 hari'), angka(semua.ringkas.semua, 'Total pemasukan')),
       el('div', { className: 'dua' }, panel(teks('h2', 'Perintah 7 hari'), grafik(semua.harian, (hari) => hari.perintah)), panel(teks('h2', 'Akun baru 7 hari'), grafik(semua.harian, (hari) => hari.akun))),
       panel(teks('h2', 'Penyimpanan data'), el('p', {}, teks('b', semua.database.jenis), semua.database.tersambung ? `, tersambung ke ${semua.database.alamat}${semua.database.terakhir ? `. Terakhir disimpan ${waktu(semua.database.terakhir)}` : ''}.` : semua.database.aktif ? ', belum tersambung.' : '. Data disimpan di berkas data/db.json di server bot.'))],
-    Pembayaran: () => panel(teks('h2', 'Menunggu diperiksa'), semua.tunggu.length ? el('div', { className: 'dua' }, semua.tunggu.map((item) => el('div', { className: 'susun' },
-      item.gambar ? el('a', { href: `/api/admin/bukti?id=${item.id}`, target: '_blank' }, el('img', { className: 'qr', alt: `Bukti ${item.id}`, src: `/api/admin/bukti?id=${item.id}` })) : teks('p', 'Bukti berupa dokumen. Buka di chat WhatsApp.'),
-      el('p', {}, teks('b', item.harga), ` ${item.paket} untuk ${item.nomor}`, el('br'), teks('small', item.id)),
-      baris(tombol('Terima', (b) => kirim(b, 'terima', { id: item.id }, 'Pembayaran diterima.'), ''), tombol('Tolak', (b) => confirm(`Tolak pembayaran ${item.id}?`) && kirim(b, 'tolak', { id: item.id }, 'Pembayaran ditolak.'), 'bahaya'))))) : teks('p', 'Tidak ada bukti yang perlu diperiksa.')),
+    Pembayaran: () => [kartuTunggu(), semua.webhook && kartuWebhook(semua.webhook)],
     Bot: () => panel(tabel(['Bot', 'Nomor', 'Pemilik', 'Paket', 'Aktif sampai', 'Status', 'Aksi'], semua.bot.map((item) => [item.nama, item.nomor, item.pemilik, item.paket || '-', item.sampai ? waktu(item.sampai) : '-', tanda(item.menyala ? 'Menyala' : item.aktif ? 'Tidak tersambung' : 'Mati', item.menyala ? 'nyala' : ''),
       !semua.owner ? '-' : item.aktif ? tombol('Hentikan', (b) => confirm(`Hentikan ${item.nama} (${item.nomor})?`) && kirim(b, 'hentikan', { nomor: item.nomor }, 'Bot dihentikan.'), 'teks') : item.sampai > Date.now() ? tombol('Nyalakan', (b) => kirim(b, 'nyalakan', { nomor: item.nomor }, 'Bot dinyalakan.'), 'teks') : '-']), 'Belum ada bot.')),
     Pengguna: () => panel(tabel(['Akun', 'Nomor', 'Peran', 'Terakhir masuk', 'Aksi'], semua.akun.map((item) => [item.nama ? `${item.nama}${item.username ? ` (@${item.username})` : ''}` : item.username || item.email || 'Tanpa nama', item.nomor || 'Belum ada', tanda(item.diblokir ? 'Diblokir' : { owner: 'Owner', admin: 'Admin', user: 'User' }[item.peran], item.diblokir ? 'salah' : item.peran === 'user' ? '' : 'nyala'), item.masuk ? waktu(item.masuk) : '-',

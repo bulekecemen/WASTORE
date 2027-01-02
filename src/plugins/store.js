@@ -1217,10 +1217,10 @@ async function fetchInquiry(ctx, order, req) {
     const data = unwrapData(response);
     const token = data.inquiry_token || data.token || data.inquiry?.token || null;
     const info = {
-      name: data.customer_name || data.display_name || data.account_name || data.name || '-',
+      name: data.nama || data.customer_name || data.display_name || data.account_name || data.name || '-',
       period: data.period || data.periode || '-',
       total: data.total ?? data.amount ?? data.price ?? null,
-      adminFee: data.admin_fee ?? data.fee ?? null,
+      adminFee: data.admin ?? data.admin_fee ?? data.fee ?? null,
       validUntil: data.expired_at || data.valid_until || data.expires_at || null
     };
 

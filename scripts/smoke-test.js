@@ -10306,6 +10306,90 @@ await test('panel web 21: dua langkah, catatan masuk, peringatan owner, uji pemu
   }
 });
 
+await test('panel web 22: webhook pesanan dipasang sekali tekan, tanda tangan diperiksa, status dibaca ulang dari API', async () => {
+  const hook = await import('../src/services/webhookPesanan.js');
+  const { createNotifier } = await import('../src/notifier.js');
+  const { getJadibotRuntime, setJadibotRuntime } = await import('../src/services/jadibot/runtime.js');
+  const savedRuntime = getJadibotRuntime();
+  const savedKey = config.sekalipay.apiKey;
+  const saved = ['pembayaran.webhook', 'jadibot.webUrl'].map((key) => [key, db.getSetting(key)]);
+  const web = await openJbWeb();
+  const post = web.client('10.0.1.221');
+  const SECRET = 'rahasia-uji-123';
+  let remote = { callback_url: 'https://lain.test/hook' };
+  const send = (body, secret = SECRET) => post(hook.WEBHOOK_PATH, body, { 'x-signature': crypto.createHash('sha256').update(`${body.data.ref_id}:${body.data.invoice}:${{ 'webhook.test': 'test', 'order.item.sent': 'item.sent' }[body.event] || body.data.status}:${secret}`).digest('hex') });
+  const api = {
+    webhookConfig: async () => ({ data: remote }),
+    webhookSecret: async () => ({ data: { webhook_secret: SECRET } }),
+    setWebhook: async ({ url, enabled }) => { remote = { callback_url: url, webhook_enabled: enabled }; },
+    testWebhook: async () => { await send({ event: 'webhook.test', data: { ref_id: 'T', invoice: 'I' } }); },
+    status: 'processing',
+    calls: 0,
+    async transaction(ref) {
+      // Pemeriksa berkala dari tes lain bisa memakai API ini juga; yang dihitung hanya pesanan tes ini.
+      if (['WH1', 'BUKAN-MILIK-BOT'].includes(ref)) api.calls += 1;
+      await sleep(5);
+      return { data: { ref_id: ref, status: api.status } };
+    }
+  };
+  const sent = [];
+  const sock = { sendMessage: async (jid, content) => { sent.push(content.text || 'gambar'); } };
+  const notifier = createNotifier({ api, logger: null, getSock: () => sock });
+  const savedNotify = config.notifications.enabled;
+  try {
+    config.sekalipay.apiKey = 'uji';
+    config.notifications.enabled = true;
+    for (const [key] of saved) db.setSetting(key, null);
+    setJadibotRuntime({ ...savedRuntime, manager: web.manager, api });
+    hook.setOrderChecker((ref) => notifier.check(ref));
+    const test = { event: 'webhook.test', data: { ref_id: 'T', invoice: 'I' } };
+    assert.equal((await send(test, '')).status, 401, 'belum dipasang: semua ditolak');
+
+    const owner = web.client('10.0.1.222');
+    await owner.login(config.owner.numbers[0]);
+    db.setSetting('jadibot.webUrl', null);
+    assert.equal((await owner('/api/admin/webhook', {})).status, 400, 'butuh alamat HTTPS');
+    db.setSetting('jadibot.webUrl', 'https://toko.test');
+    const clash = (await owner('/api/admin/webhook', {})).json.webhook;
+    assert.deepEqual([clash.bentrok, clash.dipasang, remote.callback_url], ['https://lain.test/hook', 0, 'https://lain.test/hook'], 'webhook lain tidak ditimpa diam-diam');
+    const done = await owner('/api/admin/webhook', { ganti: true });
+    assert.deepEqual(remote, { callback_url: 'https://toko.test/webhook/pesanan', webhook_enabled: true });
+    assert.ok(done.json.webhook.diuji >= done.json.webhook.dipasang && done.json.webhook.bentrok === '');
+    assert.ok(!done.raw.toString().includes(SECRET), 'kunci tidak dikirim ke halaman');
+    assert.equal((await owner('/api/admin/webhook-uji', {})).status, 200);
+    const user = web.client('10.0.1.223');
+    await user.login('6287700002223');
+    assert.equal((await user('/api/admin/webhook', { ganti: true })).status, 403);
+
+    db.addOrder({ refId: 'WH1', jid: '6287700002224@s.whatsapp.net', itemName: 'Diamond', price: 21000, quantity: 1, status: 'processing', lastStatus: 'processing', terminal: false });
+    const event = { event: 'order.completed', data: { ref_id: 'WH1', invoice: 'INV1', status: 'completed' } };
+    assert.equal((await send(event, 'kunci-palsu')).status, 401);
+    assert.equal((await post(hook.WEBHOOK_PATH, event)).status, 401);
+    assert.equal(api.calls, 0);
+    // Isi webhook tidak dipercaya: API masih bilang diproses, jadi pembeli belum dikabari.
+    assert.equal((await send(event)).status, 200);
+    await sleep(40);
+    assert.deepEqual([db.getOrder('WH1').lastStatus, sent.length], ['processing', 0]);
+    api.status = 'completed';
+    await Promise.all([send(event), send(event), notifier.poll()]);
+    await sleep(60);
+    assert.equal(db.getOrder('WH1').lastStatus, 'completed');
+    assert.equal(sent.filter((text) => /Update Pesanan[\s\S]*WH1/.test(text)).length, 1, 'kabar ganda hanya sekali dikirim');
+    const before = api.calls;
+    assert.equal((await send({ event: 'order.completed', data: { ref_id: 'BUKAN-MILIK-BOT', invoice: 'X', status: 'completed' } })).status, 200);
+    await sleep(20);
+    assert.equal(api.calls, before);
+    assert.equal(hook.signatureOf({ event: 'order.item.sent', data: { ref_id: 'a', invoice: 'b', status: 'paid' } }, 'c'), crypto.createHash('sha256').update('a:b:item.sent:c').digest('hex'));
+  } finally {
+    config.notifications.enabled = savedNotify;
+    config.sekalipay.apiKey = savedKey;
+    hook.setOrderChecker(null);
+    for (const [key, value] of saved) db.setSetting(key, value);
+    setJadibotRuntime(savedRuntime);
+    await web.close();
+  }
+});
+
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
   assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
   for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');

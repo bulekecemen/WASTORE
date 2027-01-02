@@ -1,0 +1,80 @@
+/**
+ * Webhook status pesanan dari penyedia. Alamatnya menumpang di web (POST /webhook/pesanan) dan dipasang lewat API
+ * dari Panel Admin. Tanda tangannya tidak mencakup isi pesanan, jadi webhook hanya dipakai sebagai tanda untuk
+ * memeriksa pesanan itu; statusnya selalu dibaca ulang lewat API.
+ */
+import crypto from 'node:crypto';
+import db, { flushDatabase } from '../db.js';
+import { unwrapData } from '../sekalipay.js';
+
+const KEY = 'pembayaran.webhook';
+export const WEBHOOK_PATH = '/webhook/pesanan';
+const TEST_WAIT_MS = 8000;
+
+export const readWebhook = () => ({ secret: '', url: '', dipasang: 0, diuji: 0, terakhir: 0, bentrok: '', ...db.getSetting(KEY) });
+const update = (patch) => db.setSetting(KEY, { ...readWebhook(), ...patch });
+
+let checkOrder = null;
+/** `fn(refId)` memeriksa satu pesanan dan mengabari pembelinya. Diisi saat bot menyala. */
+export const setOrderChecker = (fn) => { checkOrder = fn; };
+
+/** SHA256(ref_id:invoice:status:secret), sesuai dokumentasi penyedia. */
+export function signatureOf(body, secret) {
+  const status = { 'order.item.sent': 'item.sent', 'webhook.test': 'test' }[body?.event] || body?.data?.status || '';
+  return crypto.createHash('sha256').update([body?.data?.ref_id || '', body?.data?.invoice || '', status, secret].join(':')).digest('hex');
+}
+
+/** @returns {{status: number, body: object, done?: Promise}} `done` selesai setelah pesanannya diperiksa. */
+export function receiveWebhook(raw, signature, { now = Date.now(), logger = null } = {}) {
+  const { secret } = readWebhook();
+  let body = null;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    // Ditolak di bawah.
+  }
+  if (!body || typeof body !== 'object') return { status: 400, body: { error: 'Invalid payload' } };
+  const expected = Buffer.from(secret ? signatureOf(body, secret) : '');
+  const given = Buffer.from(String(signature || '').trim().replace(/^sha256=/i, '').toLowerCase());
+  if (!secret || expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return { status: 401, body: { error: 'Invalid signature' } };
+  if (body.event === 'webhook.test') {
+    update({ diuji: now });
+    return { status: 200, body: { status: 'ok' } };
+  }
+  update({ terakhir: now });
+  const ref = String(body.data?.ref_id || '');
+  // Dijawab dulu, pesanannya diperiksa sesudahnya, supaya penyedia tidak menganggap webhook gagal.
+  const done = ref && db.getOrder(ref) && checkOrder
+    ? Promise.resolve().then(() => checkOrder(ref)).catch((error) => logger?.warn?.({ refId: ref, error: error?.message }, 'Webhook: pesanan gagal diperiksa'))
+    : Promise.resolve();
+  return { status: 200, body: { status: 'ok' }, done };
+}
+
+/** Pasang alamat ini di akun penyedia. Webhook lain yang sudah terpasang tidak diganti tanpa `replace`. */
+export async function installWebhook(api, base, { now = Date.now, replace = false } = {}) {
+  const url = `${base}${WEBHOOK_PATH}`;
+  const current = String(unwrapData(await api.webhookConfig()).callback_url || '');
+  if (current && current !== url && !replace) {
+    update({ bentrok: current.slice(0, 200) });
+    return { ok: false, conflict: current };
+  }
+  const secret = unwrapData(await api.webhookSecret()).webhook_secret;
+  if (typeof secret !== 'string' || secret.length < 6) throw new Error('Penyedia tidak memberi kunci webhook.');
+  // Disimpan lebih dulu: kunci hanya ditampilkan sekali dan langsung dipakai saat uji coba.
+  update({ secret, bentrok: '' });
+  flushDatabase();
+  await api.setWebhook({ url, enabled: true });
+  update({ url, dipasang: now() });
+  return { ok: true };
+}
+
+/** Minta penyedia mengirim uji coba, lalu tunggu sampai benar-benar diterima. */
+export async function testWebhook(api, { now = Date.now, waitMs = TEST_WAIT_MS } = {}) {
+  const started = now();
+  await api.testWebhook();
+  for (const end = Date.now() + waitMs; Date.now() < end; ) {
+    if (readWebhook().diuji >= started) return true;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}

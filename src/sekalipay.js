@@ -316,6 +316,23 @@ export class SekaliPayClient {
     return this.request('/v1/trx', { method: 'POST', body });
   }
 
+  // ---------- Webhook ----------
+  async webhookConfig() {
+    return this.request('/v1/webhook');
+  }
+
+  async webhookSecret() {
+    return this.request('/v1/webhook/secret', { method: 'POST' });
+  }
+
+  async setWebhook({ url, enabled = true }) {
+    return this.request('/v1/webhook', { method: 'PUT', body: { callback_url: url, webhook_enabled: enabled } });
+  }
+
+  async testWebhook() {
+    return this.request('/v1/webhook/test', { method: 'POST' });
+  }
+
   // ---------- Leaderboard ----------
   async leaderboard() {
     return this.request('/v1/leaderboard');

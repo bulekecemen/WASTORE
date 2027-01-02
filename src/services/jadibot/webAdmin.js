@@ -20,6 +20,10 @@ import { confirmManualOrder, findJbPlan, isValidJbNumber, jbPlans, rejectManualO
 import { dayOf, readUse } from './statistikBot.js';
 import { WebError } from './webError.js';
 import { topupReady } from './webTopup.js';
+import { webUrl } from './alamatWeb.js';
+import { getJadibotRuntime } from './runtime.js';
+import { toUserMessage } from '../../errors.js';
+import { WEBHOOK_PATH, installWebhook, readWebhook, testWebhook } from '../webhookPesanan.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const VOUCHERS = 'jadibot.voucher';
@@ -62,7 +66,7 @@ export async function redeemVoucher({ manager, account, ownerJid, number, code, 
 }
 
 /** Aksi yang hanya boleh dilakukan owner; sisanya boleh admin. */
-const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'untung', 'voucher', 'hapus-voucher', 'peran', 'maintenance', 'tutup', 'cadangan', 'cadangan-otomatis', 'audit']);
+const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'untung', 'voucher', 'hapus-voucher', 'peran', 'maintenance', 'tutup', 'cadangan', 'cadangan-otomatis', 'audit', 'webhook', 'webhook-uji']);
 const ANNOUNCE_DELAY_MS = 4000;
 const DONE = new Set(['completed', 'success', 'paid', 'done']);
 const mask = (value) => String(value || '').replace(/^(\d{4})\d+(\d{4})$/, '$1****$2');
@@ -116,6 +120,7 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
       owner,
       perawatan: { pesan: maintenance, tutup: [...menu.map((key) => ({ nama: `menu ${key}`, label: `Menu ${key}` })), ...fitur.map((key) => ({ nama: key, label: `Fitur ${key}` }))] },
       cadangan: autoBackup(),
+      webhook: owner && topupReady() ? webhookView() : null,
       keamanan: owner && security ? security.view() : null,
       untung: owner && topupReady() ? { persen: getMargin(), bulan: formatRupiah(profitSince(at - 30 * 86_400_000)) } : null,
       database: databaseStatus(),
@@ -246,6 +251,17 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
         throw new WebError(`Cadangan gagal dikirim: ${String(error.message).slice(0, 160)}`, 502);
       }
     },
+    async webhook({ ganti }) {
+      const base = webUrl();
+      if (!base.startsWith('https://')) throw new WebError('Alamat web belum memakai HTTPS. Buka web lewat domain https, masuk sekali, lalu coba lagi.');
+      const result = await gateway((api) => installWebhook(api, base, { now, replace: ganti === true }));
+      // Alamat lama ditampilkan di halaman, jadi owner yang memutuskan.
+      if (result.ok) await gateway((api) => testWebhook(api, { now })).catch(() => false);
+    },
+    async 'webhook-uji'() {
+      if (!readWebhook().dipasang) throw new WebError('Webhook belum dipasang.');
+      if (!(await gateway((api) => testWebhook(api, { now })))) throw new WebError('Uji coba dikirim, tetapi tidak sampai ke web ini. Pastikan alamat webnya bisa dibuka dari luar.', 502);
+    },
     async audit() {
       try {
         await security.audit();
@@ -259,6 +275,21 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
       db.setSetting(NEWS, value ? { teks: value, at: now() } : null);
     }
   };
+
+  function webhookView() {
+    const { secret: _secret, ...state } = readWebhook();
+    return { ...state, alamat: webUrl() ? `${webUrl()}${WEBHOOK_PATH}` : '' };
+  }
+  async function gateway(job) {
+    const api = getJadibotRuntime()?.api;
+    if (!api?.webhookConfig) throw new WebError('Layanan pembayaran belum siap. Coba lagi sebentar.', 503);
+    try {
+      return await job(api);
+    } catch (error) {
+      logger?.warn?.({ code: error?.code, status: error?.status }, 'Webhook: permintaan ke penyedia gagal');
+      throw new WebError(`Penyedia menolak: ${toUserMessage(error)}`, 502);
+    }
+  }
 
   /** Kabari chat yang menunggu, di belakang layar, sama seperti perintah di chat. */
   function announce({ text, chats }) {
