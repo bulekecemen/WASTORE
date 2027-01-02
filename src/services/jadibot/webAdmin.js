@@ -300,7 +300,8 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
   async function tryWebhook(repair) {
     const attempt = () => gateway((api) => testWebhook(api, { now })).catch((error) => ({ ok: false, error: error.message }));
     let result = await attempt();
-    if (!result.ok && repair) {
+    // Uji yang sampai tanpa tanda tangan yang dikenal bisa berarti kuncinya berbeda, jadi kuncinya dipasang ulang.
+    if (!(result.ok && result.signed) && repair) {
       const fixed = await gateway((api) => installWebhook(api, webUrl(), { now })).catch((error) => ({ ok: false, error: error.message }));
       if (fixed.ok) result = await attempt();
       else if (fixed.conflict) return noteFailure('Alamat webhook di akun penyedia berbeda dengan alamat web ini.');

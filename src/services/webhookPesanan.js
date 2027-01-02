@@ -11,16 +11,33 @@ const KEY = 'pembayaran.webhook';
 export const WEBHOOK_PATH = '/webhook/pesanan';
 const TEST_WAIT_MS = 8000;
 
-export const readWebhook = () => ({ secret: '', url: '', dipasang: 0, diuji: 0, terakhir: 0, ditolak: 0, alasan: '', gagal: '', bentuk: '', bentrok: '', ...db.getSetting(KEY) });
+export const readWebhook = () => ({ secret: '', url: '', dipasang: 0, diuji: 0, terakhir: 0, ditolak: 0, alasan: '', gagal: '', bentuk: '', tanda: false, bentrok: '', ...db.getSetting(KEY) });
 const update = (patch) => db.setSetting(KEY, { ...readWebhook(), ...patch });
 
 let checkOrder = null;
+/** Sampai kapan uji coba yang diminta owner ditunggu. */
+let testUntil = 0;
 /** `fn(refId)` memeriksa satu pesanan dan mengabari pembelinya. Diisi saat bot menyala. */
 export const setOrderChecker = (fn) => { checkOrder = fn; };
 
 /** SHA256(ref_id:invoice:status:secret), sesuai dokumentasi penyedia. */
 export function signatureOf(body, secret, status = { 'order.item.sent': 'item.sent', 'webhook.test': 'test' }[body?.event] || body?.data?.status || '') {
   return crypto.createHash('sha256').update([body?.data?.ref_id || '', body?.data?.invoice || '', status, secret].join(':')).digest('hex');
+}
+
+/**
+ * Uji coba penyedia hanya berisi `message` dan `user_id`, sehingga rumus di dokumentasi (ref_id dan invoice) tidak
+ * lengkap. Nilai pengganti yang masuk akal dicoba satu per satu; semuanya tetap membutuhkan kunci yang benar.
+ */
+function testSignatures(body, raw, secret) {
+  const data = body.data && typeof body.data === 'object' ? body.data : {};
+  const hash = (text) => crypto.createHash('sha256').update(text).digest('hex');
+  const hmac = (text) => crypto.createHmac('sha256', secret).update(text).digest('hex');
+  const fill = [...new Set(['', 'test', 'TEST', 'webhook.test', 'null', String(data.user_id ?? ''), String(data.ref_id ?? ''), String(data.invoice ?? ''), String(data.message ?? '').slice(0, 200)])];
+  const states = [...new Set(['test', 'TEST', 'webhook.test', '', String(data.status ?? '')])];
+  const list = fill.flatMap((ref) => fill.flatMap((invoice) => states.map((status) => hash([ref, invoice, status, secret].join(':')))));
+  for (const text of [raw, JSON.stringify(data), String(body.timestamp ?? '')]) list.push(hmac(text), hash(text + secret), hash(`${text}:${secret}`));
+  return list;
 }
 
 /** Bentuk kiriman tanpa isinya, untuk mencari sebab penolakan: nama event, nama kolom, dan panjang tanda tangan. */
@@ -40,27 +57,27 @@ export function receiveWebhook(raw, signature, { now = Date.now(), logger = null
   }
   if (!body || typeof body !== 'object') return { status: 400, body: { error: 'Invalid payload' } };
   const given = Buffer.from(String(signature || '').trim().replace(/^sha256=/i, '').toLowerCase());
-  const matches = (status) => {
-    const expected = Buffer.from(signatureOf(body, secret, status));
+  const same = (hex) => {
+    const expected = Buffer.from(hex);
     return expected.length === given.length && crypto.timingSafeEqual(expected, given);
   };
-  // Uji coba tidak selalu ditandatangani persis seperti di dokumentasi. Semua bentuk tetap membutuhkan kunci yang benar.
   const isTest = body.event === 'webhook.test' || event === 'webhook.test';
-  const rawHmac = () => {
-    const expected = Buffer.from(crypto.createHmac('sha256', secret).update(raw).digest('hex'));
-    return expected.length === given.length && crypto.timingSafeEqual(expected, given);
-  };
-  const valid = Boolean(secret) && (matches() || rawHmac() || (isTest && ['test', String(body.data?.status || ''), 'webhook.test', ''].some(matches)));
+  const valid = Boolean(secret) && (same(signatureOf(body, secret)) || (isTest && testSignatures(body, raw, secret).some(same)));
+  // Uji coba yang baru saja diminta owner tidak melakukan apa pun selain membuktikan alamatnya terjangkau.
+  if (!valid && isTest && secret && now < testUntil) {
+    update({ diuji: now, gagal: '', ditolak: 0, alasan: '', tanda: false, bentuk: shapeOf(body, event, given.length) });
+    return { status: 200, body: { status: 'ok' } };
+  }
   if (!valid) {
     // Dicatat paling sering tiap 10 detik supaya kiriman iseng tidak membebani database.
     if (now - readWebhook().ditolak > 10_000) update({ ditolak: now, alasan: !secret ? 'tanpa-kunci' : given.length ? 'kunci-beda' : 'tanpa-tanda', bentuk: shapeOf(body, event, given.length) });
     return { status: 401, body: { error: 'Invalid signature' } };
   }
   if (isTest) {
-    update({ diuji: now, gagal: '' });
+    update({ diuji: now, gagal: '', tanda: true });
     return { status: 200, body: { status: 'ok' } };
   }
-  update({ terakhir: now });
+  update({ terakhir: now, tanda: true });
   const ref = String(body.data?.ref_id || '');
   // Dijawab dulu, pesanannya diperiksa sesudahnya, supaya penyedia tidak menganggap webhook gagal.
   const done = ref && db.getOrder(ref) && checkOrder
@@ -104,6 +121,7 @@ export function saveSecret(value, base, now = Date.now()) {
 export async function testWebhook(api, { now = Date.now, waitMs = TEST_WAIT_MS } = {}) {
   const started = now();
   update({ ditolak: 0, alasan: '' });
+  testUntil = started + waitMs + 15_000;
   let answer = '';
   let failure = null;
   try {
@@ -115,7 +133,7 @@ export async function testWebhook(api, { now = Date.now, waitMs = TEST_WAIT_MS }
   }
   for (const end = Date.now() + waitMs; Date.now() < end; ) {
     const state = readWebhook();
-    if (state.diuji >= started) return { ok: true, rejected: false, answer };
+    if (state.diuji >= started) return { ok: true, signed: state.tanda, rejected: false, answer };
     if (state.ditolak) return { ok: false, rejected: true, answer };
     if (failure) throw failure;
     await new Promise((resolve) => setTimeout(resolve, 100));
