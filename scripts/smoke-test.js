@@ -10113,6 +10113,21 @@ await test('panel web 18: keuntungan Store Topup masuk ke harga jual dan harga m
   }
 });
 
+await test('panel web 19: setiap produk Store Topup punya gambar', async () => {
+  const { DATA_GAMBAR: data, pilihGambar } = await import('../src/web/gambarProduk.js');
+  for (const [, motif, warna] of data.DAFTAR) assert.ok(data.MOTIF[motif] && data.W[warna], `${motif} ${warna}`);
+  for (const [, warna] of data.OPERATOR) assert.ok(data.W[warna], warna);
+  for (const name of config.catalog.popularGames) assert.equal(pilihGambar(name, 'game').khusus, true, `${name} punya gambar khusus`);
+  for (const key of [...config.catalog.categoryOrder, 'tidakdikenal', '__proto__', undefined]) {
+    for (const name of ['Produk Baru 2027', '', '漢字', 'Zzz']) {
+      const picked = pilihGambar(name, key);
+      assert.ok(data.MOTIF[picked.motif] && data.W[picked.warna], `${key} ${name}`);
+      assert.deepEqual(pilihGambar(name, key), picked);
+    }
+  }
+  assert.deepEqual([pilihGambar('Mobile Legends', 'game').motif, pilihGambar('PUBG Mobile', 'game').motif, pilihGambar('Telkomsel', 'pulsa').motif, pilihGambar('Telkomsel Internet', 'data').motif, pilihGambar('DANA', 'ewallet').motif], ['pedang', 'helm', 'sim', 'sinyal', 'dompet']);
+});
+
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
   assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
   for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');

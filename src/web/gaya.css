@@ -138,8 +138,12 @@ button.baris-grup:hover:enabled{color:var(--utama)}
 .token{overflow-wrap:anywhere;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px}
 
 /* pilihan, sakelar, bagian */
-.etalase{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr))}
-.etalase>button{display:grid;gap:4px;align-content:start;justify-content:start;justify-items:start;text-align:left;background:var(--kartu);color:var(--tinta);border-left:6px solid var(--garis);border-radius:4px;padding:14px 16px;white-space:normal;transform:none}
+.etalase{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.gambar-produk{display:block;width:100%;aspect-ratio:8/5;border-radius:4px}
+.panel>.gambar-produk{aspect-ratio:auto;height:150px}
+.etalase>button .gambar-produk{border-radius:0;margin-bottom:8px}
+.etalase>button>:not(svg){padding-inline:14px}
+.etalase>button{display:grid;gap:4px;grid-template-columns:minmax(0,1fr);align-content:start;justify-items:start;text-align:left;overflow:hidden;background:var(--kartu);color:var(--tinta);border:0;border-bottom:5px solid var(--garis);border-radius:4px;padding:0 0 12px;white-space:normal;transform:none}
 .etalase>button::before{content:none}
 .etalase>button:hover:enabled{border-color:var(--utama);background:var(--muda)}
 .etalase small{font-weight:500}
