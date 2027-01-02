@@ -188,6 +188,15 @@ Pengunjung masuk dengan kode OTP yang dikirim bot utama ke WhatsApp-nya, memberi
 - **Termux**: dari HP yang sama buka `http://localhost:8080`. Untuk umum perlu tunnel HTTPS, misalnya `pkg install cloudflared` lalu `cloudflared tunnel --url http://localhost:8080`.
 - **Batas**: OTP berlaku 5 menit, 5 kali coba, dan dibatasi per nomor, per alamat, serta keseluruhan; satu akun paling banyak 5 nomor bot, dan `JADIBOT_MAX_INSTANCES` tetap berlaku.
 
+### Menyimpan data di MySQL
+
+Bawaannya semua data ada di `data/db.json`. Isi `MYSQL_URL` supaya data juga disimpan di MySQL/MariaDB: akun web, pengguna, bot, paket, pesanan, pengaturan grup, dan data permainan. Data lama dipindahkan otomatis saat pertama kali tersambung.
+
+- **Di VPS panel Pterodactyl**, jalankan ini sebagai root. Skripnya membuat database terpisah, menulis `MYSQL_URL` ke `.env` bot, dan tidak membuka MySQL ke internet: `bash <(curl -fsSL https://raw.githubusercontent.com/bulekecemen/Akszyn-MD/main/scripts/pasang-mysql.sh)`
+- **Kalau panel punya tab Databases**, buat database di sana lalu salin **JDBC Connection String** ke `MYSQL_URL`. Alamat `127.0.0.1` tidak bisa dijangkau dari dalam server bot.
+
+Isinya bisa dilihat di phpMyAdmin lewat tampilan `akun_web`, `pengguna_bot`, `bot`, `pembelian_paket`, dan `pesanan_toko`. Mengubah data langsung di sana tidak memengaruhi bot yang sedang berjalan; ubah lewat Panel Admin. Bila MySQL mati, bot tetap berjalan dari berkas lokal dan menyamakan datanya lagi sendiri. Bila berkas lokal hilang, data dipulihkan dari MySQL. Sesi WhatsApp dan kunci enkripsi tidak ikut disimpan di sana.
+
 ### Menjalankan di panel Pterodactyl
 
 1. Admin panel: **Nests → Import Egg**, pilih `pterodactyl/egg-akszyn-md.json`.

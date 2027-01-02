@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import config from '../../../config.js';
-import db, { flushDatabase } from '../../db.js';
+import db, { databaseStatus, flushDatabase } from '../../db.js';
 import { formatRupiah } from '../../helpers.js';
 import { banUser, getAccess, unbanUser } from '../aksesBot.js';
 import { listErrors } from '../errorLog.js';
@@ -56,6 +56,7 @@ export async function redeemVoucher({ manager, account, ownerJid, number, code, 
 
 /** Aksi yang hanya boleh dilakukan owner; sisanya boleh admin. */
 const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'voucher', 'hapus-voucher', 'peran']);
+const DONE = new Set(['completed', 'success', 'paid', 'done']);
 const mask = (value) => String(value || '').replace(/^(\d{4})\d+(\d{4})$/, '$1****$2');
 
 export function createAdminWeb({ manager, accounts, now }) {
@@ -105,12 +106,36 @@ export function createAdminWeb({ manager, accounts, now }) {
       voucher: Object.entries(loadVouchers()).map(([kode, item]) => ({ kode, hari: item.hari, kuota: item.kuota, dipakai: item.dipakai.length, sampai: item.sampai })),
       pengumuman: readNews()?.teks || '',
       owner,
+      database: databaseStatus(),
+      pembeli: buyers(show, owner),
       harian: weekly(records, paid, at),
       akun: accounts.all().sort((a, b) => Number(b.masuk || 0) - Number(a.masuk || 0)).slice(0, 200).map((item) => ({
         id: item.id, nomor: show(item.nomor), username: item.username || '', email: owner ? item.email || '' : '', peran: accounts.roleOf(item), masuk: Number(item.masuk || 0), diblokir: bannedIds.has(item.nomor)
       })),
       masalah: listErrors(20).map(({ at: time, scope, plugin, message }) => ({ at: time, asal: [scope, plugin].filter(Boolean).join(' / '), pesan: message }))
     };
+  }
+
+  /** Semua orang yang pernah membeli, dari paket jadibot dan toko di chat, diurutkan dari belanja terbanyak. */
+  function buyers(show, owner) {
+    const people = new Map();
+    const add = (jid, item) => {
+      const id = String(jid || '').replace(/[@:].*/, '');
+      if (!id) return;
+      const person = people.get(id) || { id, riwayat: [], total: 0 };
+      person.riwayat.push(item);
+      person.total += item.harga;
+      people.set(id, person);
+    };
+    for (const order of db.listJbOrders()) if (order.status === 'PAID') add(order.ownerJid, { produk: order.type === 'store' ? 'Add-on Store' : `Paket ${planName(order.paket)}`, harga: Number(order.harga || 0), at: Number(order.paidAt || order.createdAt || 0) });
+    for (const order of db.listOrders()) if (DONE.has(String(order.status || '').toLowerCase())) add(order.jid, { produk: `${order.itemName || 'Produk'}${Number(order.quantity) > 1 ? ` x${order.quantity}` : ''}`, harga: Number(order.price || 0) * (Number(order.quantity) || 1), at: Number(order.createdAt || 0) });
+    const byNumber = new Map(accounts.all().map((item) => [item.nomor, item]));
+    const bots = Map.groupBy(db.listJbInstances(), (record) => String(record.ownerJid || '').replace(/@.*/, ''));
+    return [...people.values()].sort((a, b) => b.total - a.total).slice(0, 1000).map(({ id, riwayat, total }) => {
+      const account = byNumber.get(id);
+      riwayat.sort((a, b) => b.at - a.at);
+      return { nomor: show(id), nama: account?.username || '', email: owner ? account?.email || '' : '', bot: bots.get(id)?.length || 0, jumlah: riwayat.length, total, terakhir: riwayat[0].at, riwayat: riwayat.slice(0, 30) };
+    });
   }
 
   /** Pemakaian, akun baru, dan pemasukan 7 hari terakhir. */

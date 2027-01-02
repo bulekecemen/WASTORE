@@ -508,7 +508,9 @@ const config = {
 
   database: {
     // Relatif terhadap folder project. Jangan commit file ini (berisi data pelanggan).
-    file: process.env.DATABASE_FILE || 'data/db.json'
+    file: process.env.DATABASE_FILE || 'data/db.json',
+    // Opsional: simpan juga ke MySQL/MariaDB. Menerima mysql://... atau jdbc:mysql://... dari panel.
+    mysqlUrl: (process.env.MYSQL_URL || '').trim()
   },
 
   logging: {

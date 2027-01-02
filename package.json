@@ -17,6 +17,7 @@
   "dependencies": {
     "@hapi/boom": "^10.0.1",
     "baileys": "^7.4.0",
+    "mysql2": "^3.27.0",
     "pino": "^10.4.0",
     "qrcode-generator": "^2.0.4",
     "qrcode-terminal": "^0.12.0",

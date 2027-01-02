@@ -1,10 +1,23 @@
-/* global confirm */
+/* global document, confirm, */
 /** Halaman owner dan admin. Aksi khusus owner juga diperiksa ulang di server. */
-import { api, baris, el, isian, jalankan, nilai, panel, pesan, tabel, teks, tombol, waktu } from '../alat.js';
+import { api, baris, catatan, dialog, el, isian, jalankan, nilai, panel, pesan, tabel, teks, tombol, waktu } from '../alat.js';
 import { halaman, rangka, tanda } from '../inti.js';
 import { angka, grafik } from './utama.js';
 
-const TAB = ['Ringkasan', 'Pembayaran', 'Bot', 'Pengguna', 'Harga & Voucher', 'Pengumuman', 'Log'];
+const rupiah = (angkaUang) => `Rp ${Number(angkaUang).toLocaleString('id-ID')}`;
+
+/** Unduh tabel sebagai CSV yang aman dibuka di Excel. */
+function unduhCsv(nama, kepala, isi) {
+  const sel = (nilaiSel) => `"${String(nilaiSel ?? '').replace(/^([=+\-@\t])/, "'$1").replaceAll('"', '""')}"`;
+  const alamat = URL.createObjectURL(new Blob([`\ufeff${[kepala, ...isi].map((kolom) => kolom.map(sel).join(';')).join('\r\n')}`], { type: 'text/csv' }));
+  const link = el('a', { href: alamat, download: nama });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(alamat), 10_000);
+}
+
+const TAB = ['Ringkasan', 'Pembayaran', 'Pembeli', 'Bot', 'Pengguna', 'Harga & Voucher', 'Pengumuman', 'Log'];
 let aktif = TAB[0];
 
 export async function admin() {
@@ -16,8 +29,21 @@ export async function admin() {
   const kirim = (button, nama, body, sukses) => jalankan(button, async () => { semua = await api(`admin/${nama}`, body); pesan(sukses); gambar(); return true; });
   const form = (judul, nama, ambil, sukses, tulisan, ...bidang) => el('form', { className: 'panel', onsubmit: (event) => { event.preventDefault(); void kirim(event.submitter, nama, ambil(event.target), sukses); } }, teks('h2', judul), ...bidang, el('div', {}, teks('button', tulisan)));
   const bagian = {
-    Ringkasan: () => [el('div', { className: 'empat' }, angka(`${semua.ringkas.menyala} / ${semua.ringkas.batas}`, 'Bot menyala'), angka(semua.akun.length, 'Akun web'), angka(semua.ringkas.bulan, 'Pemasukan 30 hari'), angka(semua.ringkas.semua, 'Total pemasukan')),
-      el('div', { className: 'dua' }, panel(teks('h2', 'Perintah 7 hari'), grafik(semua.harian, (hari) => hari.perintah)), panel(teks('h2', 'Akun baru 7 hari'), grafik(semua.harian, (hari) => hari.akun)))],
+    Pembeli: () => {
+      const daftar = el('div', { className: 'susun' });
+      const tampil = (kata = '') => {
+        const cocok = semua.pembeli.filter((item) => `${item.nomor} ${item.nama} ${item.email}`.toLowerCase().includes(kata));
+        daftar.replaceChildren(tabel(['Pembeli', 'Nomor', 'Bot', 'Pembelian', 'Total belanja', 'Terakhir', 'Riwayat'], cocok.slice(0, 100).map((item) => [item.nama || item.email || 'Tanpa nama', item.nomor, String(item.bot), String(item.jumlah), rupiah(item.total), waktu(item.terakhir, false),
+          tombol('Lihat', () => dialog(`Riwayat ${item.nama || item.nomor}`, el('ul', { className: 'daftar' }, item.riwayat.map((beli) => el('li', { className: 'baris ujung' }, el('span', {}, teks('b', beli.produk), el('br'), teks('small', waktu(beli.at))), teks('span', rupiah(beli.harga)))))), 'teks')]), semua.pembeli.length ? 'Tidak ada yang cocok.' : 'Belum ada pembelian yang lunas.'), cocok.length > 100 ? teks('small', `Menampilkan 100 dari ${cocok.length}. Pakai pencarian untuk mempersempit.`) : '');
+      };
+      tampil();
+      return [el('div', { className: 'empat' }, angka(semua.pembeli.length, 'Pembeli'), angka(semua.pembeli.reduce((sum, item) => sum + item.jumlah, 0), 'Pembelian lunas'), angka(rupiah(semua.pembeli.reduce((sum, item) => sum + item.total, 0)), 'Total belanja'), angka(semua.pembeli.filter((item) => item.jumlah > 1).length, 'Beli lebih dari sekali')),
+        panel(el('div', { className: 'baris ujung' }, teks('h2', 'Daftar pembeli'), tombol('Unduh CSV', () => unduhCsv('pembeli.csv', ['Nomor', 'Nama', 'Email', 'Jumlah bot', 'Pembelian', 'Total belanja', 'Terakhir beli'], semua.pembeli.map((item) => [item.nomor, item.nama, item.email, item.bot, item.jumlah, item.total, new Date(item.terakhir).toISOString().slice(0, 10)])))),
+          isian('cari-pembeli', 'Cari', { type: 'search', placeholder: 'Nomor, nama, atau email', oninput: (event) => tampil(event.target.value.toLowerCase()) }), daftar)];
+    },
+    Ringkasan: () => [semua.database.masalah && catatan(`MySQL belum tersambung: ${semua.database.masalah}. Data tetap aman di berkas server.`, 'perlu'), el('div', { className: 'empat' }, angka(`${semua.ringkas.menyala} / ${semua.ringkas.batas}`, 'Bot menyala'), angka(semua.akun.length, 'Akun web'), angka(semua.ringkas.bulan, 'Pemasukan 30 hari'), angka(semua.ringkas.semua, 'Total pemasukan')),
+      el('div', { className: 'dua' }, panel(teks('h2', 'Perintah 7 hari'), grafik(semua.harian, (hari) => hari.perintah)), panel(teks('h2', 'Akun baru 7 hari'), grafik(semua.harian, (hari) => hari.akun))),
+      panel(teks('h2', 'Penyimpanan data'), el('p', {}, teks('b', semua.database.jenis), semua.database.tersambung ? `, tersambung ke ${semua.database.alamat}${semua.database.terakhir ? `. Terakhir disimpan ${waktu(semua.database.terakhir)}` : ''}.` : semua.database.aktif ? ', belum tersambung.' : '. Data disimpan di berkas data/db.json di server bot.'))],
     Pembayaran: () => panel(teks('h2', 'Menunggu diperiksa'), semua.tunggu.length ? el('div', { className: 'dua' }, semua.tunggu.map((item) => el('div', { className: 'susun' },
       item.gambar ? el('a', { href: `/api/admin/bukti?id=${item.id}`, target: '_blank' }, el('img', { className: 'qr', alt: `Bukti ${item.id}`, src: `/api/admin/bukti?id=${item.id}` })) : teks('p', 'Bukti berupa dokumen. Buka di chat WhatsApp.'),
       el('p', {}, teks('b', item.harga), ` ${item.paket} untuk ${item.nomor}`, el('br'), teks('small', item.id)),

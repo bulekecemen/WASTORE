@@ -9409,6 +9409,98 @@ await test('panel web 9: Client Secret yang salah tidak menggagalkan login Googl
   }
 });
 
+await test('panel web 10: penyimpanan MySQL menjaga data dan tidak menimpa milik bot lain', async () => {
+  const { createMysqlStore, fromRows, parseMysqlUrl, toRows } = await import('../src/services/mysqlStore.js');
+  assert.deepEqual(parseMysqlUrl('jdbc:mysql://u1_a:p%40%2Fx@10.0.0.2:3307/s1_bot'), { host: '10.0.0.2', port: 3307, user: 'u1_a', password: 'p@/x', database: 's1_bot' });
+  for (const bad of ['http://a/b', 'mysql://host', 'bukan alamat']) assert.throws(() => parseMysqlUrl(bad), undefined, bad);
+  const empty = () => ({ users: {}, settings: {}, orders: {} });
+  const sample = { _meta: { id: 'A', revisi: 1 }, users: { '1@s': { nama: "Bot 🔥 'x\"" } }, settings: { 'web.akun': { a1: { nomor: '62' } }, lain: [1, 2] }, orders: {} };
+  const { _meta, ...content } = sample;
+  assert.deepEqual(fromRows(toRows(sample), empty()), content, 'bolak-balik tanpa berubah');
+
+  const table = new Map();
+  const state = { down: false, lock: 1 };
+  const connect = async () => {
+    if (state.down) throw Object.assign(new Error('mati'), { code: 'ECONNREFUSED' });
+    return {
+      async query(input, [values] = []) {
+        const sql = input.sql || input;
+        if (state.down) throw new Error('putus');
+        if (sql.includes('GET_LOCK')) return [[{ dapat: state.lock }]];
+        if (sql.startsWith('SELECT')) return [[...table].map(([key, json]) => [...key.split('|'), json])];
+        if (sql.startsWith('INSERT')) for (const [group, key, json] of values) table.set(`${group}|${key}`, json);
+        if (sql.startsWith('DELETE')) for (const [group, key] of values) table.delete(`${group}|${key}`);
+        return [{}];
+      },
+      beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, end: async () => {}
+    };
+  };
+  const messages = [];
+  const make = () => createMysqlStore({ url: 'mysql://u:p@h/db', filesDir: 'data/tidak-ada', connect, log: (text) => messages.push(text) });
+  const session = async (local, options = {}) => {
+    const store = make();
+    const restored = await store.start(local, { fresh: false, empty: empty(), ...options });
+    const data = restored || local;
+    store.watch(() => data);
+    await options.edit?.(data);
+    await store.close();
+    return { restored, store };
+  };
+  await session(sample, { edit: (data) => { data._meta.revisi = 2; } });
+  assert.ok(table.has('akun|a1') && table.has('users|1@s'));
+  await session({ ...sample, _meta: { id: 'A', revisi: 3 }, users: {} });
+  assert.equal(table.has('users|1@s'), false, 'yang dihapus ikut hilang');
+
+  const lost = await session({ _meta: { id: 'B', revisi: 0 }, ...empty() }, { fresh: true });
+  assert.deepEqual([lost.restored._meta.id, lost.restored.settings['web.akun'].a1.nomor], ['A', '62'], 'berkas lokal hilang: dipulihkan');
+  const older = await session({ ...sample, _meta: { id: 'A', revisi: 1 } });
+  assert.deepEqual(older.restored.users, {}, 'MySQL lebih baru daripada berkas lama');
+  const before = JSON.stringify([...table]);
+  const other = await session({ _meta: { id: 'C', revisi: 99 }, ...empty(), users: { z: {} } });
+  assert.match(other.store.status.masalah, /milik bot lain/);
+  assert.equal(JSON.stringify([...table]), before, 'data bot lain tidak disentuh');
+
+  // MySQL mati saat start, lalu hidup: perubahan tetap terkirim, data asing tetap aman.
+  state.down = true;
+  await session({ ...sample, _meta: { id: 'A', revisi: 9 } }, { edit: () => { state.down = false; } });
+  assert.ok(table.has('users|1@s'));
+  const saved = JSON.stringify([...table]);
+  state.down = true;
+  await session({ _meta: { id: 'D', revisi: 50 }, ...empty() }, { fresh: true, edit: () => { state.down = false; } });
+  assert.equal(JSON.stringify([...table]), saved, 'pemasangan baru tidak menimpa data lama');
+  state.lock = 0;
+  assert.match((await session({ ...sample })).store.status.masalah, /dipakai bot lain/);
+  assert.ok(messages.every((text) => !text.includes(':p@')), 'kata sandi tidak pernah dicatat');
+});
+
+await test('panel web 11: daftar pembeli menjumlahkan paket dan toko', async () => {
+  const web = await openJbWeb();
+  const number = '6287700002101';
+  try {
+    db.addJbOrder({ id: 'JB-BELI-1', type: 'bot', ownerJid: `${number}@s.whatsapp.net`, number, paket: 'mingguan', harga: 15_000, method: 'auto', status: 'PAID', paidAt: 5 });
+    db.addJbOrder({ id: 'JB-BELI-2', type: 'bot', ownerJid: `${number}@s.whatsapp.net`, number, paket: 'mingguan', harga: 99_000, method: 'auto', status: 'EXPIRED' });
+    db.addOrder({ refId: 'TK-1', jid: `${number}@s.whatsapp.net`, itemName: 'Pulsa', price: 5000, quantity: 2, status: 'completed', createdAt: 9 });
+    db.addOrder({ refId: 'TK-2', jid: `${number}@s.whatsapp.net`, itemName: 'Batal', price: 7000, quantity: 1, status: 'failed' });
+    const buyer = web.client('10.0.1.101');
+    await buyer.login(number);
+    await buyer('/api/akun/username', { username: 'pembeli1' });
+    assert.equal((await buyer('/api/admin')).status, 403);
+    const owner = web.client('10.0.1.102');
+    await owner.login(config.owner.numbers[0]);
+    const view = (await owner('/api/admin')).json;
+    const row = view.pembeli.find((item) => item.nomor === number);
+    assert.deepEqual([row.nama, row.jumlah, row.total], ['pembeli1', 2, 25_000], 'hanya yang lunas dihitung');
+    assert.deepEqual(row.riwayat.map((item) => item.harga), [10_000, 15_000]);
+    assert.equal(view.database.jenis, 'Berkas lokal');
+    const { id } = view.akun.find((item) => item.nomor === number);
+    await owner('/api/admin/peran', { id, admin: true });
+    assert.ok((await buyer('/api/admin')).json.pembeli.every((item) => !/^\d{9,}$/.test(item.nomor) && !item.email), 'admin melihat nomor samaran');
+    await owner('/api/admin/peran', { id, admin: false });
+  } finally {
+    await web.close();
+  }
+});
+
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
   assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
   for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');

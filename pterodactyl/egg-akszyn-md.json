@@ -140,6 +140,16 @@
             "field_type": "text"
         },
         {
+            "name": "Alamat MySQL",
+            "description": "Opsional. Tempel Connection String dari tab Databases (jdbc:mysql://...). Kosong = data disimpan di berkas server.",
+            "env_variable": "MYSQL_URL",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:300",
+            "field_type": "text"
+        },
+        {
             "name": "Update otomatis",
             "description": "1 = aktif, 0 = mati. Update diambil dari GitHub saat server dinyalakan dan secara berkala.",
             "env_variable": "AUTO_UPDATE",

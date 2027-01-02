@@ -109,11 +109,11 @@ export const pilihan = (nama, daftar, terpilih) =>
   el('div', { className: 'pilih' }, daftar.filter(Boolean).map(({ id, judul, ket }) =>
     el('label', {}, el('input', { type: 'radio', name: nama, value: id, checked: id === terpilih }), el('span', {}, teks('b', judul), ket))));
 
-/** Dialog berisi form. `simpan` mengembalikan true bila dialog boleh ditutup. */
+/** Dialog berisi form. `simpan` mengembalikan true bila dialog boleh ditutup; tanpa `simpan`, isinya hanya dibaca. */
 export function dialog(judul, isi, tombolTeks, simpan) {
   const box = $('dialog');
   const form = el('form', {}, teks('h2', judul), isi, el('div', { className: 'baris' },
-    el('button', { textContent: tombolTeks }), tombol('Batal', () => box.close())));
+    simpan && el('button', { textContent: tombolTeks }), tombol(simpan ? 'Batal' : 'Tutup', () => box.close())));
   form.onsubmit = async (event) => {
     event.preventDefault();
     if (await jalankan(event.submitter, () => simpan(form))) box.close();

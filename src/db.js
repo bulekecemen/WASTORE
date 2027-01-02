@@ -1,7 +1,9 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import config from '../config.js';
+import { createMysqlStore } from './services/mysqlStore.js';
 import { scopedDataKey, currentScope } from './services/scope.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -52,6 +54,7 @@ function load() {
     });
   }
   return {
+      _meta: parsed._meta && typeof parsed._meta === 'object' ? parsed._meta : undefined,
       users: parsed.users && typeof parsed.users === 'object' ? parsed.users : {},
       orders: parsed.orders && typeof parsed.orders === 'object' ? parsed.orders : {},
       topups: parsed.topups && typeof parsed.topups === 'object' ? parsed.topups : {},
@@ -75,17 +78,56 @@ function load() {
   };
 }
 
+const isNewDatabase = !fs.existsSync(filePath);
 let data = load();
 let saveTimer = null;
+
+// `id` membedakan database antar bot, `revisi` naik setiap disimpan: dipakai memilih data terbaru.
+const withMeta = (value) => ({ ...value, _meta: { id: value._meta?.id || crypto.randomUUID(), revisi: Number(value._meta?.revisi || 0), ...(value._meta?.sementara ? { sementara: true } : {}) } });
+data = withMeta(data);
+
+let mysql = null;
+if (config.database.mysqlUrl) {
+  try {
+    mysql = createMysqlStore({ url: config.database.mysqlUrl, filesDir: path.resolve(process.cwd(), 'data') });
+  } catch (error) {
+    console.error(`⚠️ ${error.message}`);
+  }
+}
+// Modul lain menunggu sampai data yang benar terpilih.
+if (mysql) {
+  const fresh = isNewDatabase || Boolean(data._meta.sementara);
+  const restored = await mysql.start(data, { fresh, empty: emptyData() });
+  if (restored) {
+    if (!isNewDatabase) fs.copyFileSync(filePath, `${filePath}.sebelum-mysql`);
+    data = withMeta(restored);
+  } else if (fresh && !mysql.status.tersambung) {
+    // Pemasangan baru saat MySQL mati: data lokal boleh diganti isi MySQL pada start berikutnya.
+    data._meta.sementara = true;
+  } else delete data._meta.sementara;
+  flushDatabase();
+}
+mysql?.watch(() => data);
+
+/** Keadaan penyimpanan untuk ditampilkan ke owner. */
+export const databaseStatus = () => (mysql ? { jenis: 'MySQL', ...mysql.status } : { jenis: 'Berkas lokal', aktif: false });
+
+/** Simpan semuanya sebelum bot berhenti. */
+export async function closeDatabase() {
+  flushDatabase();
+  await mysql?.close();
+}
 
 export function flushDatabase() {
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    data._meta.revisi += 1;
     const tmp = `${filePath}.tmp`;
     // File DB berisi data pelanggan: tulis dengan permission ketat (0600).
     fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
     fs.chmodSync(tmp, 0o600);
     fs.renameSync(tmp, filePath);
+    mysql?.changed();
   } catch (error) {
     console.error(`Gagal menyimpan database: ${error.message}`);
   }
@@ -283,6 +325,10 @@ const db = {
 
   getOrder(refId) {
     return data.orders[refId] || null;
+  },
+
+  listOrders() {
+    return Object.values(data.orders);
   },
 
   listUserOrders(jid) {

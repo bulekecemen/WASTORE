@@ -49,7 +49,7 @@ import http from 'node:http';
 import { SekaliPayClient } from './sekalipay.js';
 import { loadPlugins } from './pluginLoader.js';
 import { cleanupSessions, getSession } from './state.js';
-import db, { acquireProcessLock, flushDatabase } from './db.js';
+import db, { acquireProcessLock, closeDatabase } from './db.js';
 import { createNotifier } from './notifier.js';
 import {
   isViewOnceContent,
@@ -952,8 +952,11 @@ try {
 process.on('exit', () => processLock?.release());
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
-    flushDatabase();
+  let stopping = false;
+  process.on(signal, async () => {
+    if (stopping) return;
+    stopping = true;
+    await closeDatabase();
     processLock?.release();
     logger.info('Bot dihentikan.');
     process.exit(0);
