@@ -122,7 +122,7 @@ const formLupa = (berhasil, belumAda) => duaLangkah({
   berhasil: (data) => { berhasil(data); pesan('Kata sandi diganti. Perangkat lain sudah dikeluarkan.'); }
 });
 
-const CARA = [['kode', 'Kode WhatsApp'], ['sandi', 'Kata sandi'], ['daftar', 'Daftar']];
+const CARA = [['kode', 'Kode WhatsApp'], ['sandi', 'Masuk'], ['daftar', 'Daftar']];
 
 export function halamanMasuk(berhasil, alasan = '') {
   const cara = el('div', { className: 'susun' });
@@ -160,7 +160,7 @@ export function halamanMasuk(berhasil, alasan = '') {
   return el('div', { className: 'ruang' }, el('div', { className: 'pintu' },
     el('div', { className: 'susun polos-isi' }, judul, PESAN_MASUK[alasan] && catatan(PESAN_MASUK[alasan], 'perlu'), tab, cara,
       INFO.google && el('a', { className: 'tombol polos google', href: '/auth/google' }, gambarSvg(LOGO_GOOGLE, 'currentColor'), 'Lanjutkan dengan Google'),
-      teks('p', 'Kode WhatsApp dan kata sandi hanya untuk yang sudah punya akun. Belum punya? Pilih Daftar.'),
+      teks('p', 'Masuk hanya untuk yang sudah punya akun. Belum punya? Pilih Daftar.'),
       catatan('Nomor yang dijadikan bot tertaut ke server seperti WhatsApp Web. Server bisa membaca dan mengirim pesan dari nomor itu, dan WhatsApp bisa memblokirnya. Pakai nomor cadangan. Tautannya bisa diputus kapan saja dari Perangkat Tertaut.')),
     el('img', { className: 'hias', src: '/gambar', alt: '' })));
 }
