@@ -40,6 +40,22 @@ export async function admin() {
       item.gambar ? el('a', { href: `/api/admin/bukti?id=${item.id}`, target: '_blank' }, el('img', { className: 'qr', alt: `Bukti ${item.id}`, src: `/api/admin/bukti?id=${item.id}` })) : teks('p', 'Bukti berupa dokumen. Buka di chat WhatsApp.'),
       el('p', {}, teks('b', item.harga), ` ${item.paket} untuk ${item.nomor}`, el('br'), teks('small', item.id)),
       baris(tombol('Terima', (b) => kirim(b, 'terima', { id: item.id }, 'Pembayaran diterima.'), ''), tombol('Tolak', (b) => confirm(`Tolak pembayaran ${item.id}?`) && kirim(b, 'tolak', { id: item.id }, 'Pembayaran ditolak.'), 'bahaya'))))) : teks('p', 'Tidak ada bukti yang perlu diperiksa.'));
+  const kartuCasaku = (casaku) => {
+    const pilih = isian('casaku-aplikasi', 'Aplikasi penerima uang', { tag: 'select' }, 'Aplikasi yang memiliki QRIS-mu dan terpasang di HP.');
+    pilih.querySelector('select').append(...casaku.pilihan.map(([id, nama]) => el('option', { value: id, textContent: nama, selected: id === casaku.aplikasi })));
+    const tersimpan = (ada) => (ada ? 'Sudah tersimpan. Kosongkan bila tidak diganti.' : 'Ada di halaman API Keys di casaku.id.');
+    return el('form', { className: 'panel', onsubmit: (event) => { event.preventDefault(); const f = event.target; void kirim(event.submitter, 'casaku', { lisensi: nilai(f, 'casaku-lisensi'), qrId: nilai(f, 'casaku-qr'), aplikasi: nilai(f, 'casaku-aplikasi'), rahasia: nilai(f, 'casaku-rahasia') }, 'Casaku aktif. Tagihan baru memakai QRIS-mu.'); } },
+      el('div', { className: 'baris ujung' }, teks('h2', 'Pembayaran Casaku'), tanda(casaku.aktif ? 'Dipakai' : 'Tidak dipakai', casaku.aktif ? 'nyala' : '')),
+      teks('p', 'Pembeli membayar ke QRIS milikmu sendiri dan uangnya langsung masuk ke aplikasimu. Saldo penyedia harus kamu isi sendiri, karena pesanan topup tetap memotong saldo itu.'),
+      catatan('HP dengan aplikasi Casaku harus selalu menyala dan tersambung internet. Kalau mati, pembayaran tidak terdeteksi.', 'perlu'),
+      isianSandi('casaku-lisensi', 'License Key', { required: !casaku.punyaLisensi, autocomplete: 'off', maxLength: 300 }, tersimpan(casaku.punyaLisensi)),
+      isian('casaku-qr', 'ID QRIS', { required: true, value: casaku.qrId, maxLength: 64, autocomplete: 'off', autocapitalize: 'none' }, 'Ada di halaman QRIS Saya di casaku.id.'), pilih,
+      isianSandi('casaku-rahasia', 'Webhook Secret', { required: false, autocomplete: 'off', maxLength: 300 }, `${tersimpan(casaku.punyaRahasia)} Boleh menyusul, pembayaran tetap dicek berkala.`),
+      casaku.alamat && el('div', {}, teks('b', 'Alamat webhook untuk ditempel di Casaku'), teks('p', casaku.alamat, 'token')),
+      casaku.webhook > 0 && teks('small', `Kabar pembayaran terakhir ${waktu(casaku.webhook)}.`),
+      baris(teks('button', casaku.aktif ? 'Simpan' : 'Simpan dan pakai'), casaku.punyaLisensi && tombol('Cek sambungan', (b) => kirim(b, 'casaku-cek', {}, 'Casaku dan HP pendeteksi menjawab.')),
+        casaku.aktif && tombol('Berhenti memakai', (b) => confirm('Kembali memakai QRIS penyedia? Tagihan Casaku yang sudah dibuat tetap diperiksa.') && kirim(b, 'casaku-mati', {}, 'Kembali memakai QRIS penyedia.'))));
+  };
   const kartuWebhook = (hook) => {
     const pasang = (tulisan, ganti, utama) => tombol(tulisan, (b) => (!ganti || confirm(`Ganti webhook ${hook.bentrok} dengan alamat web ini? Aplikasi yang memakai alamat lama tidak akan dikabari lagi.`)) && kirim(b, 'webhook', { ganti }, hasil), utama ? '' : 'polos');
     const siap = hook.dipasang > 0;
@@ -75,7 +91,7 @@ export async function admin() {
     Ringkasan: () => [semua.database.masalah && catatan(`MySQL belum tersambung: ${semua.database.masalah}. Data tetap aman di berkas server.`, 'perlu'), el('div', { className: 'empat' }, angka(`${semua.ringkas.menyala} / ${semua.ringkas.batas}`, 'Bot menyala'), angka(semua.akun.length, 'Akun web'), angka(semua.ringkas.bulan, 'Pemasukan 30 hari'), angka(semua.ringkas.semua, 'Total pemasukan')),
       el('div', { className: 'dua' }, panel(teks('h2', 'Perintah 7 hari'), grafik(semua.harian, (hari) => hari.perintah)), panel(teks('h2', 'Akun baru 7 hari'), grafik(semua.harian, (hari) => hari.akun))),
       panel(teks('h2', 'Penyimpanan data'), el('p', {}, teks('b', semua.database.jenis), semua.database.tersambung ? `, tersambung ke ${semua.database.alamat}${semua.database.terakhir ? `. Terakhir disimpan ${waktu(semua.database.terakhir)}` : ''}.` : semua.database.aktif ? ', belum tersambung.' : '. Data disimpan di berkas data/db.json di server bot.'))],
-    Pembayaran: () => [kartuTunggu(), semua.webhook && kartuWebhook(semua.webhook)],
+    Pembayaran: () => [kartuTunggu(), semua.casaku && kartuCasaku(semua.casaku), semua.webhook && kartuWebhook(semua.webhook)],
     Bot: () => panel(tabel(['Bot', 'Nomor', 'Pemilik', 'Paket', 'Aktif sampai', 'Status', 'Aksi'], semua.bot.map((item) => [item.nama, item.nomor, item.pemilik, item.paket || '-', item.sampai ? waktu(item.sampai) : '-', tanda(item.menyala ? 'Menyala' : item.aktif ? 'Tidak tersambung' : 'Mati', item.menyala ? 'nyala' : ''),
       !semua.owner ? '-' : item.aktif ? tombol('Hentikan', (b) => confirm(`Hentikan ${item.nama} (${item.nomor})?`) && kirim(b, 'hentikan', { nomor: item.nomor }, 'Bot dihentikan.'), 'teks') : item.sampai > Date.now() ? tombol('Nyalakan', (b) => kirim(b, 'nyalakan', { nomor: item.nomor }, 'Bot dinyalakan.'), 'teks') : '-']), 'Belum ada bot.')),
     Pengguna: () => panel(tabel(['Akun', 'Nomor', 'Peran', 'Terakhir masuk', 'Aksi'], semua.akun.map((item) => [item.nama ? `${item.nama}${item.username ? ` (@${item.username})` : ''}` : item.username || item.email || 'Tanpa nama', item.nomor || 'Belum ada', tanda(item.diblokir ? 'Diblokir' : { owner: 'Owner', admin: 'Admin', user: 'User' }[item.peran], item.diblokir ? 'salah' : item.peran === 'user' ? '' : 'nyala'), item.masuk ? waktu(item.masuk) : '-',

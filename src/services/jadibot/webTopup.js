@@ -11,7 +11,7 @@ import { unwrapData } from '../../sekalipay.js';
 import { applyFieldValue, getFormRequirements, parseFieldInput } from '../catalogForm.js';
 import { groupByCategory, groupCatalog } from '../catalogGroups.js';
 import { orderSnapshot } from '../orderService.js';
-import { ensurePoller, fetchActiveChannels, tryFetchTransaction } from '../paymentService.js';
+import { ensurePoller, fetchActiveChannels, supplierCanFill, tryFetchTransaction } from '../paymentService.js';
 import { getPaymentGateway } from '../paymentGateway.js';
 import { sniffProof } from './bukti.js';
 import { getJadibotRuntime } from './runtime.js';
@@ -144,6 +144,7 @@ export function createTopupWeb({ now, logger = null, allowInvoice, qrImage, logo
       if (same) return { ...list(number), baru: same.topupRefId };
       if (ownBills(number).filter(isOpen).length >= MAX_OPEN) throw new WebError(`Masih ada ${MAX_OPEN} tagihan yang belum dibayar. Bayar atau batalkan dulu.`);
       const channel = await channelFor(api, order.orderPrice);
+      if (!(await supplierCanFill(api, order.orderPrice, logger))) throw new WebError('Toko sedang mengisi ulang stok. Coba lagi beberapa saat.', 503);
       if (!allowInvoice(number)) throw new WebError('Terlalu banyak tagihan dibuat. Coba lagi dalam satu jam.', 429);
 
       const refId = makeRefId('TP');
@@ -158,14 +159,15 @@ export function createTopupWeb({ now, logger = null, allowInvoice, qrImage, logo
       const data = unwrapData(response);
       const qrLink = safeLink(data.qr_link);
       const paymentLink = safeLink(data.payment_link || data.payment_url);
-      if (!qrLink && !paymentLink) throw new WebError('QRIS gagal dibuat. Coba lagi.', 502);
+      const qrString = String(data.qr_string || '');
+      if (!qrLink && !paymentLink && !qrString) throw new WebError('QRIS gagal dibuat. Coba lagi.', 502);
       const at = now();
       const ends = new Date(data.expired_at || data.expires_at || NaN).getTime();
       const record = {
         topupRefId: data.ref_id || refId,
         jid: jidOf(number),
         web: true,
-        invoice: { qrLink, paymentLink },
+        invoice: { qrLink, paymentLink, qrString },
         orderSnapshot: orderSnapshot(order),
         mode: 'customer_topup',
         need: order.orderPrice,

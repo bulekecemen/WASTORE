@@ -16,7 +16,8 @@ import { sendReceipt } from './receipt.js';
 import { toUserMessage } from '../errors.js';
 import { estimateTotal, formatTopup, formatTransaction, getRequirements, isOrderTerminal, isTopupTerminal } from '../order.js';
 import { estimateInvoiceAmount, isPostpaidProduct } from './catalogForm.js';
-import { orderMoney, roundUp } from './hargaJual.js';
+import { CASAKU_CHANNEL, casakuActive, casakuChannel, getBill, isCasakuBill, setBillChecker } from './casaku.js';
+import { getMargin, orderMoney, roundUp } from './hargaJual.js';
 import { renderQrPng } from './qrImage.js';
 import { orderFromSnapshot, orderSnapshot, submitOrder } from './orderService.js';
 import { getPaymentGateway } from './paymentGateway.js';
@@ -139,7 +140,9 @@ export async function sendPaymentQr(ctx, data = {}, options = {}) {
   // QR dan tombol dikirim dalam SATU pesan (gambar header + tombol) agar tidak dianggap spam.
   let image = null;
   try {
-    if (qrLink) {
+    if (data.qr_string) {
+      image = renderQrPng(String(data.qr_string), { width: config.payment.qrImageWidth, margin: 4 });
+    } else if (qrLink) {
       image = { url: qrLink };
     } else if (link) {
       // Renderer PNG murni JS (tanpa canvas/modul native) agar jalan di Termux.
@@ -215,6 +218,7 @@ export async function fetchChannels(api) {
 }
 
 export async function fetchActiveChannels(api) {
+  if (casakuActive()) return [casakuChannel()];
   const channels = await fetchChannels(api);
   return channels.filter((channel) => channel.status === 'on');
 }
@@ -386,6 +390,31 @@ async function fetchFinalOrderPrice(ctx, order = {}) {
   return { itemId, unitPrice, total };
 }
 
+let lastLowBalance = 0;
+/**
+ * Dengan Casaku, uang pembeli tidak mengisi saldo penyedia. Saldo dicek sebelum tagihan dibuat, termasuk untuk
+ * tagihan lain yang belum selesai, supaya tidak ada yang membayar untuk pesanan yang tidak bisa diproses.
+ */
+export async function supplierCanFill(api, price, logger = null) {
+  if (!casakuActive()) return true;
+  let balance = null;
+  try {
+    balance = extractBalance(await api.balance());
+  } catch (error) {
+    logger?.warn?.({ code: error?.code }, 'Saldo penyedia gagal dicek');
+  }
+  if (balance === null) return false;
+  const cost = (value) => Number(value || 0) / (1 + getMargin() / 100);
+  const waiting = db.listPendingPurchases().filter((item) => item.channel === CASAKU_CHANNEL && (item.status === 'paid' || (item.status === 'pending' && Number(item.expiresAt) > Date.now())));
+  const needed = cost(price) + waiting.reduce((sum, item) => sum + cost(item.orderPrice), 0);
+  if (balance >= needed) return true;
+  if (Date.now() - lastLowBalance > 30 * 60_000) {
+    lastLowBalance = Date.now();
+    notifyOwners(api, activeSock(), logger, `⚠️ Saldo penyedia tinggal ${formatRupiah(balance)}, tidak cukup untuk pesanan baru. Toko menolak pembayaran sampai saldonya diisi.`);
+  }
+  return false;
+}
+
 export async function selectChannelForOrder(ctx, order, service) {
   rememberRuntime(ctx);
   const key = orderKey(userJidOf(ctx));
@@ -444,6 +473,11 @@ export async function selectChannelForOrder(ctx, order, service) {
       )}). Pilih channel lain atau hubungi admin.`
     );
     await showChannelPicker(ctx, order, flow);
+    return false;
+  }
+
+  if (!(await supplierCanFill(ctx.api, orderPrice, ctx.logger))) {
+    await ctx.sendText('Toko sedang mengisi ulang stok. Coba lagi beberapa saat, belum ada pembayaran yang dibuat.');
     return false;
   }
 
@@ -606,6 +640,21 @@ export function stopPoller() {
   pollTimer = null;
 }
 
+/** Periksa satu tagihan sekarang juga, misalnya karena ada kabar lunas dari Casaku. */
+async function checkBillNow(refId) {
+  const record = db.getPendingPurchase(refId);
+  if (record && ['pending', 'cancel_requested', 'paid'].includes(record.status)) {
+    const sock = activeSock();
+    if (sock) await processPendingRecord(record, { api: runtime.api, sock, logger: runtime.logger });
+    return;
+  }
+  if (!db.findJbOrderByRef(refId)) return;
+  const [{ pollPendingJbOrders }, { getJadibotRuntime }] = await Promise.all([import('./jadibot/payment.js'), import('./jadibot/runtime.js')]);
+  const jadibot = getJadibotRuntime();
+  await pollPendingJbOrders({ api: jadibot?.api || runtime.api, manager: jadibot?.manager, logger: runtime.logger });
+}
+setBillChecker(checkBillNow);
+
 export async function pollPendingPayments({
   force = false,
   api = runtime.api,
@@ -637,7 +686,8 @@ async function processPendingRecord(record, { api, sock, logger }) {
     return;
   }
 
-  if (record.expiresAt && now > Number(record.expiresAt)) {
+  // Pembayaran di detik terakhir baru terbaca sesudahnya, jadi tagihan Casaku ditunggu sebentar lagi.
+  if (record.expiresAt && now > Number(record.expiresAt) + (record.channel === CASAKU_CHANNEL ? 2 * 60_000 : 0)) {
     await expirePendingRecord(record, { api, sock, logger, userCtx });
     return;
   }
@@ -822,6 +872,15 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
   const mode = record.mode || 'reseller_balance';
   const key = orderKey(record.jid);
 
+  // Pesanan Casaku yang menunggu saldo: cukup cek saldonya, tanpa mengganggu sesi chat pembeli.
+  if (record.waitingBalance) {
+    const balance = await api.balance().then(extractBalance, () => null);
+    if (balance === null || balance < orderPrice / (1 + getMargin() / 100)) {
+      db.updatePendingPurchase(record.topupRefId, { status: 'paid', nextPollAt: Date.now() + 60_000 });
+      return;
+    }
+  }
+
   let availableBalance = null;
   const shouldCheckBalance =
     mode === 'reseller_topup' || mode === 'addinvoice' || !config.payment.auto.customerTopup.requirePriceCoverOrder;
@@ -930,6 +989,17 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
     clearSession(key);
   } catch (error) {
     const code = String(error?.code || '');
+    if (code === 'BALANCE_IS_INSUFFICIENT' && isCasakuBill(record.topupRefId)) {
+      // Pembeli sudah lunas. Jangan ditagih lagi; pesanannya diproses sendiri setelah owner mengisi saldo.
+      const first = !record.waitingBalance;
+      db.updatePendingPurchase(record.topupRefId, { status: 'paid', waitingBalance: true, orderRefId: order.refId, nextPollAt: Date.now() + 60_000 });
+      clearSession(key);
+      if (first) {
+        await notifyUser(userCtx, { title: '✅ Pembayaran Diterima', body: `Pembayaran *${record.topupRefId}* sudah masuk. Pesananmu masuk antrean dan hasilnya dikirim ke chat ini. Kamu tidak perlu membayar lagi.` });
+        notifyOwners(api, sock, logger, `⚠️ *Saldo penyedia kurang*\n\nPembayaran ${record.topupRefId} (${formatRupiah(orderPrice)}) dari ${record.jid.split('@')[0]} sudah lunas, tetapi saldonya tidak cukup untuk memproses pesanan. Isi saldo penyedia; pesanannya diproses otomatis.`);
+      }
+      return;
+    }
     if (code === 'BALANCE_IS_INSUFFICIENT') {
       db.updatePendingPurchase(record.topupRefId, { status: 'paid_but_insufficient' });
       updateSession(
@@ -1182,7 +1252,7 @@ export async function notifyOrderSuccess(ctx, order, result) {
 export async function checkPaymentByRef(ctx, refId) {
   rememberRuntime(ctx);
   const record = db.getPendingPurchase(refId);
-  const response = await ctx.api.transaction(refId);
+  const response = await getBill(ctx.api, refId);
   const data = unwrapData(response);
   const status = lower(data.status || 'pending');
 

@@ -23,6 +23,7 @@ import { topupReady } from './webTopup.js';
 import { webUrl } from './alamatWeb.js';
 import { getJadibotRuntime } from './runtime.js';
 import { toUserMessage } from '../../errors.js';
+import { CASAKU_APPS, CASAKU_WEBHOOK_PATH, casakuRequest, readCasaku, writeCasaku } from '../casaku.js';
 import { WEBHOOK_PATH, installWebhook, noteFailure, readWebhook, saveSecret, testWebhook } from '../webhookPesanan.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -66,7 +67,7 @@ export async function redeemVoucher({ manager, account, ownerJid, number, code, 
 }
 
 /** Aksi yang hanya boleh dilakukan owner; sisanya boleh admin. */
-const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'untung', 'voucher', 'hapus-voucher', 'peran', 'maintenance', 'tutup', 'cadangan', 'cadangan-otomatis', 'audit', 'webhook', 'webhook-uji', 'webhook-kunci']);
+const OWNER_ONLY = new Set(['hentikan', 'nyalakan', 'harga', 'untung', 'voucher', 'hapus-voucher', 'peran', 'maintenance', 'tutup', 'cadangan', 'cadangan-otomatis', 'audit', 'webhook', 'webhook-uji', 'webhook-kunci', 'casaku', 'casaku-mati', 'casaku-cek']);
 const ANNOUNCE_DELAY_MS = 4000;
 const DONE = new Set(['completed', 'success', 'paid', 'done']);
 const mask = (value) => String(value || '').replace(/^(\d{4})\d+(\d{4})$/, '$1****$2');
@@ -120,6 +121,7 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
       owner,
       perawatan: { pesan: maintenance, tutup: [...menu.map((key) => ({ nama: `menu ${key}`, label: `Menu ${key}` })), ...fitur.map((key) => ({ nama: key, label: `Fitur ${key}` }))] },
       cadangan: autoBackup(),
+      casaku: owner ? casakuView() : null,
       webhook: owner && topupReady() ? webhookView() : null,
       keamanan: owner && security ? security.view() : null,
       untung: owner && topupReady() ? { persen: getMargin(), bulan: formatRupiah(profitSince(at - 30 * 86_400_000)) } : null,
@@ -251,6 +253,20 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
         throw new WebError(`Cadangan gagal dikirim: ${String(error.message).slice(0, 160)}`, 502);
       }
     },
+    async casaku({ lisensi, qrId, aplikasi, rahasia }) {
+      const old = readCasaku();
+      const text = (value) => String(value || '').trim();
+      // Kolom kunci yang dikosongkan berarti kunci lama tetap dipakai.
+      const next = { lisensi: text(lisensi) || old.lisensi, rahasia: text(rahasia) || old.rahasia, qrId: text(qrId), aplikasi: text(aplikasi) };
+      for (const [key, name] of [['lisensi', 'License Key'], ['rahasia', 'Webhook Secret']]) if (next[key] && !/^[\x21-\x7e]{8,300}$/.test(next[key])) throw new WebError(`${name} tidak valid. Salin ulang tanpa spasi.`);
+      if (!next.lisensi) throw new WebError('License Key wajib diisi.');
+      if (!/^[\w-]{8,64}$/.test(next.qrId)) throw new WebError('ID QRIS tidak valid. Salin dari halaman QRIS Saya di Casaku.');
+      if (!CASAKU_APPS.some(([id]) => id === next.aplikasi)) throw new WebError('Pilih aplikasi penerima uangnya.');
+      await checkCasaku(next);
+      writeCasaku({ ...next, aktif: true });
+    },
+    'casaku-mati': () => void writeCasaku({ aktif: false }),
+    'casaku-cek': () => checkCasaku(readCasaku(), true),
     async webhook({ ganti }) {
       const base = webUrl();
       if (!base.startsWith('https://')) throw new WebError('Alamat web belum memakai HTTPS. Buka web lewat domain https, masuk sekali, lalu coba lagi.');
@@ -279,6 +295,20 @@ export function createAdminWeb({ manager, accounts, now, security = null, getSoc
     }
   };
 
+  function casakuView() {
+    const { lisensi, rahasia, ...state } = readCasaku();
+    return { ...state, punyaLisensi: Boolean(lisensi), punyaRahasia: Boolean(rahasia), pilihan: CASAKU_APPS, alamat: webUrl() ? `${webUrl()}${CASAKU_WEBHOOK_PATH}` : '' };
+  }
+  /** Kunci dicoba ke Casaku sebelum dipakai. `device` ikut memeriksa HP pendeteksi pembayaran. */
+  async function checkCasaku(state, device = false) {
+    try {
+      await casakuRequest('/api/profile', null, state);
+      if (device) await casakuRequest('/api/device/check', null, state);
+    } catch (error) {
+      if (['TIMEOUT', 'NETWORK_ERROR'].includes(error?.code)) throw new WebError('Casaku tidak bisa dihubungi. Coba lagi sebentar.', 502);
+      throw new WebError(`Casaku menolak: ${error.message}`, 502);
+    }
+  }
   function webhookView() {
     const { secret: _secret, ...state } = readWebhook();
     return { ...state, alamat: webUrl() ? `${webUrl()}${WEBHOOK_PATH}` : '' };

@@ -16,6 +16,7 @@ import { MAIN_BOT, runInScope } from '../scope.js';
 import { TEMA, sampleChampions } from '../kartuJuara.js';
 import { createLogos } from '../logoProduk.js';
 import { renderQrPng } from '../qrImage.js';
+import { CASAKU_WEBHOOK_PATH, receiveCasaku } from '../casaku.js';
 import { WEBHOOK_PATH, receiveWebhook } from '../webhookPesanan.js';
 import { PROOF_MAX_BYTES, saveProof, sendProofToOwners, sniffProof } from './bukti.js';
 import { mainPhone, mainRecord, ownsMain, showsMain } from './botUtama.js';
@@ -247,7 +248,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
   const pendingOrder = (record) => {
     const open = db
       .listJbOrders()
-      .filter((item) => item.number === (record.number || record.key) && item.status === 'PENDING' && item.gatewayVia !== 'instance' && (item.method === 'manual' || item.invoice));
+      .filter((item) => item.number === (record.number || record.key) && item.status === 'PENDING' && item.gatewayVia !== 'instance' && (item.method === 'manual' || (item.invoice && !(item.invoice.sampai > 0 && item.invoice.sampai < now()))));
     return open.findLast((item) => item.proofPath) || open.at(-1);
   };
 
@@ -257,9 +258,10 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
   async function paymentQr(item) {
     const cached = qrCache.get(item.id);
     if (cached) return cached;
-    const { qrLink, paymentLink } = item.invoice;
+    const { qrLink, paymentLink, qrString } = item.invoice;
     let image = null;
-    if (safeLink(qrLink)) {
+    if (qrString) image = renderQrPng(qrString, { width: 512 });
+    else if (safeLink(qrLink)) {
       const res = await fetch(qrLink, { signal: AbortSignal.timeout(10_000) });
       if (res.ok && Number(res.headers.get('content-length') || 0) <= PROOF_MAX_BYTES) image = Buffer.from(await res.arrayBuffer());
       if (!image || !sniffProof(image)) throw new WebError('QRIS gagal dimuat. Buka halaman pembayaran atau coba lagi.', 502);
@@ -594,6 +596,10 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
           const image = loadMenuImage();
           return image ? send(200, image, sniffProof(image) || 'application/octet-stream', cache) : send(404, '', 'text/plain');
         }
+      }
+      if (req.method === 'POST' && route === CASAKU_WEBHOOK_PATH) {
+        const result = receiveCasaku((await readBody(req, WEBHOOK_MAX_BYTES)).toString('utf8'), req.headers['x-casaku-signature'], logger);
+        return send(result.status, result.body);
       }
       if (req.method === 'POST' && route === WEBHOOK_PATH) {
         const raw = (await readBody(req, WEBHOOK_MAX_BYTES)).toString('utf8');

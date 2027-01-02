@@ -30,7 +30,7 @@ export async function topup() {
       el('div', { className: 'baris ujung' }, teks('h2', item.menunggu ? `Bayar ${item.bayar}` : item.nama), tanda(item.status, WARNA[item.status] || '')),
       el('p', {}, teks('b', item.menunggu ? item.nama : item.harga), item.jumlah > 1 && ` x ${item.jumlah}`, item.tujuan && `, tujuan ${item.tujuan}`),
       item.menunggu && el('img', { className: 'qr', alt: `QRIS untuk membayar ${item.nama}`, src: `/api/topup/qr?id=${encodeURIComponent(item.id)}` }),
-      item.menunggu && teks('small', `Harga ${item.harga}, selebihnya biaya layanan QRIS. Bayar sebelum ${waktu(item.sampai)}.`),
+      item.menunggu && teks('small', `Harga ${item.harga}, selebihnya biaya layanan atau kode unik. Bayar persis sesuai nominal sebelum ${waktu(item.sampai)}.`),
       !item.menunggu && teks('p', item.status === 'Hubungi admin' ? 'Pembayaranmu sudah masuk, tetapi pesanannya belum berhasil dibuat. Admin sudah dikabari.' : 'Pembayaranmu sudah masuk dan pesanan sedang dibuat.'),
       item.link && el('a', { href: item.link, target: '_blank', rel: 'noopener noreferrer', textContent: 'Buka halaman pembayaran' }),
       teks('small', `ID tagihan: ${item.id}`),
@@ -118,7 +118,7 @@ export async function topup() {
     };
     const tinjau = (isi, item, hasil) => {
       const rinci = [['Produk', hasil.nama], hasil.jumlah > 1 && ['Jumlah', String(hasil.jumlah)], ...item.isian.map((entry) => isi.isian[entry.id] && [entry.label, isi.isian[entry.id]]), hasil.akun && ['Nama akun', hasil.akun], ['Total', hasil.totalTeks]].filter(Boolean);
-      isiToko.replaceChildren(panel(teks('h2', 'Periksa pesanan'), el('ul', { className: 'daftar' }, rinci.map(([label, isiRinci]) => el('li', { className: 'baris ujung' }, teks('span', label), teks('b', isiRinci)))), teks('small', 'Pastikan tujuannya benar. Pesanan yang sudah diproses tidak bisa ditarik. Biaya layanan QRIS ditambahkan di tagihan.'),
+      isiToko.replaceChildren(panel(teks('h2', 'Periksa pesanan'), el('ul', { className: 'daftar' }, rinci.map(([label, isiRinci]) => el('li', { className: 'baris ujung' }, teks('span', label), teks('b', isiRinci)))), teks('small', 'Pastikan tujuannya benar. Pesanan yang sudah diproses tidak bisa ditarik. Biaya layanan atau kode unik kecil ditambahkan di tagihan.'),
         baris(tombol('Buat tagihan QRIS', async (b) => {
           const baru = await jalankan(b, () => api('topup/bayar', { ...isi, total: hasil.total }));
           if (!baru) return;

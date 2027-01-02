@@ -10430,6 +10430,140 @@ await test('panel web 22: webhook pesanan dipasang sekali tekan, tanda tangan di
   }
 });
 
+await test('panel web 23: Casaku mengganti QRIS, saldo penyedia dijaga, dan pesanan menunggu saldo tanpa menagih ulang', async () => {
+  const casaku = await import('../src/services/casaku.js');
+  const pay = await import('../src/services/paymentService.js');
+  const { dbFilePath } = await import('../src/services/backup.js');
+  const { buildDataArchive } = await import('../src/services/cadanganWa.js');
+  const { gunzipSync } = await import('node:zlib');
+  const { getJadibotRuntime, setJadibotRuntime } = await import('../src/services/jadibot/runtime.js');
+  const keyFile = path.join(path.dirname(dbFilePath()), 'casaku.key');
+  const savedRuntime = getJadibotRuntime();
+  const savedKey = config.sekalipay.apiKey;
+  const savedUrl = db.getSetting('jadibot.webUrl');
+  const SECRET = 'whsec-uji-123456';
+  const LICENSE = 'lisensi-uji-123456';
+  const trx = new Map();
+  let deviceOnline = true;
+  casaku.setCasakuFetcher(async (url, options) => {
+    const reply = (status, data, message) => Response.json({ status, data, message }, { status });
+    if (options.headers['x-license-key'] !== LICENSE) return reply(401, null, 'License tidak valid');
+    const body = options.body ? JSON.parse(options.body) : null;
+    if (url.endsWith('/api/profile')) return reply(200, { storeName: 'Uji' });
+    if (url.endsWith('/api/device/check')) return deviceOnline ? reply(200, {}) : reply(403, null, 'Tidak ada perangkat online');
+    if (url.endsWith('/api/generate/v2/qris')) {
+      assert.deepEqual([body.qr_id, body.packageIds, body.useUniqueCode], ['986b2a0a-5c95-4177-9800-02d84a35338e', ['id.dana'], true]);
+      const id = `txn_${trx.size + 1}`;
+      trx.set(id, { transactionId: id, totalAmount: body.amount + 24, status: 'pending' });
+      return reply(200, { ...trx.get(id), originalAmount: body.amount, qr_string: `00020101${id}` });
+    }
+    if (url.endsWith('/check-status')) return reply(200, trx.get(body.transactionId));
+    return reply(404);
+  });
+  let balance = 50_000;
+  const orders = [];
+  const api = {
+    items: async () => [{ id: 501, itemId: 501, price: 20000, stock: null, orderProcess: 'h2h', displayName: 'Diamond', productName: 'Mobile Legends', variantName: 'Diamond', category: 'Game', requiredFields: [{ key: 'target', label: 'User ID', required: true }], raw: {} }],
+    itemDetail: async () => ({ data: { price: 20000 } }),
+    balance: async () => ({ data: { balance } }),
+    channels: async () => { throw new Error('channel penyedia tidak dipakai'); },
+    topupBalance: async () => { throw new Error('QRIS penyedia tidak dipakai'); },
+    transaction: async () => { throw Object.assign(new Error('x'), { code: 'NOT_FOUND', status: 404 }); },
+    createOrder: async (order) => {
+      if (balance < 20000) throw Object.assign(new Error('x'), { code: 'BALANCE_IS_INSUFFICIENT' });
+      balance -= 20000;
+      orders.push(order.refId);
+      return { data: { ref_id: order.refId, status: 'processing' } };
+    }
+  };
+  const sent = [];
+  const sock = { user: { id: '6281100000098@s.whatsapp.net' }, sendMessage: async (jid, content) => { sent.push({ jid, text: JSON.stringify(content) }); return { key: { id: 'x' } }; }, relayMessage: async (jid, content) => { sent.push({ jid, text: JSON.stringify(content) }); return 'x'; } };
+  const web = await openJbWeb();
+  const poll = () => pay.pollPendingPayments({ force: true, api, sock, logger: null });
+  try {
+    config.sekalipay.apiKey = 'uji';
+    db.setSetting('jadibot.webUrl', 'https://toko.test');
+    pay.configurePayment({ api, getSock: () => sock });
+    setJadibotRuntime({ ...savedRuntime, manager: web.manager, api });
+    const owner = web.client('10.0.1.231');
+    await owner.login(config.owner.numbers[0]);
+    const user = web.client('10.0.1.232');
+    await user.login('6287700002232');
+    const form = { lisensi: LICENSE, qrId: '986b2a0a-5c95-4177-9800-02d84a35338e', aplikasi: 'id.dana', rahasia: SECRET };
+    assert.equal((await user('/api/admin/casaku', form)).status, 403);
+    for (const wrong of [{ lisensi: '' }, { lisensi: 'kunci-salah-999' }, { qrId: '../x' }, { aplikasi: 'com.lain' }]) assert.ok((await owner('/api/admin/casaku', { ...form, ...wrong })).status >= 400, JSON.stringify(wrong));
+    assert.equal(casaku.casakuActive(), false, 'kunci yang ditolak tidak mengaktifkan apa pun');
+    const on = await owner('/api/admin/casaku', form);
+    assert.deepEqual([on.status, on.json.casaku.aktif, on.json.casaku.alamat], [200, true, 'https://toko.test/webhook/bayar']);
+    assert.ok(!on.raw.toString().includes(LICENSE) && !on.raw.toString().includes(SECRET), 'kunci tidak dikirim ke halaman');
+    assert.equal(fs.statSync(keyFile).mode & 0o077, 0);
+    assert.ok(!gunzipSync(buildDataArchive({ dir: path.dirname(keyFile) }).buffer).includes(LICENSE), 'kunci tidak ikut cadangan');
+    assert.equal((await owner('/api/admin/casaku', { ...form, lisensi: '', rahasia: '' })).status, 200, 'kunci lama tetap dipakai');
+    deviceOnline = false;
+    assert.match((await owner('/api/admin/casaku-cek', {})).json.error, /Tidak ada perangkat online/);
+
+    const buy = { id: '501', jumlah: 1, isian: { target: '12345' } };
+    const total = (await user('/api/topup/cek', buy)).json.total;
+    const first = (await user('/api/topup/bayar', { ...buy, total })).json;
+    assert.equal(first.tagihan[0].bayar.replace(/\s/g, ''), 'Rp20.024', 'dengan kode unik');
+    const image = await user(`/api/topup/qr?id=${first.baru}`);
+    assert.deepEqual([image.status, image.headers.get('content-type')], [200, 'image/png']);
+
+    // Saldo tinggal cukup untuk tagihan yang sudah terbuka: tagihan baru ditolak sebelum ada yang membayar.
+    balance = 30_000;
+    assert.equal((await user('/api/topup/bayar', { ...buy, isian: { target: '999' }, total })).status, 503);
+    assert.equal(trx.size, 1);
+
+    // Kabar lunas palsu ditolak, kabar asli tetap dicek ulang ke Casaku.
+    const payload = Buffer.from(JSON.stringify({ transactionId: 'txn_1', amount: 20024, status: 'paid' }));
+    const hook = (secret) => web.client('10.0.1.233')('/webhook/bayar', payload, { 'x-casaku-signature': crypto.createHmac('sha256', secret).update(payload).digest('hex') });
+    assert.equal((await hook('palsu-palsu')).status, 401);
+    assert.equal((await hook(SECRET)).status, 200);
+    await sleep(40);
+    assert.equal(orders.length, 0, 'Casaku belum menyatakan lunas');
+
+    // Lunas tetapi saldo terlanjur habis: pembeli tidak ditagih lagi dan pesanannya menunggu.
+    trx.get('txn_1').status = 'paid';
+    balance = 1000;
+    await hook(SECRET);
+    await sleep(60);
+    await poll();
+    const waiting = db.getPendingPurchase(first.baru);
+    assert.deepEqual([orders.length, waiting.status, waiting.waitingBalance], [0, 'paid', true]);
+    const mine = sent.filter((item) => item.jid.startsWith('6287700002232'));
+    assert.equal(mine.length, 1);
+    assert.match(mine[0].text, /tidak perlu membayar lagi/);
+    assert.equal(sent.filter((item) => /Saldo penyedia kurang/.test(item.text)).length, config.owner.numbers.length);
+    balance = 25_000;
+    await poll();
+    await poll();
+    assert.deepEqual([orders.length, balance, db.getPendingPurchase(first.baru)], [1, 5000, null], 'diproses sekali setelah saldo terisi');
+
+    // Paket jadibot memakai QRIS yang sama.
+    db.setJbInstance('6287700002234', { ownerJid: '6287700002232@s.whatsapp.net', number: '6287700002234', status: 'EXPIRED', expiresAt: 1 });
+    const plan = (await user('/api/bot')).json && config.jadibot && (await import('../src/services/jadibot/payment.js')).jbPlans()[0];
+    assert.equal((await user('/api/pesan', { nomor: '6287700002234', paket: plan.id, metode: 'auto' })).status, 200);
+    assert.equal((await user('/api/qris?nomor=6287700002234')).headers.get('content-type'), 'image/png');
+    trx.get('txn_2').status = 'paid';
+    const { pollPendingJbOrders } = await import('../src/services/jadibot/payment.js');
+    await pollPendingJbOrders({ api, manager: web.manager });
+    assert.equal(db.listJbOrders().findLast((item) => item.number === '6287700002234').status, 'PAID');
+
+    assert.equal((await owner('/api/admin/casaku-mati', {})).json.casaku.aktif, false);
+    assert.equal(casaku.isCasakuBill(first.baru), true, 'tagihan lama tetap dikenali');
+  } finally {
+    pay.stopPoller();
+    fs.rmSync(keyFile, { force: true });
+    casaku.setCasakuFetcher(null);
+    config.sekalipay.apiKey = savedKey;
+    db.setSetting('jadibot.webUrl', savedUrl);
+    db.setSetting('casaku.tagihan', null);
+    for (const record of db.listPendingPurchases()) if (record.web) db.deletePendingPurchase(record.topupRefId);
+    await web.close();
+    setJadibotRuntime(savedRuntime);
+  }
+});
+
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
   assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
   for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');

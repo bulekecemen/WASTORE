@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import config from '../../config.js';
 import db from '../db.js';
 import { unwrapData } from '../sekalipay.js';
+import { createBill, getBill } from './casaku.js';
 
 /**
  * Abstraksi payment gateway agar mudah diganti (SekaliPay saldo, Midtrans, Xendit, Duitku, dll).
@@ -48,12 +49,12 @@ export class SekaliPayBalanceGateway {
   }
 
   async createInvoice({ refId, amount, channel, metadata } = {}) {
-    const response = await this.api.topupBalance({ refId, code: channel, amount: Number(amount) });
+    const response = await createBill(this.api, { refId, code: channel, amount: Number(amount) });
     return { ...normalizeInvoice(response, refId), metadata: metadata || null, raw: response };
   }
 
   async getInvoice(refId) {
-    const response = await this.api.transaction(refId);
+    const response = await getBill(this.api, refId);
     return { ...normalizeInvoice(response, refId), raw: response };
   }
 

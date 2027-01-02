@@ -389,7 +389,7 @@ export function formatTopup(payload, { title = '💳 *Top Up Saldo*' } = {}) {
   if (data.qr_link) lines.push(`📱 QR: ${data.qr_link}`);
   const expiry = data.expired_at || data.expires_at;
   if (expiry) lines.push(`⏰ Berlaku sampai: ${formatDateTimeLoose(expiry)}`);
-  if (!paymentLink && !data.qr_link && !isTopupTerminal(status)) {
+  if (!paymentLink && !data.qr_link && !data.qr_string && !isTopupTerminal(status)) {
     lines.push('', 'Link pembayaran belum tersedia. Tekan *Cek Status* beberapa saat lagi.');
   }
 

@@ -1,3 +1,4 @@
+import { getBill } from '../services/casaku.js';
 import config from '../../config.js';
 import { isOwner, sendTextWithButtons, truncate, formatRupiah, userJidOf, loadMenuImage } from '../helpers.js';
 import { menuFrame } from '../services/menuFrame.js';
@@ -133,7 +134,7 @@ export default {
     }
 
     try {
-      const response = await ctx.api.transaction(refId);
+      const response = await getBill(ctx.api, refId);
       const previousStatus = record?.lastStatus || record?.status || null;
       const updated = refreshStoredRecord(response, record || { refId, jid: userJidOf(ctx) });
 

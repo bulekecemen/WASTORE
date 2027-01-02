@@ -10,6 +10,7 @@ import { getJadibotRuntime } from './runtime.js';
 import { runInScope } from '../scope.js';
 import { unwrapData } from '../../sekalipay.js';
 import { verifyWebhookSignature } from '../paymentGateway.js';
+import { casakuActive, createBill, getBill } from '../casaku.js';
 
 export const DAY_MS = 86_400_000;
 const PENDING_ORDER_TTL_MS = 24 * 3_600_000;
@@ -21,7 +22,7 @@ const FLOW_HARI = new Set([3, 1]);
 export const AUTO_UNAVAILABLE_ERROR = 'Pembayaran otomatis belum tersedia. Pilih transfer manual.';
 
 /** Pembayaran otomatis hanya ditawarkan bila gateway bot utama sudah diatur. */
-export const autoPaymentReady = () => Boolean(config.sekalipay.apiKey);
+export const autoPaymentReady = () => Boolean(config.sekalipay.apiKey) || casakuActive();
 
 // Harga diatur bot utama, jadi dibaca tanpa scope walau dipanggil dari chat jadibot.
 const mainSetting = (key) => runInScope(null, () => db.getSetting(key));
@@ -98,7 +99,7 @@ async function createAutoInvoice(order, api) {
   // Pesan aman: detail error gateway (bisa memuat data merchant) tidak pernah masuk chat.
   const safeError = () => 'Gagal membuat tagihan otomatis. Coba lagi atau pilih pembayaran manual.';
   try {
-    const response = await api.topupBalance({
+    const response = await createBill(api, {
       refId,
       code: config.jadibot.autoChannel,
       amount: order.harga
@@ -109,7 +110,7 @@ async function createAutoInvoice(order, api) {
     const paymentLink = data.payment_link || data.payment_url || null;
     db.updateJbOrder(order.id, {
       payment_ref: paymentRef,
-      invoice: { qrLink, paymentLink, invoice: data.invoice || null },
+      invoice: { qrLink, paymentLink, qrString: data.qr_string || '', sampai: data.qr_string ? new Date(data.expired_at).getTime() : 0, invoice: data.invoice || null },
       invoiceError: ''
     });
     return { ok: true, paymentRef, qrLink, paymentLink, data };
@@ -120,14 +121,14 @@ async function createAutoInvoice(order, api) {
       typeof api.transaction === 'function'
     ) {
       try {
-        const existing = await api.transaction(refId);
+        const existing = await getBill(api, refId);
         const data = unwrapData(existing);
         if (data && (data.ref_id || data.invoice || data.status)) {
           const qrLink = data.qr_link || null;
           const paymentLink = data.payment_link || data.payment_url || null;
           db.updateJbOrder(order.id, {
             payment_ref: data.ref_id || refId,
-            invoice: { qrLink, paymentLink, invoice: data.invoice || null },
+            invoice: { qrLink, paymentLink, qrString: data.qr_string || '', sampai: data.qr_string ? new Date(data.expired_at).getTime() : 0, invoice: data.invoice || null },
             invoiceError: ''
           });
           return { ok: true, paymentRef: data.ref_id || refId, qrLink, paymentLink, data, recovered: true };
@@ -155,7 +156,7 @@ async function verifyPaidAmount(event, order, api) {
   }
   if (api && typeof api.transaction === 'function' && order.payment_ref) {
     try {
-      const data = unwrapData(await api.transaction(order.payment_ref));
+      const data = unwrapData(await getBill(api, order.payment_ref));
       const status = String(data.status || '').toLowerCase();
       if (!PAID_STATUSES.has(status)) return false;
       const apiPrice = toNum(data.price);
@@ -432,7 +433,7 @@ export async function pollPendingJbOrders({ api, manager, logger, now = Date.now
     if (typeof api?.transaction !== 'function') break;
     checked += 1;
     try {
-      const response = await api.transaction(order.payment_ref);
+      const response = await getBill(api, order.payment_ref);
       const data = unwrapData(response);
       const status = String(data.status || '').toLowerCase();
       if (!PAID_STATUSES.has(status)) continue;
