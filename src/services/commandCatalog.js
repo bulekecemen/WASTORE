@@ -1,3 +1,5 @@
+import config from '../../config.js';
+
 /** Daftar perintah bot untuk fitur carifitur (pencarian nama/keterangan). */
 
 export const COMMAND_CATALOG = [
@@ -32,6 +34,19 @@ export const COMMAND_CATALOG = [
   { cmd: 'play', desc: 'Cari lagu YouTube dan kirim audionya' },
   { cmd: 'tiktok', desc: 'Unduh video/foto TikTok dari link' },
   { cmd: 'ai', desc: 'Tanya AI' },
+  ...(config.diezy.apiKey
+    ? [
+        { cmd: 'gemini', desc: 'Tanya Gemini' },
+        { cmd: 'atomesus', desc: 'Tanya Atomesus' },
+        { cmd: 'flux', desc: 'Buat gambar dengan AI' },
+        { cmd: 'aivideo', desc: 'Buat video dengan AI' },
+        { cmd: 'veo', desc: 'Foto jadi video dengan perintah' },
+        { cmd: 'gerakfoto', desc: 'Foto jadi video pendek' },
+        { cmd: 'deepl', desc: 'Terjemahkan teks' },
+        { cmd: 'suara', desc: 'Teks jadi suara' },
+        { cmd: 'fakewa', desc: 'Stiker chat WhatsApp tiruan' }
+      ]
+    : []),
   { cmd: 'kerangajaib', desc: 'Tanya kerang ajaib (hiburan)' },
   { cmd: 'cekjodoh', desc: 'Cek persentase jodoh (hiburan)' },
   { cmd: 'cekhodam', desc: 'Cek hodam nama (hiburan)' },

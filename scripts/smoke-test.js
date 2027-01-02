@@ -10869,6 +10869,96 @@ await test('panel web 25: temuan dokumentasi penyedia: tipe produk, kode galat, 
   }
 });
 
+await test('diezy: perintah AI hanya aktif dengan kunci, kunci tidak bocor, dan versi lama jadi cadangan', async () => {
+  const { default: plugin, jobs } = await import('../src/plugins/diezy.js');
+  const { setDiezyFetcher } = await import('../src/services/diezy.js');
+  const { FEATURE_GROUPS } = await import('../src/plugins/menu.js');
+  const { COMMAND_CATALOG } = await import('../src/services/commandCatalog.js');
+  const shown = new Set([...FEATURE_GROUPS.flatMap((group) => group.commands), ...COMMAND_CATALOG].map((item) => item.cmd));
+  for (const name of ['gemini', 'flux', 'aivideo', 'veo', 'fakewa', 'suara', 'deepl']) assert.ok(!shown.has(name), `${name} tidak tampil tanpa kunci`);
+  const savedKey = config.diezy.apiKey;
+  const savedUrl = db.getSetting('jadibot.webUrl');
+  const png = renderQrPng('uji', { width: 200 });
+  const calls = [];
+  let fail = false;
+  let limited = 0;
+  const photo = { key: { id: 'f' }, message: { imageMessage: { mimetype: 'image/png', fileLength: 100 } } };
+  const run = async (text, { quoted = null, sender = '6287700002311@s.whatsapp.net' } = {}) => {
+    const out = [];
+    const ctx = { jid: sender, sender, senderNumber: sender.split('@')[0], pushName: 'Budi', message: { key: { id: 'm' }, message: { conversation: text } }, quoted, downloadMedia: async () => png, sendText: async (value) => out.push(value), sock: { profilePictureUrl: async () => 'https://pps.test/a.jpg', sendMessage: async (jid, content) => out.push(content) }, logger: null };
+    const handled = await plugin.onMessage(ctx, { text });
+    await Promise.all(jobs);
+    return { handled, out };
+  };
+  const p = config.bot.prefix;
+  const web = await openJbWeb();
+  try {
+    config.diezy.apiKey = '';
+    assert.equal((await run(`${p}gemini hai`)).handled, false);
+    config.diezy.apiKey = 'kunci-uji-rahasia';
+    db.setSetting('jadibot.webUrl', web.base.replace('http:', 'https:'));
+    setDiezyFetcher(async (url) => {
+      const link = new URL(url);
+      calls.push(link);
+      if (fail) return Response.json({ status: false, error: 'rusak kunci-uji-rahasia' }, { status: 500 });
+      const binary = (type, body = png) => new Response(body, { headers: { 'content-type': type } });
+      switch (link.pathname) {
+        case '/ai/gemini': return Response.json({ status: true, result: `Jawab: ${link.searchParams.get('prompt')}` });
+        case '/api/tools/deepl': return Response.json({ status: true, result: { target_language: link.searchParams.get('target_lang') === 'KO' ? 'EN' : link.searchParams.get('target_lang'), translated_text: 'terjemahan deepl' } });
+        case '/ai/translate': return Response.json({ status: true, result: { translation: 'terjemahan cadangan' } });
+        case '/tools/text-to-speech': return binary('audio/mpeg');
+        case '/ai/flux': return Response.json({ status: true, result: { url: 'https://hasil.test/a.png' } });
+        case '/ai/veo31': return Response.json({ status: true, result: 'https://hasil.test/v.mp4' });
+        case '/imagecreator/removebg': case '/imagecreator/fakewa': return binary('image/png');
+        case '/a.png': if (limited) { limited -= 1; return Response.json({ error: { message: 'Free limit reached. Retry after 0.01s' } }, { status: 402 }); } return binary('image/png');
+        default: return binary('video/mp4');
+      }
+    });
+    assert.deepEqual((await run(`${p}gemini apa kabar`)).out, ['Jawab: apa kabar']);
+    assert.deepEqual((await run(`${p}deepl jepang selamat pagi`)).out, ['terjemahan deepl']);
+    assert.equal(calls.at(-1).searchParams.get('target_lang'), 'JA');
+    assert.deepEqual((await run(`${p}deepl ko halo`)).out, ['terjemahan cadangan'], 'bahasa yang diabaikan DeepL memakai cadangan');
+    await run(`${p}deepl di mana kamu`);
+    assert.deepEqual([calls.at(-1).searchParams.get('target_lang'), calls.at(-1).searchParams.get('text')], ['ID', 'di mana kamu'], 'kata "di" bukan kode bahasa');
+    assert.equal((await run(`${p}suara halo`)).out[0].mimetype, 'audio/mpeg');
+    limited = 1;
+    const image = (await run(`${p}flux 9:16 kota malam`)).out.at(-1);
+    assert.equal(limited, 0, 'batas 45 detik dicoba lagi sendiri');
+    assert.equal(calls.find((link) => link.pathname === '/ai/flux').searchParams.get('prompt'), 'terjemahan deepl', 'deskripsi diterjemahkan dulu');
+    assert.ok(image.image.length && image.caption === 'kota malam');
+    assert.equal(calls.find((link) => link.pathname === '/ai/flux').searchParams.get('aspect_ratio'), '9:16');
+
+    // Foto disajikan dari web sendiri, sementara dan tidak bisa ditebak.
+    const noPhoto = (await run(`${p}veo melambai`)).out;
+    assert.ok(noPhoto.length === 1 && /balas foto/.test(noPhoto[0]));
+    assert.ok((await run(`${p}veo melambai`, { quoted: photo })).out.at(-1).video.length);
+    const shared = calls.find((link) => link.pathname === '/ai/veo31').searchParams.get('url');
+    assert.match(shared, /\/sementara\/[0-9a-f]{48}$/);
+    const served = await web.client('10.0.1.231')(new URL(shared).pathname);
+    assert.deepEqual([served.status, served.raw.equals(png)], [200, true]);
+    assert.equal((await web.client('10.0.1.231')('/sementara/tidakada')).status, 404);
+
+    const sticker = (await run(`${p}fakewa Halo semua`)).out[0];
+    assert.equal(sticker.sticker.toString('latin1', 8, 12), 'WEBP');
+    const wa = calls.filter((link) => link.pathname === '/imagecreator/fakewa').at(-1).searchParams;
+    assert.deepEqual([wa.get('username'), wa.get('phone'), wa.get('text'), wa.get('image')], ['Budi', '087700002311', 'Halo semua', 'https://pps.test/a.jpg']);
+    await run(`${p}fakewa Wonok | 0812-3456 | Hai | ya`);
+    const custom = calls.filter((link) => link.pathname === '/imagecreator/fakewa').at(-1).searchParams;
+    assert.deepEqual([custom.get('username'), custom.get('phone'), custom.get('text'), custom.get('image')], ['Wonok', '0812-3456', 'Hai | ya', '2']);
+
+    fail = true;
+    const broken = await run(`${p}gemini hai`);
+    assert.ok(broken.handled && /gagal/.test(broken.out[0]) && !broken.out[0].includes('kunci-uji-rahasia'), broken.out[0]);
+    const fallback = await run(`${p}deepseek hai`);
+    assert.deepEqual([fallback.handled, fallback.out.length], [false, 0], 'versi lama menjawab');
+  } finally {
+    setDiezyFetcher(null);
+    config.diezy.apiKey = savedKey;
+    db.setSetting('jadibot.webUrl', savedUrl);
+    await web.close();
+  }
+});
+
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {
   assert.equal(cleanBotName('  Bot   Saya\n'), 'Bot Saya');
   for (const bad of ['', 'x', '!!!', 'a'.repeat(31)]) assert.equal(cleanBotName(bad), '');

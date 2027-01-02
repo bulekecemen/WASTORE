@@ -172,6 +172,9 @@ export default {
 // boleh ada di satu kategori; perintah owner hanya di kategori `ownerOnly`.
 // `menu` = perintah pembuka kategori (mis. !menuai atau !menu ai).
 // Perintah migrasi ditambahkan oleh src/migrasi/loader.js.
+/** Perintah yang butuh DIEZY_API_KEY. Tanpa kunci, tidak ada yang ditampilkan. */
+const withDiezy = (commands) => (config.diezy.apiKey ? commands : []);
+
 export const FEATURE_GROUPS = [
   {
     key: 'group',
@@ -277,7 +280,15 @@ export const FEATURE_GROUPS = [
     description: 'Tanya AI, buat dan edit gambar dengan AI',
     menu: ['menuai'],
     commands: [
-      { cmd: 'ai', desc: 'Tanya AI: !ai pertanyaan' }
+      { cmd: 'ai', desc: 'Tanya AI: !ai pertanyaan' },
+      ...withDiezy([
+        { cmd: 'gemini', desc: 'Tanya Gemini: !gemini pertanyaan' },
+        { cmd: 'atomesus', desc: 'Tanya Atomesus: !atomesus pertanyaan' },
+        { cmd: 'flux', desc: 'Buat gambar AI: !flux 9:16 kota malam hari' },
+        { cmd: 'aivideo', desc: 'Buat video AI: !aivideo kucing di pantai' },
+        { cmd: 'veo', desc: 'Foto jadi video (balas foto): !veo dia melambai' },
+        { cmd: 'gerakfoto', desc: 'Foto jadi video pendek (balas foto)' }
+      ])
     ]
   },
   {
@@ -342,6 +353,9 @@ export const FEATURE_GROUPS = [
       { cmd: 'bratgura', desc: 'Gura menunjuk: !bratgura <teks>' },
       { cmd: 'bratblueai', desc: 'Balon bicara Blue Archive: !bratblueai <teks>' },
       { cmd: 'qc', desc: 'Stiker gelembung chat: !qc [warna] <teks>' },
+      ...withDiezy([
+        { cmd: 'fakewa', desc: 'Stiker chat WhatsApp tiruan: !fakewa Halo semua' }
+      ]),
       { cmd: 'smemevid', desc: 'Stiker meme dari video: !smemevid atas | bawah' },
       { cmd: 'tempelstiker', desc: 'Tempel stiker ke pesan: !tempelstiker' },
       { cmd: 'kuncistiker', desc: 'Jadikan stiker avatar: !kuncistiker' },
@@ -393,6 +407,10 @@ export const FEATURE_GROUPS = [
       { cmd: 'konversi', desc: 'Konversi satuan: !konversi 1 km m' },
       { cmd: 'zakat', desc: 'Kalkulator zakat: !zakat maal 100000000' },
       { cmd: 'readmore', desc: 'Teks baca selengkapnya: !readmore judul | isi' },
+      ...withDiezy([
+        { cmd: 'deepl', desc: 'Terjemahkan: !deepl en Selamat pagi' },
+        { cmd: 'suara', desc: 'Teks jadi suara: !suara Halo semuanya' }
+      ]),
       { cmd: 'qrcode', desc: 'Gambar QR: !qrcode teks' },
       { cmd: 'barcode', desc: 'Gambar Code128: !barcode teks' },
       { cmd: 'worldclock', desc: 'Jam dunia: !worldclock tokyo' },

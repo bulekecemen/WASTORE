@@ -15,6 +15,7 @@ import { getAccess } from '../aksesBot.js';
 import { MAIN_BOT, runInScope } from '../scope.js';
 import { TEMA, sampleChampions } from '../kartuJuara.js';
 import { createLogos } from '../logoProduk.js';
+import { TEMP_PATH, readTemp } from '../mediaSementara.js';
 import { renderQrPng } from '../qrImage.js';
 import { CASAKU_WEBHOOK_PATH, receiveCasaku } from '../casaku.js';
 import { WEBHOOK_PATH, receiveWebhook } from '../webhookPesanan.js';
@@ -591,6 +592,10 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
         if (route === '/tema-juara') {
           const image = Object.hasOwn(TEMA, query.tema) ? await themeSample(query.tema) : null;
           return image ? send(200, image, 'image/jpeg', cache) : send(404, '', 'text/plain');
+        }
+        if (route.startsWith(TEMP_PATH)) {
+          const item = readTemp(route, now());
+          return item && sniffProof(item.buffer) ? send(200, item.buffer, sniffProof(item.buffer)) : send(404, '', 'text/plain');
         }
         if (route === '/gambar') {
           const image = loadMenuImage();

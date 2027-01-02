@@ -150,6 +150,22 @@ pm2 startup
 
 Jalankan `npm start` sekali dulu sampai pairing selesai sebelum memakai pm2. Jangan menjalankan nomor bot yang sama di Termux dan VPS bersamaan.
 
+### Fitur AI lewat API Diezy
+
+Isi `DIEZY_API_KEY` di `.env`, lalu nyalakan ulang bot. Tanpa kunci, perintahnya tidak tampil. Jangan menaruh kuncinya di kode, karena repo ini publik.
+
+| Perintah | Kegunaan |
+| --- | --- |
+| `!gemini`, `!atomesus`, `!deepseek` | Tanya AI, juga dengan membalas pesan |
+| `!flux [9:16] deskripsi` | Gambar AI |
+| `!aivideo [16:9] deskripsi` | Video AI |
+| `!veo gerakan`, `!gerakfoto` | Foto yang dibalas menjadi video |
+| `!removebg` | Hapus latar foto |
+| `!deepl en teks`, `!suara teks` | Terjemahan dan teks jadi suara |
+| `!fakewa teks` atau `!fakewa nama \| nomor \| teks` | Stiker chat WhatsApp tiruan |
+
+`!deepseek` dan `!removebg` memakai versi lama bila API ini gagal. Foto untuk AI disajikan dari web bot selama 10 menit (`src/services/mediaSementara.js`); bila web belum memakai HTTPS, fotonya diunggah ke catbox.moe.
+
 ### Panel web AkszynStore
 
 Panel web tempat orang masuk, menjadikan nomornya bot, dan mengatur semuanya tanpa mengetik perintah. Isi di `.env` lalu nyalakan ulang bot (di panel Pterodactyl langsung aktif):

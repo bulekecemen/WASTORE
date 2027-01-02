@@ -51,6 +51,7 @@ const INSTANCE_PLUGIN_FILES = [
   'soundSticker',
   'characterSticker',
   'stickerPacks',
+  'diezy',
   'profile',
   'profileLookup',
   'report',

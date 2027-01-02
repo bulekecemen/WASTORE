@@ -214,6 +214,12 @@ const config = {
     ownerOnly: process.env.BALANCE_OWNER_ONLY !== 'false'
   },
 
+  // API AI dan pembuat gambar. Tanpa kunci, fiturnya tidak aktif dan tidak tampil di menu.
+  diezy: {
+    baseUrl: process.env.DIEZY_BASE_URL || 'https://api-diezy.clutch.ai.id',
+    apiKey: (process.env.DIEZY_API_KEY || '').trim()
+  },
+
   sekalipay: {
     baseUrl: process.env.PAYMENT_BASE_URL || process.env.SEKALIPAY_BASE_URL || 'https://sekalipay.com/api',
     apiKey: process.env.PAYMENT_API_KEY || process.env.SEKALIPAY_API_KEY || '',
