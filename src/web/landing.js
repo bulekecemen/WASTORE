@@ -122,7 +122,7 @@ const formLupa = (berhasil, belumAda) => duaLangkah({
   berhasil: (data) => { berhasil(data); pesan('Kata sandi diganti. Perangkat lain sudah dikeluarkan.'); }
 });
 
-const CARA = [['kode', 'Kode WhatsApp'], ['sandi', 'Log in'], ['daftar', 'Daftar']];
+const CARA = [['kode', 'Kode WhatsApp'], ['sandi', 'Kata sandi'], ['daftar', 'Daftar']];
 
 export function halamanMasuk(berhasil, alasan = '') {
   const cara = el('div', { className: 'susun' });
@@ -130,7 +130,7 @@ export function halamanMasuk(berhasil, alasan = '') {
   const judul = teks('h1', '');
   const sandi = () => {
     const form = el('form', { className: 'susun' }, isian('siapa', 'Username, email, atau nomor WhatsApp', { required: true, autocomplete: 'username', autocapitalize: 'none' }), isianSandi('sandi', 'Kata sandi'),
-      el('div', { className: 'baris' }, teks('button', 'Log in'), tombol('Lupa kata sandi', () => pilih('lupa'), 'teks')));
+      el('div', { className: 'baris' }, teks('button', 'Masuk'), tombol('Lupa kata sandi', () => pilih('lupa'), 'teks')));
     form.onsubmit = (event) => { event.preventDefault(); void jalankan(event.submitter, async () => {
       try {
         berhasil(await api('masuk-sandi', { siapa: nilai(form, 'siapa'), sandi: nilai(form, 'sandi') }));
@@ -145,7 +145,7 @@ export function halamanMasuk(berhasil, alasan = '') {
   const keDaftar = (nomor) => { pilih('daftar'); $('nomor').value = nomor; $('nama').focus(); };
   const ISI = { kode: () => formOtp('masuk', berhasil, 'Masuk', { untuk: 'masuk', belumAda: keDaftar }), sandi, daftar: () => formDaftar(berhasil), lupa: () => formLupa(berhasil, keDaftar) };
   const SAPAAN = { kode: 'Cepat log in!', sandi: 'Masih ingat kata sandinya?', daftar: 'Ayo daftar dulu!', lupa: 'Tenang, kita ganti.' };
-  const JUDUL = { sandi: 'Log in', daftar: 'Buat akun', lupa: 'Ganti kata sandi' };
+  const JUDUL = { daftar: 'Buat akun', lupa: 'Ganti kata sandi' };
   // Maskot di halaman depan sudah mengucapkan kalimat pertamanya.
   let diamDulu = Boolean(sessionStorage.getItem('dari-depan'));
   sessionStorage.removeItem('dari-depan');
@@ -160,7 +160,7 @@ export function halamanMasuk(berhasil, alasan = '') {
   return el('div', { className: 'ruang' }, el('div', { className: 'pintu' },
     el('div', { className: 'susun polos-isi' }, judul, PESAN_MASUK[alasan] && catatan(PESAN_MASUK[alasan], 'perlu'), tab, cara,
       INFO.google && el('a', { className: 'tombol polos google', href: '/auth/google' }, gambarSvg(LOGO_GOOGLE, 'currentColor'), 'Lanjutkan dengan Google'),
-      teks('p', 'Kode WhatsApp dan Log in hanya untuk yang sudah punya akun. Belum punya? Pilih Daftar.'),
+      teks('p', 'Kode WhatsApp dan kata sandi hanya untuk yang sudah punya akun. Belum punya? Pilih Daftar.'),
       catatan('Nomor yang dijadikan bot tertaut ke server seperti WhatsApp Web. Server bisa membaca dan mengirim pesan dari nomor itu, dan WhatsApp bisa memblokirnya. Pakai nomor cadangan. Tautannya bisa diputus kapan saja dari Perangkat Tertaut.')),
     el('img', { className: 'hias', src: '/gambar', alt: '' })));
 }
