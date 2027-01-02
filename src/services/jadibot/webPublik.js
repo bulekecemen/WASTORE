@@ -430,6 +430,29 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
     // Teks bawaan ditulis untuk chat; di web buktinya dikirim lewat tombol.
     caraBayar: config.jadibot.manualInstructions.replace(/ di chat ini/gi, ' lewat tombol di bawah')
   });
+  /** Isi {{kunci}} di sebuah halaman. Pengganti berupa fungsi supaya tanda $ di nama tidak ditafsirkan. */
+  const fill = (file, values) => readAsset(file).toString('utf8').replace(/\{\{(\w+)\}\}/g, (all, key) => values[key]);
+  function panelPage() {
+    const data = info();
+    return fill('src/web/index.html', { brand: escapeHtml(data.brand), info: JSON.stringify(data).replace(/</g, '\\u003c') });
+  }
+  /** Halaman depan. Yang sudah masuk langsung diantar ke dashboard. */
+  function frontPage(signedIn) {
+    const data = info();
+    return fill('src/web/depan.html', {
+      brand: escapeHtml(data.brand),
+      nama: escapeHtml(data.nama),
+      trial: data.trialJam,
+      jumlah: data.menu.reduce((sum, menu) => sum + menu.jumlah, 0),
+      harga: data.paket.map((plan) => `\n        <li><span>${escapeHtml(plan.nama)}</span><b>${escapeHtml(plan.harga)}</b></li>`).join(''),
+      tujuan: signedIn ? 'beranda' : 'masuk',
+      login: signedIn ? 'Dashboard' : 'Login',
+      ucapan: signedIn ? 'Selamat datang lagi!' : 'Cepat log in!',
+      buat: signedIn ? 'buat' : 'masuk/daftar',
+      daftar: signedIn ? '' : '<a class="daftar" href="/app#/masuk/daftar" data-ucap="Ayo daftar dulu!">Daftar</a>'
+    });
+  }
+
   const bills = (number) =>
     db
       .listJbOrders()
@@ -511,11 +534,8 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       const cookie = (value, age) => `${COOKIE}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${secure}`;
       if (route.startsWith('/api/v1/')) return await publicApi(req, route, send);
       if (req.method === 'GET') {
-        if (route === '/') {
-          const data = info();
-          const page = readAsset('src/web/index.html').toString('utf8');
-          // Fungsi pengganti dipakai supaya tanda $ di nama tidak ditafsirkan.
-          const html = page.replaceAll('{{brand}}', () => escapeHtml(data.brand)).replace('{{info}}', () => JSON.stringify(data).replace(/</g, '\\u003c'));
+        if (route === '/' || route === '/app') {
+          const html = route === '/' ? frontPage(Boolean(accounts.session(sessionId(req)))) : panelPage();
           return send(200, html, 'text/html; charset=utf-8', {
             'Content-Security-Policy': "default-src 'none'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
           });
@@ -557,11 +577,11 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
           }
           if (req.method === 'GET' || req.method === 'POST') {
             const reply = req.method === 'POST' ? Object.fromEntries(new URLSearchParams((await readBody(req, 32 * 1024)).toString('utf8'))) : query;
-            if (reply.error) return go('/#/masuk/batal');
+            if (reply.error) return go('/app#/masuk/batal');
             const cookieState = String(req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${STATE_COOKIE}=([\\w-]+)`))?.[1] || '';
             const signed = await accounts.googleFinish({ state: reply.state, code: reply.code, idToken: reply.id_token, cookieState });
             if (signed.nomor) ensureOpen(signed.nomor);
-            return go('/#/dashboard', [cookie(accounts.open(signed), SESSION_MS / 1000)]);
+            return go('/app#/beranda', [cookie(accounts.open(signed), SESSION_MS / 1000)]);
           }
         } catch (error) {
           if (error.message === 'ulang') {
@@ -569,7 +589,7 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
             return toGoogle({ base: baseUrl(req, Boolean(secure)), link: error.link, retry: true });
           }
           if (!(error instanceof WebError)) logger?.warn?.({ error: error?.message }, 'jadibot web: login Google gagal');
-          return go(`/#/masuk/${['belum-siap', 'dipakai'].includes(error.message) ? error.message : 'gagal'}`);
+          return go(`/app#/masuk/${['belum-siap', 'dipakai'].includes(error.message) ? error.message : 'gagal'}`);
         }
       }
 

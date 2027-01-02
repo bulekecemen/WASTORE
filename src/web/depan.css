@@ -1,0 +1,168 @@
+/* Halaman depan. Berdiri sendiri, tidak memakai gaya.css milik panel. */
+@font-face{font-family:Kanit;font-weight:700;font-style:italic;src:url(/kanit.woff2) format('woff2');font-display:swap}
+
+/* ================= YANG BOLEH DIUBAH ================= */
+:root{
+  /* Warna dasar */
+  --latar:#1d1640;            /* warna langit di belakang semuanya */
+  --tinta:#f4f1ff;            /* warna teks utama */
+  --tinta-pudar:#c6bdea;      /* warna teks pendamping */
+  --kartu:#2a2058;            /* latar kartu di bawah halaman awal; maskot lewat di belakangnya */
+  --garis:#493c86;            /* garis pemisah */
+  --aksen:#ff7ab8;            /* tombol utama dan jam di laporan ronda */
+  --di-aksen:#2b0419;         /* teks di atas tombol utama */
+  --aksen-2:#6fe3ea;          /* nama perintah, tautan, dan bingkai fokus */
+
+  /* Background yang menari */
+  --pita-1:#3b2c86;           /* warna pita gelombang paling belakang */
+  --pita-2:#155b69;           /* warna pita kedua */
+  --pita-3:#7a2a68;           /* warna pita ketiga */
+  --pita-4:#4a37a6;           /* warna pita paling depan */
+  --latar-kecepatan:1;        /* 0.5 = setengah lebih pelan, 2 = dua kali lebih cepat */
+  --latar-goyang:1;           /* tinggi ayunan pita: 0 = datar, 1.6 = liar */
+  --tirai:.28;                /* tirai di atas pita, 0 sampai 1; naikkan kalau teks kurang terbaca */
+
+  /* Maskot */
+  --maskot-ukuran:clamp(104px,15vw,158px); /* tinggi maskot; langkah kakinya menyesuaikan */
+  --maskot-kecepatan:64;      /* laju berjalan, piksel per detik */
+  --maskot-lompat:.7s;        /* lama maskot melompat ke tombol yang ditekan */
+  --maskot-singgah:1.1s;      /* lama ia berdiri di tombol sebelum halaman dibuka */
+  --maskot-kepala:#f7f5ff;    /* kepala balon chat */
+  --maskot-layar:#1a1236;     /* layar wajah */
+  --maskot-mata:#6fe3ea;      /* mata */
+  --maskot-jaket:#3f33a0;     /* jaket dan lengan */
+  --maskot-celana:#a396f5;    /* kaki, sepatu, peci, dan badan senter */
+  --maskot-sarung:#ff7ab8;    /* sarung */
+  --maskot-garis-sarung:#a82468; /* kotak-kotak sarung */
+  --maskot-senter:#ffe9a6;    /* cahaya senter */
+  --jalan:#120d2b;            /* trotoar tempat maskot berjalan */
+
+  /* Sprite sheet, hanya dipakai kalau <div id="maskot" data-mode="sprite"> di depan.html */
+  --sprite-gambar:none;       /* contoh: url(maskot.png), satu baris, latar transparan */
+  --sprite-jumlah:8;          /* banyaknya gambar dalam satu baris */
+  --sprite-rasio:1;           /* lebar dibagi tinggi satu gambar */
+  --sprite-langkah:.8s;       /* lama satu putaran gambar */
+
+  --huruf-judul:italic 700 1em/1 Kanit,system-ui,sans-serif; /* huruf judul */
+  --huruf-isi:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; /* huruf isi */
+}
+/* Contoh palet kedua: cukup timpa variabel yang ingin dibedakan. */
+:root[data-tema=siang]{
+  --latar:#e6e9fb;--tinta:#1c1440;--tinta-pudar:#4c4477;--kartu:#fff;--garis:#cfd0ea;--aksen:#c4126e;--di-aksen:#fff;--aksen-2:#08636e;
+  --pita-1:#cfcdf6;--pita-2:#a8ecef;--pita-3:#ffc9e1;--pita-4:#dcd9fb;--tirai:.1;
+  --maskot-celana:#1c1440;--maskot-senter:#ffd95e;--jalan:#3a2f7a;
+}
+/* ===================================================== */
+
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--latar);color:var(--tinta);font:500 17px/1.6 var(--huruf-isi);overflow-x:clip}
+h1,h2,h3,p,ol,ul{margin:0}
+h1,h2,h3{font:var(--huruf-judul);text-wrap:balance}
+p{max-width:58ch}
+a{color:var(--aksen-2);text-underline-offset:4px}
+:focus-visible{outline:3px solid var(--aksen-2);outline-offset:4px}
+
+/* Lapisan: 0 pita, 1 tirai, 2 maskot, 3 isi, 4 kepala */
+#pita{position:fixed;z-index:0;inset:0;width:100%;height:100%}
+#tirai{position:fixed;z-index:1;inset:0;background:var(--latar);opacity:var(--tirai)}
+#panggung{position:fixed;z-index:2;inset:auto 0 0;height:26px;background:var(--jalan);pointer-events:none}
+main{position:relative;z-index:3}
+header{position:absolute;z-index:4;inset:0 0 auto}
+#pita,#tirai,#panggung{pointer-events:none}
+
+.lebar{width:100%;max-width:1080px;margin-inline:auto;padding-inline:max(20px,4vw)}
+header .lebar{display:flex;align-items:center;gap:clamp(12px,2vw,26px);min-height:72px}
+.merek{margin-right:auto;font:var(--huruf-judul);font-size:clamp(21px,2.4vw,26px);white-space:nowrap;color:var(--tinta);text-decoration:none}
+header button{min-height:44px;padding:0;border:0;background:none;color:var(--tinta);font:600 15px/1 var(--huruf-isi);text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+
+.awal{min-height:100vh;min-height:100svh;display:grid;align-content:center;gap:22px;padding-block:88px calc(var(--maskot-ukuran) + 56px)}
+.awal h1{font-size:clamp(50px,10.5vw,124px);line-height:.94;letter-spacing:-.01em}
+.awal h1 span{display:block}
+.awal p{font-size:clamp(17px,1.6vw,20px)}
+.aksi{display:flex;flex-wrap:wrap;align-items:center;gap:14px 26px}
+.tombol{position:relative;isolation:isolate;display:inline-flex;align-items:center;min-height:54px;padding:10px 30px;color:var(--di-aksen);font-weight:700;text-decoration:none}
+.tombol::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:3px;background:var(--aksen);transform:skewX(-10deg)}
+header .tombol{min-height:44px;padding:6px 16px;font-size:16px}
+.daftar{display:inline-flex;align-items:center;min-height:48px;font-weight:700;color:var(--tinta)}
+.tombol:hover::before{filter:brightness(1.1)}
+.tombol:active{translate:0 2px}
+.aksi small{font-size:15px;color:var(--tinta-pudar)}
+
+.isi{display:grid;gap:calc(var(--maskot-ukuran)*.55);padding-bottom:calc(var(--maskot-ukuran) + 60px)}
+.kartu{background:var(--kartu);border-radius:6px;padding:clamp(24px,4.5vw,54px)}
+.kartu h2{font-size:clamp(32px,4.8vw,54px)}
+.kartu h2+p{margin-top:14px;color:var(--tinta-pudar)}
+.laporan{list-style:none;padding:0;margin-top:26px}
+.laporan li{display:grid;grid-template-columns:5.2em minmax(0,1fr) auto;gap:4px 18px;align-items:baseline;padding:15px 0;border-top:2px solid var(--garis)}
+.laporan time{font:var(--huruf-judul);font-size:24px;color:var(--aksen)}
+code{font:600 15px/1.4 ui-monospace,Menlo,Consolas,monospace;color:var(--aksen-2)}
+.siang{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:26px 44px;margin-top:28px}
+.siang h3{font-size:23px;margin-bottom:8px}
+.langkah{display:grid;gap:22px;padding:0;margin-top:28px;list-style:none;counter-reset:n}
+.langkah li{counter-increment:n;display:grid;grid-template-columns:54px minmax(0,1fr);align-items:baseline}
+.langkah li::before{content:counter(n);font:var(--huruf-judul);font-size:44px;color:var(--aksen)}
+.harga{list-style:none;padding:0;margin-top:26px}
+.harga li{display:flex;justify-content:space-between;align-items:baseline;gap:18px;padding:15px 0;border-top:2px solid var(--garis)}
+.harga b{flex:none;font:var(--huruf-judul);font-size:26px;color:var(--aksen);white-space:nowrap}
+.lebih{display:inline-flex;align-items:center;min-height:48px;margin-top:18px;font-weight:700}
+details{border-top:2px solid var(--garis)}
+details:first-of-type{margin-top:26px}
+summary{padding:16px 0;font-weight:700;cursor:pointer}
+summary::marker{color:var(--aksen)}
+details p{padding-bottom:18px;color:var(--tinta-pudar)}
+.tutup{display:grid;gap:20px;justify-items:start}
+footer{padding-block:6px 0;font-size:15px;color:var(--tinta-pudar)}
+
+/* ---------- Maskot ---------- */
+#maskot{position:absolute;left:0;bottom:16px;height:var(--maskot-ukuran);animation:lintas var(--lama-lintas,22s) linear infinite;will-change:transform}
+#maskot svg{display:block;height:100%;width:auto;overflow:visible}
+#maskot svg *{transform-box:view-box}
+.sprite{display:none;height:100%;aspect-ratio:var(--sprite-rasio);background:var(--sprite-gambar) 0 0/calc(100%*var(--sprite-jumlah)) 100% no-repeat;animation:sprite var(--sprite-langkah) steps(var(--sprite-jumlah)) infinite}
+#maskot[data-mode=sprite] .sprite{display:block}
+#maskot[data-mode=sprite] svg{display:none}
+.ucapan{position:absolute;left:62%;bottom:calc(100% + 2px);padding:5px 13px;border-radius:14px 14px 14px 3px;background:var(--maskot-kepala);color:var(--maskot-layar);font:700 14px/1.4 var(--huruf-isi);white-space:nowrap}
+.badan{animation:ayun calc(var(--lama-langkah,1s)/2) ease-in-out infinite}
+.paha{transform-origin:76px 128px;animation:paha var(--lama-langkah,1s) ease-in-out infinite}
+.betis{transform-origin:76px 148px;animation:betis var(--lama-langkah,1s) ease-in-out infinite}
+.jauh,.jauh .betis{animation-delay:calc(var(--lama-langkah,1s)/-2)}
+.lengan{transform-origin:72px 92px;animation:lengan var(--lama-langkah,1s) ease-in-out infinite}
+.senter{transform-origin:80px 94px;animation:senter calc(var(--lama-langkah,1s)*3) ease-in-out infinite}
+.mata{transform-origin:86px 46px;animation:kedip 4.6s infinite}
+.ujung{transform-origin:58px 100px;animation:ujung var(--lama-langkah,1s) ease-in-out infinite}
+@keyframes lintas{from{transform:translateX(-130%)}to{transform:translateX(100vw)}}
+@keyframes sprite{to{background-position-x:calc(100%*var(--sprite-jumlah)/(var(--sprite-jumlah) - 1))}}
+@keyframes ayun{50%{transform:translateY(-4px)}}
+@keyframes paha{0%,100%{transform:rotate(-27deg)}50%{transform:rotate(25deg)}}
+@keyframes betis{0%,100%{transform:rotate(4deg)}50%{transform:rotate(12deg)}76%{transform:rotate(52deg)}}
+@keyframes lengan{0%,100%{transform:rotate(30deg)}50%{transform:rotate(-26deg)}}
+@keyframes senter{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(7deg)}}
+@keyframes kedip{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.08)}}
+@keyframes ujung{50%{transform:rotate(9deg)}}
+
+/* Maskot yang melompat ke tombol. Selalu di atas segalanya, tetapi tidak menghalangi klik. */
+#pelompat{position:fixed;z-index:5;left:0;top:0;height:var(--maskot-ukuran);pointer-events:none}
+#pelompat svg{display:block;height:100%;width:auto;overflow:visible}
+#pelompat svg *{transform-box:view-box}
+#pelompat .sprite{height:100%}
+#pelompat.tiba .paha,#pelompat.tiba .betis{animation:none}
+#pelompat.tiba svg{animation:girang .26s ease-out infinite alternate}
+#pelompat .ucapan{font-size:17px;padding:8px 16px;opacity:0;box-shadow:0 0 0 2px var(--maskot-layar)}
+#pelompat.tiba .ucapan{opacity:1;animation:muncul .26s cubic-bezier(.2,1.6,.5,1)}
+#pelompat.bawah .ucapan{bottom:auto;top:34%}
+#pelompat.kiri .ucapan{border-radius:14px 14px 3px 14px}
+@keyframes girang{to{transform:translateY(-9px)}}
+@keyframes muncul{from{transform:scale(.4)}}
+
+/* Dijeda: tab tidak aktif atau tombol Jeda ditekan */
+.jeda *,.jeda *::before{animation-play-state:paused!important}
+/* Versi statis: maskot berdiri di trotoar, pita diam */
+.statis #maskot,.statis #maskot *,.statis #pelompat *{animation:none!important}
+.statis #maskot{left:max(20px,4vw);will-change:auto}
+.statis .jauh{transform:rotate(9deg)}.statis .paha:not(.jauh){transform:rotate(-9deg)}
+
+@media(max-width:560px){
+  .laporan li{grid-template-columns:4.4em minmax(0,1fr)}
+  .laporan code{grid-column:2}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}

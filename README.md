@@ -161,6 +161,8 @@ JADIBOT_WEB_PORT=8080
 JADIBOT_WEB_URL=https://bot.domain.com
 ```
 
+Halaman depan ada di `/` (`src/web/depan.html`, `depan.css`, `depan.js`) dan panelnya di `/app`. Warna, kecepatan, dan ukuran maskot diatur lewat variabel di awal `depan.css`; kalimat maskot ada di atribut `data-ucap`. Alamat lama seperti `/#/masuk` diteruskan otomatis.
+
 | Kelompok | Halaman |
 | --- | --- |
 | Beranda | Karcis bot: status, kuota, dan sisa masa aktif; pemakaian 7 hari |

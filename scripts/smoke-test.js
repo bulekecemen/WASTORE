@@ -8891,15 +8891,21 @@ await test('web jadibot 8: berkas halaman lengkap dan nama bot tidak bisa menyis
     const call = web.client('10.0.0.81');
     config.bot.name = '</script><b>$&';
     config.jadibot.web.brand = '<i>$&';
-    const html = (await call('/')).raw.toString();
+    const front = (await call('/')).raw.toString();
+    assert.ok(!front.includes('<b>$&') && !front.includes('<i>') && !front.includes('{{') && front.includes('&#60;b&#62;$&#38;'), 'nama di halaman depan diamankan');
+    assert.ok(front.includes('href="/app#/masuk"') && front.includes('Cepat log in!') && front.includes('Rp'), 'login dan harga asli');
+    await call.login('6287700000081');
+    const known = (await call('/')).raw.toString();
+    assert.ok(known.includes('href="/app#/beranda"') && known.includes('Dashboard') && !known.includes('Ayo daftar dulu'), 'yang sudah masuk langsung ke dashboard');
+    const html = (await call('/app')).raw.toString();
     assert.ok(!html.includes('</script><b>') && !html.includes('<i>') && !html.includes('{{'));
     assert.equal(JSON.parse(html.match(/id="info">(.*?)<\/script>/s)[1]).nama, '</script><b>$&');
-    for (const [file, type] of [['/gaya.css', 'text/css'], ['/app.js', 'text/javascript'], ['/landing.js', 'text/javascript'], ['/tema.js', 'text/javascript'], ['/gerak.css', 'text/css'], ['/halaman/utama.js', 'text/javascript'], ['/halaman/bot.js', 'text/javascript'], ['/alat.js', 'text/javascript'], ['/gerak.js', 'text/javascript'], ['/kanit.woff2', 'font/woff2'], ['/gambar', 'image/jpeg']]) {
+    for (const [file, type] of [['/gaya.css', 'text/css'], ['/app.js', 'text/javascript'], ['/landing.js', 'text/javascript'], ['/tema.js', 'text/javascript'], ['/depan.css', 'text/css'], ['/depan.js', 'text/javascript'], ['/arah.js', 'text/javascript'], ['/gerak.css', 'text/css'], ['/halaman/utama.js', 'text/javascript'], ['/halaman/bot.js', 'text/javascript'], ['/alat.js', 'text/javascript'], ['/gerak.js', 'text/javascript'], ['/kanit.woff2', 'font/woff2'], ['/gambar', 'image/jpeg']]) {
       const res = await call(file);
       assert.equal(res.status, 200, file);
       assert.ok(res.headers.get('content-type').startsWith(type), file);
     }
-    for (const path of ['/../.env', '/halaman/../../../config.js', '/index.html']) assert.equal((await call(path)).status, 404, path);
+    for (const path of ['/../.env', '/halaman/../../../config.js', '/index.html', '/depan.html']) assert.equal((await call(path)).status, 404, path);
   } finally {
     config.bot.name = realName;
     config.jadibot.web.brand = 'AkszynStore';
@@ -8982,11 +8988,11 @@ await test('panel web 2: login Google, menautkan nomor, dan penolakan jawaban pa
 
     for (const bad of [{ change: { aud: 'lain' } }, { change: { nonce: 'lain' } }, { change: { email_verified: false } }, { change: { exp: 1 } }, { change: { iss: 'https://jahat.test' } }, { dropCookie: true }]) {
       const res = await google({ sub: 'g-1', email: 'budi@contoh.test', ...bad });
-      assert.equal(res.location, '/#/masuk/gagal', JSON.stringify(bad));
+      assert.equal(res.location, '/app#/masuk/gagal', JSON.stringify(bad));
       assert.equal(session(res), undefined);
     }
     const signed = await google({ sub: 'g-1', email: 'budi@contoh.test' });
-    assert.equal(signed.location, '/#/dashboard');
+    assert.equal(signed.location, '/app#/beranda');
     assert.equal(requests.at(-1).url, 'https://oauth2.googleapis.com/token');
     assert.ok(requests.at(-1).body.get('code_verifier'));
 
@@ -9014,8 +9020,8 @@ await test('panel web 2: login Google, menautkan nomor, dan penolakan jawaban pa
     const third = web.client('10.0.1.14');
     const login = await third.login('6287700002012');
     const mine = login.headers.get('set-cookie').split(';')[0];
-    assert.equal((await google({ sub: 'g-1', email: 'budi@contoh.test', cookie: mine, path: '/auth/google?hubungkan=1' })).location, '/#/masuk/dipakai');
-    assert.equal((await google({ sub: 'g-2', email: 'ani@contoh.test', cookie: mine, path: '/auth/google?hubungkan=1' })).location, '/#/dashboard');
+    assert.equal((await google({ sub: 'g-1', email: 'budi@contoh.test', cookie: mine, path: '/auth/google?hubungkan=1' })).location, '/app#/masuk/dipakai');
+    assert.equal((await google({ sub: 'g-2', email: 'ani@contoh.test', cookie: mine, path: '/auth/google?hubungkan=1' })).location, '/app#/beranda');
     assert.equal((await third('/api/akun/lepas-google', {})).json.akun.google, false);
   } finally {
     Object.assign(config.jadibot.web, saved);
@@ -9239,6 +9245,8 @@ await test('panel web 6: Anti Audio HF menindak audio melengking saja', async ()
   }
   assert.equal(isPiercing(await measureAudio(sharp)), true);
   db.setGroup(GROUP_JID, {});
+  // Grup ini dipakai tes lain; Anti spam yang masih menyala bisa mencegat pesan lebih dulu.
+  updateExtra(GROUP_JID, { antispam: false, antitagsw: false, antijudol: false });
   const savedHistory = soundHistory();
   clearSoundHistory();
   const calls = [];
@@ -9359,7 +9367,7 @@ await test('panel web 8: login Google tanpa Client Secret memeriksa tanda tangan
     const ok = await attempt();
     assert.deepEqual(['response_type', 'response_mode'].map((key) => ok.target.searchParams.get(key)), ['id_token', 'form_post']);
     assert.match(ok.startCookie, /SameSite=None; Secure/, 'cookie harus ikut terkirim saat Google mengirim formulir');
-    assert.deepEqual([ok.status, ok.location, ok.signedIn], [303, '/#/dashboard', true]);
+    assert.deepEqual([ok.status, ok.location, ok.signedIn], [303, '/app#/beranda', true]);
     const forged = [
       { options: { key: palsu.privateKey } },
       { options: { header: { alg: 'none', kid: 'k1' } } },
@@ -9370,7 +9378,7 @@ await test('panel web 8: login Google tanpa Client Secret memeriksa tanda tangan
     ];
     for (const item of forged) {
       const res = await attempt(item);
-      assert.deepEqual([res.location, res.signedIn], ['/#/masuk/gagal', false], JSON.stringify(item));
+      assert.deepEqual([res.location, res.signedIn], ['/app#/masuk/gagal', false], JSON.stringify(item));
     }
     assert.ok(fetched.every((url) => url === 'https://www.googleapis.com/oauth2/v3/certs') && fetched.length <= 2, 'kunci Google disimpan, tidak diambil terus');
   } finally {
@@ -9407,7 +9415,7 @@ await test('panel web 9: Client Secret yang salah tidak menggagalkan login Googl
     assert.deepEqual([second.origin, second.searchParams.get('response_type'), second.searchParams.get('prompt')], ['https://accounts.google.com', 'id_token', null]);
     const body = `${b64({ alg: 'RS256', kid: 'k1' })}.${b64({ sub: 'g-9', email: 'didi@contoh.test', email_verified: true, aud: 'klien-uji', iss: 'https://accounts.google.com', exp: Date.now() / 1000 + 600, nonce: second.searchParams.get('nonce') })}`;
     const done = await request('POST', '/auth/google/balik', { cookie: again.cookies[0], form: { state: second.searchParams.get('state'), id_token: `${body}.${crypto.sign('RSA-SHA256', Buffer.from(body), privateKey).toString('base64url')}` } });
-    assert.equal(done.location, '/#/dashboard');
+    assert.equal(done.location, '/app#/beranda');
     assert.equal((await call('/api/bot')).json.akun.email, 'didi@contoh.test', 'terhubung ke akun yang memulai');
     assert.equal(new URL((await request('GET', '/auth/google')).location).searchParams.get('response_type'), 'id_token', 'Secret yang ditolak tidak dicoba lagi');
     assert.equal(exchanges, 1);

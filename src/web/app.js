@@ -3,7 +3,7 @@
 import { $, INFO, api, el, gambarSvg, pasangKeluar, teks } from './alat.js';
 import { aturEfek, bukaHalaman, efekHidup, geserPenanda } from './gerak.js';
 import { S, aturKeluar, aturTerima, hitung, isi, keluar, pasangBukti, segarkan, terima } from './inti.js';
-import { formOtp, halamanDepan, halamanMasuk } from './landing.js';
+import { formOtp, halamanFitur, halamanMasuk } from './landing.js';
 import { lonceng, segarkanLonceng } from './lonceng.js';
 import { sapa, sapaSekali, titipSapa } from './maskot.js';
 import { admin } from './halaman/admin.js';
@@ -33,8 +33,6 @@ const SAPAAN = {
   grup: 'Aku yang jaga grupmu!', siaran: 'Mau siaran apa hari ini?', sewa: 'Catat masa sewanya!', reaksi: 'Kasih reaksi dulu!', paket: 'Pilih paketmu!', tambahan: 'Buka toko, yuk!', tagihan: 'Cek tagihanmu di sini!',
   profil: 'Lengkapi datamu, ya!', daftar: 'Ini teman-temanku!', api: 'Buat yang suka ngoding!', admin: 'Siap, bos!'
 };
-/** Bagian halaman depan yang punya alamat sendiri. */
-const DEPAN = [['fitur', 'Perintah'], ['harga', 'Harga'], ['tanya', 'Tanya jawab']];
 
 function tombolTema() {
   const gelap = () => document.documentElement.dataset.tema === 'gelap';
@@ -48,12 +46,11 @@ function tombolTema() {
   return button;
 }
 
-function kerangka(nama, depan) {
+function kerangka(nama) {
   const { data } = S;
   const lama = document.querySelector('#menu [aria-current]')?.getBoundingClientRect().left ?? null;
   document.body.classList.toggle('dalam', Boolean(data));
-  document.body.classList.toggle('depan', depan);
-  const merek = el('a', { className: 'merek', href: '#/', textContent: INFO.brand });
+  const merek = el('a', { className: 'merek', href: '/', textContent: INFO.brand });
   const tandai = (link, aktif, jenis) => { if (aktif) link.setAttribute('aria-current', jenis); return link; };
   const bagianIni = data && BAGIAN.find(([, , daftar]) => daftar.some(([id]) => id === nama));
   if (data) {
@@ -63,7 +60,7 @@ function kerangka(nama, depan) {
     segarkanLonceng();
     geserPenanda(menu.querySelector('[aria-current]'), lama);
   } else {
-    $('atas').replaceChildren(merek, ...(depan ? DEPAN.map(([id, judul]) => el('a', { className: 'tautan', href: `#/${id}`, textContent: judul })) : []), tombolTema(), nama === 'masuk' ? '' : el('a', { className: 'tombol', href: '#/masuk', textContent: 'Masuk' }));
+    $('atas').replaceChildren(merek, tombolTema(), nama === 'masuk' ? '' : el('a', { className: 'tombol', href: '#/masuk', textContent: 'Masuk' }));
   }
   const halamanIni = bagianIni?.[2] || [];
   $('sub').hidden = halamanIni.length < 2;
@@ -82,10 +79,11 @@ function buka() {
   const dikenal = HALAMAN.has(nama);
   if (dikenal && !data) return location.replace('#/masuk');
   if (nama === 'masuk' && data && ['', 'daftar', 'sandi', 'lupa', 'kode'].includes(alasan)) return location.replace('#/beranda');
-  const depan = !dikenal && nama !== 'masuk';
-  kerangka(nama, depan);
+  // Halaman depan dilayani terpisah di alamat /.
+  if (!dikenal && !['masuk', 'fitur'].includes(nama)) return location.replace(data ? '#/beranda' : '/');
+  kerangka(nama);
   document.title = dikenal ? `${HALAMAN.get(nama).judul} - ${INFO.brand}` : INFO.brand;
-  if (depan) isi(halamanDepan(Boolean(data)));
+  if (nama === 'fitur') halamanFitur();
   else if (nama === 'masuk') isi(halamanMasuk((baru) => { terima(baru); if (baru.akun.nama && baru.sudahAda !== false) titipSapa(`Selamat datang, ${baru.akun.nama.split(' ')[0]}!`); location.hash = S.draf.nama ? '#/buat' : '#/beranda'; }, alasan));
   else if (!data.nomor && nama !== 'admin') hubungkanNomor(formOtp);
   else void HALAMAN.get(nama).fungsi();
@@ -94,12 +92,11 @@ function buka() {
   const urutanBaru = [...HALAMAN.keys()].indexOf(nama);
   bukaHalaman($('isi'), urutanBaru < urutan ? -1 : 1);
   urutan = urutanBaru;
-  if (depan && DEPAN.some(([id]) => id === nama)) $(nama).scrollIntoView();
-  else window.scrollTo(0, 0);
+  window.scrollTo(0, 0);
 }
 
 const keMasuk = () => {
-  if (!['', 'masuk', ...DEPAN.map(([id]) => id)].includes(location.hash.replace(/^#\/?/, '').split('/')[0])) location.hash = '#/masuk';
+  if (!['masuk', 'fitur'].includes(location.hash.replace(/^#\/?/, '').split('/')[0])) location.hash = '#/masuk';
   else buka();
 };
 aturKeluar(keMasuk);

@@ -1,16 +1,8 @@
-/* global location, IntersectionObserver */
-/** Halaman depan dan halaman masuk. */
-import { $, INFO, api, catatan, contohMenu, el, gambarSvg, isian, isianSandi, jalankan, karcis, nilai, pesan, teks, tombol } from './alat.js';
-import { S } from './inti.js';
+/* global IntersectionObserver */
+/** Halaman masuk, daftar, dan daftar perintah untuk umum. Halaman depannya ada di depan.html. */
+import { $, INFO, api, catatan, el, gambarSvg, isian, isianSandi, jalankan, nilai, pesan, teks, tombol } from './alat.js';
+import { halaman } from './inti.js';
 import { sapa, titipSapa } from './maskot.js';
-
-const TANYA = [
-  ['Apakah nomor utama saya aman dipakai?', 'Sebaiknya pakai nomor cadangan. Bot tertaut seperti WhatsApp Web, jadi server bisa membaca dan mengirim pesan dari nomor itu. WhatsApp juga bisa memblokir nomor yang dipakai sebagai bot.'],
-  ['Apakah HP harus selalu menyala?', 'Tidak. Setelah tertaut, bot berjalan di server. Buka WhatsApp di HP sesekali supaya tautannya tidak diputus WhatsApp.'],
-  ['Apa bedanya trial dan paket?', `Fiturnya sama. Saat trial, tulisan di bawah menu dan di stiker tetap memakai nama ${INFO.nama}. Dengan paket, semuanya memakai nama botmu.`],
-  ['Bagaimana cara memutuskan bot?', 'Tekan Putuskan WhatsApp di halaman Kendali, atau buka WhatsApp, Setelan, Perangkat Tertaut, lalu keluarkan perangkatnya.'],
-  ['Bisakah memakai grup yang sudah ada?', 'Bisa. Masukkan nomor bot ke grup. Jadikan admin bila ingin memakai fitur seperti antilink, kick, dan buka tutup grup.']
-];
 
 /** Daftar semua perintah yang bisa dicari. Datanya diambil saat bagian ini mendekati layar. */
 function cariPerintah() {
@@ -42,34 +34,8 @@ function cariPerintah() {
   return node;
 }
 
-export function halamanDepan(sudahMasuk) {
-  const total = INFO.menu.reduce((sum, menu) => sum + menu.jumlah, 0);
-  const tujuan = sudahMasuk ? '#/buat' : '#/masuk/daftar';
-  const namaKarcis = teks('p', '');
-  const obrolan = el('div', { className: 'obrolan' });
-  const cetak = (nama) => {
-    namaKarcis.textContent = nama || 'Nama botmu';
-    obrolan.replaceChildren(...contohMenu(nama || 'Nama botmu', false));
-  };
-  const form = el('form', {}, isian('nama-depan', 'Nama botmu', { maxLength: 30, autocomplete: 'off', value: S.draf.nama, placeholder: 'contoh: Budi Bot', oninput: (event) => { S.draf.nama = event.target.value; cetak(event.target.value.trim()); } }),
-    el('div', { className: 'baris' }, teks('button', 'Buat bot ini'), teks('small', `Gratis ${INFO.trialJam} jam. Cukup satu nomor WhatsApp.`)));
-  form.onsubmit = (event) => { event.preventDefault(); location.hash = tujuan; };
-  cetak(S.draf.nama.trim());
-  const bagian = (kelas, id, ...isi) => el('section', { className: `bagian ${kelas}`, id }, el('div', { className: 'lebar' }, ...isi));
-  return [
-    el('section', { className: 'muka' }, el('div', { className: 'lebar' },
-      el('div', { className: 'susun' }, teks('h1', 'Beri nama, jadilah bot'), teks('p', `${INFO.brand} mengubah nomor WhatsApp-mu menjadi bot dengan nama pilihanmu. Perintah dan grupnya diatur dari HP.`), form),
-      el('div', { className: 'cetakan' }, karcis([el('img', { src: '/gambar', alt: `Gambar menu ${INFO.nama}` }), namaKarcis], [teks('small', 'Trial'), teks('div', `${INFO.trialJam} jam`, 'angka'), teks('small', 'Gratis')]), obrolan))),
-    bagian('putih', 'fitur', teks('h2', `Cari dari ${total} perintah`), cariPerintah()),
-    bagian('samping', 'cara', teks('h2', 'Menyala dalam empat langkah'), el('ol', { className: 'langkah' },
-      [['Masuk', 'Bot mengirim kode ke WhatsApp nomormu.'], ['Beri nama', 'Pilih nama bot dan nomor yang dipakai.'], ['Pilih paket', 'Mulai dari trial, atau langsung paket.'], ['Tautkan', 'Masukkan kode 8 digit di WhatsApp, atau scan QR.']]
-        .map(([judul, ket]) => el('li', {}, teks('h3', judul), teks('p', ket))))),
-    bagian('putih harga-depan', 'harga', teks('h2', 'Harga'), teks('p', `Fitur trial dan paket sama. Bedanya, saat trial tulisan di bawah menu dan stiker memakai nama ${INFO.nama}. Dengan paket, semuanya memakai nama botmu.`),
-      el('div', { className: 'harga' }, karcis([teks('h3', 'Trial'), teks('small', `Aktif ${INFO.trialJam} jam, sekali untuk tiap nomor.`)], [teks('div', 'Gratis', 'angka')], 'trial'),
-        INFO.paket.map((paket) => karcis([teks('h3', paket.nama), teks('small', 'Nama dan watermark sendiri, bisa diperpanjang.')], [teks('div', paket.harga, 'angka')])))),
-    bagian('samping', 'tanya', el('div', { className: 'susun' }, teks('h2', 'Tanya jawab'), el('div', {}, el('a', { className: 'tombol', href: tujuan, textContent: 'Buat bot' }))), el('div', {}, TANYA.map(([tanya, jawab]) => el('details', {}, teks('summary', tanya), teks('p', jawab)))))
-  ];
-}
+/** Daftar perintah untuk umum, tidak perlu masuk. */
+export const halamanFitur = () => halaman('Perintah', `Semua perintah ${INFO.nama}. Cari dengan kata apa saja.`, el('div', { className: 'panel' }, cariPerintah()));
 
 const LOGO_GOOGLE = 'M21 12.2c0-.7-.1-1.200-.2-1.800H12v3.600h5.100c-.3 1.500-1.700 3.300-5.100 3.300A5.300 5.300 0 0 1 12 6.700c1.700 0 2.800.7 3.500 1.300l2.500-2.400A9 9 0 1 0 12 21c5.200 0 9-3.600 9-8.800z';
 const PESAN_MASUK = {
@@ -180,11 +146,15 @@ export function halamanMasuk(berhasil, alasan = '') {
   const ISI = { kode: () => formOtp('masuk', berhasil, 'Masuk', { untuk: 'masuk', belumAda: keDaftar }), sandi, daftar: () => formDaftar(berhasil), lupa: () => formLupa(berhasil, keDaftar) };
   const SAPAAN = { kode: 'Cepat log in!', sandi: 'Masih ingat kata sandinya?', daftar: 'Ayo daftar dulu!', lupa: 'Tenang, kita ganti.' };
   const JUDUL = { daftar: 'Buat akun', lupa: 'Ganti kata sandi' };
+  // Maskot di halaman depan sudah mengucapkan kalimat pertamanya.
+  let diamDulu = Boolean(sessionStorage.getItem('dari-depan'));
+  sessionStorage.removeItem('dari-depan');
   const pilih = (id) => {
     judul.textContent = JUDUL[id] || 'Masuk';
     tab.replaceChildren(...CARA.map(([kunci, nama]) => el('button', { type: 'button', textContent: nama, 'aria-pressed': String(kunci === id || (id === 'lupa' && kunci === 'sandi')), onclick: () => pilih(kunci) })));
     cara.replaceChildren(ISI[id]());
-    sapa(SAPAAN[id]);
+    if (!diamDulu) sapa(SAPAAN[id]);
+    diamDulu = false;
   };
   pilih(Object.hasOwn(ISI, alasan) ? alasan : 'kode');
   return el('div', { className: 'ruang' }, el('div', { className: 'pintu' },

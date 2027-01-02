@@ -29,7 +29,7 @@ body:has(#pesan:not([hidden])) .maskot{bottom:70px}
   .karcis.besar::after{transition:opacity .3s}
   .karcis.besar.disorot::after{opacity:.3}
   .karcis.besar .tanda.nyala::before{animation:denyut 1.6s ease-in-out infinite}
-  .baru .karcis.besar,.cetakan .karcis{animation:cetak .7s steps(9,end) backwards}
+  .baru .karcis.besar{animation:cetak .7s steps(9,end) backwards}
   .baru .karcis.besar::after{animation:kilau 1.1s .65s ease-in-out}
   .baru .ukur i,.baru .grafik i{animation:isi .7s cubic-bezier(.2,.8,.2,1) backwards}
   .baru .ukur i{animation-delay:.6s}

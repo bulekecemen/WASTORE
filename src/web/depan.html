@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{{nama}}, bot WhatsApp yang jaga grup semalaman</title>
+<meta name="theme-color" content="#1d1640">
+<meta name="description" content="{{nama}} menjaga grup WhatsApp dari link, promosi judi, dan spam. Pakai nomormu sendiri, gratis {{trial}} jam pertama.">
+<script src="/arah.js"></script>
+<link rel="preload" href="/kanit.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/depan.css">
+</head>
+<body>
+<canvas id="pita" aria-hidden="true"></canvas>
+<div id="tirai"></div>
+
+<div id="panggung" aria-hidden="true">
+  <!-- Ganti data-mode menjadi "sprite" untuk memakai sprite sheet sendiri. -->
+  <div id="maskot" data-mode="svg">
+    <div class="ucapan">!antilink on</div>
+    <div class="sprite"></div>
+    <svg viewBox="20 0 130 180">
+      <defs>
+        <linearGradient id="sinar"><stop offset="0" stop-color="var(--maskot-senter)" stop-opacity=".75"/><stop offset="1" stop-color="var(--maskot-senter)" stop-opacity="0"/></linearGradient>
+        <pattern id="kotak" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(28)"><rect width="12" height="12" fill="var(--maskot-sarung)"/><path d="M0 3h12M3 0v12" stroke="var(--maskot-garis-sarung)" stroke-width="2.6"/></pattern>
+      </defs>
+      <ellipse cx="78" cy="176" rx="36" ry="4.5" fill="#000" opacity=".28"/>
+      <g class="paha jauh"><path d="M76 126v22" stroke="var(--maskot-celana)" stroke-width="15" stroke-linecap="round"/><g class="betis"><path d="M76 148v18" stroke="var(--maskot-celana)" stroke-width="13" stroke-linecap="round"/><path d="M69 166h16q9 0 9 9H69z" fill="var(--maskot-celana)"/></g></g>
+      <g class="badan">
+        <g class="lengan"><path d="M72 92v29" stroke="var(--maskot-jaket)" stroke-width="13" stroke-linecap="round"/><circle cx="72" cy="126" r="7" fill="var(--maskot-kepala)"/></g>
+        <rect x="54" y="76" width="44" height="56" rx="15" fill="var(--maskot-jaket)"/>
+        <path d="M88 78v52" stroke="var(--maskot-mata)" stroke-width="3"/>
+        <g class="ujung"><path d="M52 92q-13 22-7 44l19-5q-6-18 2-34z" fill="url(#kotak)"/></g>
+        <path d="M50 88q-2-9 8-11l38 2q6 8-2 14L60 103q-8-4-10-15z" fill="url(#kotak)"/>
+        <!-- Kepala balon chat, lengkap dengan peci -->
+        <path d="M58 18h48q20 0 20 20v16q0 20-20 20H68L52 86q3-8 1-13-15-4-15-19V38q0-20 20-20z" fill="var(--maskot-kepala)"/>
+        <rect x="54" y="31" width="64" height="30" rx="13" fill="var(--maskot-layar)"/>
+        <g class="mata" fill="var(--maskot-mata)"><rect x="76" y="39" width="8" height="14" rx="4"/><rect x="99" y="39" width="8" height="14" rx="4"/></g>
+        <path d="M58 21L62 3q20-5 40 0l5 18q-25-6-49 0z" fill="var(--maskot-celana)"/>
+        <g class="senter">
+          <path d="M126 90L330 44v104L126 104z" fill="url(#sinar)"/>
+          <path d="M80 94l22 5" stroke="var(--maskot-jaket)" stroke-width="13" stroke-linecap="round"/>
+          <rect x="102" y="91" width="18" height="12" rx="3" fill="var(--maskot-celana)"/><path d="M119 88l9-2v22l-9-2z" fill="var(--maskot-celana)"/><circle cx="106" cy="100" r="7.5" fill="var(--maskot-kepala)"/>
+        </g>
+      </g>
+      <g class="paha"><path d="M76 126v22" stroke="var(--maskot-celana)" stroke-width="15" stroke-linecap="round"/><g class="betis"><path d="M76 148v18" stroke="var(--maskot-celana)" stroke-width="13" stroke-linecap="round"/><path d="M69 166h16q9 0 9 9H69z" fill="var(--maskot-celana)"/></g></g>
+    </svg>
+  </div>
+</div>
+
+<header><div class="lebar">
+  <a class="merek" href="#atas">{{nama}}</a>
+  <button type="button" id="tema" data-ucap="Silau, Ndan!">Siang</button>
+  <button type="button" id="jeda">Jeda</button>
+  <a class="tombol" href="/app#/{{tujuan}}" data-ucap="{{ucapan}}">{{login}}</a>
+</div></header>
+
+<main id="atas">
+  <section class="awal lebar">
+    <h1><span>Tidur saja.</span><span>Bot yang ronda.</span></h1>
+    <p>{{nama}} menjaga grup WhatsApp semalaman: menghapus link, menahan promosi judi, dan menegur yang spam. Pakai nomormu sendiri, dengan nama bot pilihanmu.</p>
+    <div class="aksi"><a class="tombol" href="/app#/{{buat}}" data-ucap="Ayo buat botmu!">Buat bot</a>{{daftar}}<small>Gratis {{trial}} jam pertama</small></div>
+  </section>
+
+  <div class="isi lebar">
+    <section class="kartu">
+      <h2>Laporan ronda</h2>
+      <p>Contoh satu malam di grup yang dijaga. Setiap penjagaan dinyalakan terpisah, jadi kamu yang menentukan aturannya.</p>
+      <ol class="laporan">
+        <li><time>21.00</time><span>Grup ditutup sesuai jadwal. Hanya admin yang bisa mengirim pesan.</span><code>!jadwalgc</code></li>
+        <li><time>22.15</time><span>Link grup lain dihapus, pengirimnya diberi peringatan.</span><code>!antilink</code></li>
+        <li><time>23.40</time><span>Promosi judi online dihapus dari grup.</span><code>!antijudol</code></li>
+        <li><time>02.05</time><span>Banyak akun masuk bersamaan. Grup dikunci sementara.</span><code>!antiraid</code></li>
+        <li><time>05.00</time><span>Grup dibuka lagi. Selamat pagi.</span><code>!jadwalgc</code></li>
+      </ol>
+    </section>
+
+    <section class="kartu">
+      <h2>Siangnya tetap kerja</h2>
+      <div class="siang">
+        <div><h3>Bikin stiker</h3><p>Kirim foto dengan <code>!sticker</code>, langsung jadi stiker. Video pendek juga bisa.</p></div>
+        <div><h3>Menyambut anggota</h3><p>Tulis sendiri pesan sambutan dan perpisahannya. Nama anggota terisi otomatis.</p></div>
+        <div><h3>Menjawab sendiri</h3><p>Pasang balasan otomatis untuk pertanyaan yang itu-itu saja, misalnya harga atau alamat.</p></div>
+      </div>
+      <a class="lebih" href="/app#/fitur" data-ucap="Banyak, lho!">Cari dari {{jumlah}} perintah</a>
+    </section>
+
+    <section class="kartu">
+      <h2>Mulai ronda malam ini</h2>
+      <ol class="langkah">
+        <li><span>Daftar dengan nama, username, email, dan nomor WhatsApp yang aktif.</span></li>
+        <li><span>Beri nama botmu dan pilih nomor yang dijadikan bot.</span></li>
+        <li><span>Masukkan kode 8 digit di WhatsApp, atau scan QR.</span></li>
+        <li><span>Masukkan bot ke grup, lalu jadikan admin supaya bisa menindak.</span></li>
+      </ol>
+    </section>
+
+    <section class="kartu" id="harga">
+      <h2>Ongkos ronda</h2>
+      <p>Fitur trial dan paket sama. Saat trial, tulisan di bawah menu dan stiker memakai nama {{nama}}. Dengan paket, semuanya memakai nama botmu.</p>
+      <ul class="harga">
+        <li><span>Trial {{trial}} jam, sekali untuk tiap nomor</span><b>Gratis</b></li>{{harga}}
+      </ul>
+    </section>
+
+    <section class="kartu" id="tanya">
+      <h2>Sebelum kamu tidur</h2>
+      <details><summary data-ucap="Aman, aku di server!">Apakah HP harus tetap menyala?</summary><p>Tidak. Setelah nomornya tertaut, bot berjalan di server. Buka WhatsApp di HP sesekali supaya tautannya tidak diputus.</p></details>
+      <details><summary data-ucap="Pakai cadangan, ya!">Amankah memakai nomor utama?</summary><p>Sebaiknya pakai nomor cadangan. Bot tertaut seperti WhatsApp Web, jadi server bisa membaca dan mengirim pesan dari nomor itu. WhatsApp juga bisa memblokir nomor yang dipakai sebagai bot.</p></details>
+      <details><summary data-ucap="Tinggal pilih paket!">Apa yang terjadi setelah {{trial}} jam gratis?</summary><p>Bot berhenti sampai kamu memilih paket. Pengaturannya tetap tersimpan.</p></details>
+    </section>
+
+    <section class="tutup">
+      <a class="tombol" href="/app#/{{buat}}" data-ucap="Yuk, mulai ronda!">Buat bot</a>
+      <footer>{{nama}} oleh {{brand}}. Bukan layanan resmi WhatsApp.</footer>
+    </section>
+  </div>
+</main>
+
+<script type="module" src="/depan.js"></script>
+</body>
+</html>
