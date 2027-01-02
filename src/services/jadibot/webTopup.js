@@ -7,12 +7,12 @@ import db, { flushDatabase } from '../../db.js';
 import { toUserMessage } from '../../errors.js';
 import { formatRupiah, makeRefId } from '../../helpers.js';
 import { estimateTotal, isNeutralCheck, purchaseCheckReason, refreshDetail } from '../../order.js';
-import { unwrapData } from '../../sekalipay.js';
+import { isNotFoundError, unwrapData } from '../../sekalipay.js';
 import { applyFieldValue, getFormRequirements, parseFieldInput } from '../catalogForm.js';
 import { groupByCategory, groupCatalog } from '../catalogGroups.js';
 import { orderSnapshot, releaseLock, submitOrder } from '../orderService.js';
 import { CASAKU_CHANNEL, isCasakuBill } from '../casaku.js';
-import { checkAccount, hasDelivered, isFailedStatus } from '../pesananGagal.js';
+import { checkAccount, failReason, hasDelivered, isFailedStatus } from '../pesananGagal.js';
 import { getMargin, orderMoney } from '../hargaJual.js';
 import { ensurePoller, routeChannel, tryFetchTransaction } from '../paymentService.js';
 import { getPaymentGateway } from '../paymentGateway.js';
@@ -191,28 +191,33 @@ export function createTopupWeb({ now, logger = null, allowInvoice, qrImage, logo
    * Proses ulang pesanan yang gagal di penyedia, tanpa membayar lagi. Harga modalnya sudah kembali ke saldo.
    * Ref pengganti dicatat sebelum dikirim, jadi klik ganda atau koneksi putus tidak membuat dua pesanan.
    */
-  async function again(number, { id, isian }) {
+  async function again(number, { id, isian }, owner = false) {
     if (busy.has(number)) throw new WebError('Permintaan sebelumnya masih diproses. Tunggu sebentar.', 429);
     busy.add(number);
     try {
       const old = db.getOrder(String(id));
-      if (!old || old.jid !== jidOf(number) || !canRetry(old)) throw new WebError('Pesanan ini tidak bisa diproses ulang.', 404);
+      if (!old || (!owner && old.jid !== jidOf(number)) || !canRetry(old, owner)) throw new WebError('Pesanan ini tidak bisa diproses ulang.', 404);
       const api = gateway();
-      const live = await ask(() => api.transaction(old.refId));
-      const status = unwrapData(live).status;
-      if (!isFailedStatus(status) || hasDelivered(live)) throw new WebError('Sebagian pesanan ini sudah diproses. Hubungi admin supaya tidak terkirim dua kali.', 409);
+      const live = await api.transaction(old.refId).catch((error) => {
+        // Pesanan yang ditolak saat dibuat memang tidak pernah ada di penyedia.
+        if (old.ditolak && isNotFoundError(error)) return null;
+        return ask(() => { throw error; });
+      });
+      if (live && (!isFailedStatus(unwrapData(live).status) || hasDelivered(live))) throw new WebError('Sebagian pesanan ini sudah diproses. Hubungi admin supaya tidak terkirim dua kali.', 409);
+      const paid = paidFor(old);
       const save = (refId, order, data) => {
-        db.addOrder({ refId, jid: old.jid, itemId: order.row.id, itemName: order.row.displayName, price: order.price, quantity: order.quantity, ...orderMoney({ orderPrice: old.total }, data), lunas: true, snapshot: orderSnapshot(order), gantiDari: old.refId, status: 'processing', lastStatus: 'processing', terminal: false });
+        db.addOrder({ refId, jid: old.jid, itemId: order.row.id, itemName: order.row.displayName, price: order.price, quantity: order.quantity, ...orderMoney({ orderPrice: paid }, data), lunas: true, snapshot: orderSnapshot(order), gantiDari: old.refId, status: 'processing', lastStatus: 'processing', terminal: false });
         db.updateOrder(old.refId, { gantiDengan: refId, diganti: true });
+        if (old.topupRefId) db.deletePendingPurchase(old.topupRefId);
         flushDatabase();
-        return { ...list(number), ulang: refId };
+        return owner ? { ulang: refId } : { ...list(number), ulang: refId };
       };
       const order = await prepare({ id: old.itemId, isian, jumlah: old.quantity });
       // Percobaan sebelumnya yang jawabannya hilang dicek dulu, lalu ref yang sama dipakai lagi.
       const known = old.gantiDengan ? await tryFetchTransaction(api, old.gantiDengan) : null;
       if (known) return save(old.gantiDengan, order, unwrapData(known));
       const cost = order.orderPrice / (1 + getMargin() / 100);
-      if (cost > old.total) throw new WebError('Harga produk ini sudah naik melebihi yang kamu bayar. Hubungi admin.', 409);
+      if (cost > paid) throw new WebError('Harga produk ini sudah naik melebihi yang kamu bayar. Hubungi admin.', 409);
       const refId = old.gantiDengan || makeRefId('WA');
       db.updateOrder(old.refId, { gantiDengan: refId });
       flushDatabase();
@@ -233,12 +238,40 @@ export function createTopupWeb({ now, logger = null, allowInvoice, qrImage, logo
       busy.delete(number);
     }
   }
-  const canRetry = (item) => Boolean(item.lunas && item.total && !item.diganti && !item.manual && isFailedStatus(item.lastStatus || item.status));
+  const paidFor = (item) => Number(item.total || 0) || Number(item.price || 0) * (Number(item.quantity) || 1);
+  // Owner juga bisa memproses ulang pesanan lama yang belum punya tanda lunas.
+  const canRetry = (item, owner = false) => Boolean((owner || (item.lunas && item.total)) && item.itemId && !item.diganti && isFailedStatus(item.lastStatus || item.status));
+
+  /** Pesanan bermasalah 30 hari terakhir untuk owner, dengan alasan asli dari penyedia. */
+  async function problems() {
+    const api = gateway();
+    const since = now() - 30 * 86_400_000;
+    const failed = db.listOrders().filter((item) => item.createdAt > since && canRetry(item, true)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 30);
+    await Promise.all(failed.filter((item) => !item.alasan && !item.alasanDicek).slice(0, 10).map(async (item) => {
+      try {
+        const live = await api.transaction(item.refId);
+        db.updateOrder(item.refId, { alasanDicek: true, alasan: failReason(live), lastStatus: String(unwrapData(live).status || item.lastStatus).toLowerCase() });
+      } catch {
+        // Dicoba lagi saat halaman dibuka berikutnya.
+      }
+    }));
+    const catalog = failed.some((item) => !item.snapshot?.row) ? await api.items().catch(() => []) : [];
+    const linked = new Set(failed.map((item) => item.topupRefId).filter(Boolean));
+    const stuck = db.listPendingPurchases().filter((item) => !linked.has(item.topupRefId) && (['paid_order_failed', 'paid_but_insufficient', 'paid_waiting_admin', 'order_uncertain'].includes(item.status) || (item.status === 'paid' && item.waitingSince)));
+    const WAITING = { paid: 'Menunggu, dicoba lagi otomatis', paid_order_failed: 'Ditolak penyedia', paid_but_insufficient: 'Pembayaran kurang', paid_waiting_admin: 'Menunggu admin', order_uncertain: 'Belum pasti' };
+    return [
+      ...stuck.map((item) => ({ id: item.topupRefId, nama: item.orderSnapshot?.row?.displayName || 'Produk', nomor: item.jid.split('@')[0], tujuan: String(item.orderSnapshot?.fields?.target || ''), harga: formatRupiah(item.orderPrice), at: item.createdAt, status: WAITING[item.status], alasan: [item.waitingBalance && 'Saldo penyedia kurang', item.error, item.errorMessage].filter(Boolean).join(', ') })),
+      ...failed.filter((item) => canRetry(item, true)).map((item) => {
+        const row = item.snapshot?.row || catalog.find((entry) => String(entry.id) === String(item.itemId));
+        return { id: item.refId, nama: item.itemName, nomor: item.jid.split('@')[0], tujuan: String(item.snapshot?.fields?.target || ''), harga: formatRupiah(paidFor(item)), at: item.createdAt, status: 'Gagal', alasan: item.galat || item.alasan || 'Penyedia tidak memberi alasan', ulang: row ? retryForm({ ...item, snapshot: { ...item.snapshot, row } }) : null };
+      })
+    ];
+  }
   const retryForm = (item) => ({ alasan: clean(item.alasan), isian: getFormRequirements(item.snapshot?.row || {}).steps.map((step) => ({ ...describeStep(step), nilai: String(item.snapshot?.fields?.[step.key] ?? '') })) });
 
   function list(number) {
     const tujuan = (snapshot) => [snapshot?.fields?.target, snapshot?.fields?.zone_id].filter(Boolean).join(' / ');
-    const bills = ownBills(number).filter((record) => isOpen(record) || AFTER_PAID[record.status]);
+    const bills = ownBills(number).filter((record) => isOpen(record) || AFTER_PAID[record.status]).filter((record) => !(record.orderRefId && db.getOrder(record.orderRefId)?.ditolak));
     return {
       tagihan: bills.sort((a, b) => b.createdAt - a.createdAt).map((record) => ({
         id: record.topupRefId,
@@ -275,6 +308,8 @@ export function createTopupWeb({ now, logger = null, allowInvoice, qrImage, logo
   return {
     catalog,
     product,
+    problems,
+    retryAsOwner: (body) => again('owner', body, true),
     setLogo,
     logo: logos.read,
     list,

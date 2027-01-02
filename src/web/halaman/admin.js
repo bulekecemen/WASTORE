@@ -40,6 +40,20 @@ export async function admin() {
       item.gambar ? el('a', { href: `/api/admin/bukti?id=${item.id}`, target: '_blank' }, el('img', { className: 'qr', alt: `Bukti ${item.id}`, src: `/api/admin/bukti?id=${item.id}` })) : teks('p', 'Bukti berupa dokumen. Buka di chat WhatsApp.'),
       el('p', {}, teks('b', item.harga), ` ${item.paket} untuk ${item.nomor}`, el('br'), teks('small', item.id)),
       baris(tombol('Terima', (b) => kirim(b, 'terima', { id: item.id }, 'Pembayaran diterima.'), ''), tombol('Tolak', (b) => confirm(`Tolak pembayaran ${item.id}?`) && kirim(b, 'tolak', { id: item.id }, 'Pembayaran ditolak.'), 'bahaya'))))) : teks('p', 'Tidak ada bukti yang perlu diperiksa.'));
+  const kartuGagal = () => {
+    const isiKartu = el('div', { className: 'susun' }, teks('p', 'Memuat dari penyedia.'));
+    const tampil = (list) => isiKartu.replaceChildren(list.length ? el('ul', { className: 'daftar' }, list.map((item) => el('li', { className: 'rapat' },
+      el('div', { className: 'baris ujung' }, teks('b', item.nama), tanda(item.status, item.status === 'Gagal' ? 'salah' : 'perlu')),
+      item.alasan && teks('p', `Alasan: ${item.alasan}`),
+      teks('small', `${item.harga}, pembeli ${item.nomor}${item.tujuan ? `, tujuan ${item.tujuan}` : ''}, ${waktu(item.at)}, ID ${item.id}`),
+      item.ulang && el('div', {}, tombol('Proses ulang', () => dialog(`Proses ulang ${item.nama}`, el('div', { className: 'susun' }, teks('p', 'Dikirim lagi memakai saldo penyedia, tanpa menagih pembeli.'), ...item.ulang.isian.map((isi, index) => isian(`ulang-${index}`, isi.label, { value: isi.nilai, required: isi.wajib, maxLength: 200, autocomplete: 'off' }))), 'Proses ulang', async (form) => {
+        tampil(await api('admin/topup-ulang', { id: item.id, isian: Object.fromEntries(item.ulang.isian.map((isi, index) => [isi.id, nilai(form, `ulang-${index}`)])) }));
+        pesan('Pesanan dikirim ulang.');
+        return true;
+      }), 'teks'))))) : teks('p', 'Tidak ada pesanan bermasalah dalam 30 hari terakhir.'));
+    void api('admin/topup').then(tampil, (error) => isiKartu.replaceChildren(teks('p', error.message)));
+    return panel(teks('h2', 'Pesanan topup bermasalah'), isiKartu);
+  };
   const kartuCasaku = (casaku) => {
     const pilih = isian('casaku-aplikasi', 'Aplikasi penerima uang', { tag: 'select' }, 'Aplikasi yang memiliki QRIS-mu dan terpasang di HP.');
     pilih.querySelector('select').append(...casaku.pilihan.map(([id, nama]) => el('option', { value: id, textContent: nama, selected: id === casaku.aplikasi })));
@@ -92,7 +106,7 @@ export async function admin() {
     Ringkasan: () => [semua.database.masalah && catatan(`MySQL belum tersambung: ${semua.database.masalah}. Data tetap aman di berkas server.`, 'perlu'), el('div', { className: 'empat' }, angka(`${semua.ringkas.menyala} / ${semua.ringkas.batas}`, 'Bot menyala'), angka(semua.akun.length, 'Akun web'), angka(semua.ringkas.bulan, 'Pemasukan 30 hari'), angka(semua.ringkas.semua, 'Total pemasukan')),
       el('div', { className: 'dua' }, panel(teks('h2', 'Perintah 7 hari'), grafik(semua.harian, (hari) => hari.perintah)), panel(teks('h2', 'Akun baru 7 hari'), grafik(semua.harian, (hari) => hari.akun))),
       panel(teks('h2', 'Penyimpanan data'), el('p', {}, teks('b', semua.database.jenis), semua.database.tersambung ? `, tersambung ke ${semua.database.alamat}${semua.database.terakhir ? `. Terakhir disimpan ${waktu(semua.database.terakhir)}` : ''}.` : semua.database.aktif ? ', belum tersambung.' : '. Data disimpan di berkas data/db.json di server bot.'))],
-    Pembayaran: () => [kartuTunggu(), semua.casaku && kartuCasaku(semua.casaku), semua.webhook && kartuWebhook(semua.webhook)],
+    Pembayaran: () => [kartuTunggu(), semua.webhook && kartuGagal(), semua.casaku && kartuCasaku(semua.casaku), semua.webhook && kartuWebhook(semua.webhook)],
     Bot: () => panel(tabel(['Bot', 'Nomor', 'Pemilik', 'Paket', 'Aktif sampai', 'Status', 'Aksi'], semua.bot.map((item) => [item.nama, item.nomor, item.pemilik, item.paket || '-', item.sampai ? waktu(item.sampai) : '-', tanda(item.menyala ? 'Menyala' : item.aktif ? 'Tidak tersambung' : 'Mati', item.menyala ? 'nyala' : ''),
       !semua.owner ? '-' : item.aktif ? tombol('Hentikan', (b) => confirm(`Hentikan ${item.nama} (${item.nomor})?`) && kirim(b, 'hentikan', { nomor: item.nomor }, 'Bot dihentikan.'), 'teks') : item.sampai > Date.now() ? tombol('Nyalakan', (b) => kirim(b, 'nyalakan', { nomor: item.nomor }, 'Bot dinyalakan.'), 'teks') : '-']), 'Belum ada bot.')),
     Pengguna: () => panel(tabel(['Akun', 'Nomor', 'Peran', 'Terakhir masuk', 'Aksi'], semua.akun.map((item) => [item.nama ? `${item.nama}${item.username ? ` (@${item.username})` : ''}` : item.username || item.email || 'Tanpa nama', item.nomor || 'Belum ada', tanda(item.diblokir ? 'Diblokir' : { owner: 'Owner', admin: 'Admin', user: 'User' }[item.peran], item.diblokir ? 'salah' : item.peran === 'user' ? '' : 'nyala'), item.masuk ? waktu(item.masuk) : '-',

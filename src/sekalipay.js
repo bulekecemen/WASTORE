@@ -14,7 +14,9 @@ export class SekaliPayError extends Error {
   }
 }
 
-const isCode = (value) => typeof value === 'string' && /^[A-Z][A-Z0-9_]*$/.test(value);
+// Sebagian kode membawa nilai, misalnya ITEM_ID_NOT_VALID=123.
+const codeOf = (value) => (typeof value === 'string' ? value.match(/^([A-Z][A-Z0-9_]*)(?:=.*)?$/s)?.[1] || null : null);
+const fieldErrors = (data) => (data?.errors && typeof data.errors === 'object' ? Object.entries(data.errors).map(([field, list]) => `${field}: ${[list].flat()[0]}`).join('; ').slice(0, 200) : '');
 const RETRYABLE_CODES = new Set([
   'HTTP_5XX',
   'HTTP_429',
@@ -104,9 +106,9 @@ export class SekaliPayClient {
 
       if (!response.ok) {
         // Kode error bisa ada di error_code, code, atau message (dokumentasi SekaliPay).
-        const apiCode = [data?.error_code, data?.code, data?.message].find(isCode) || null;
+        const apiCode = [data?.error_code, data?.code, data?.message].map(codeOf).find(Boolean) || null;
         const code = apiCode || (response.status >= 500 ? 'HTTP_5XX' : `HTTP_${response.status}`);
-        const message = data?.error || data?.message || data?.message_code || `HTTP ${response.status}`;
+        const message = data?.error || fieldErrors(data) || data?.message || data?.message_code || `HTTP ${response.status}`;
         throw new SekaliPayError(message, { status: response.status, code, data });
       }
 
@@ -384,10 +386,11 @@ function normalizeFields(list) {
 
 function normalizeProviderMeta(meta) {
   if (!meta || typeof meta !== 'object') {
-    return { openDenom: false, minQty: null, maxQty: null, stepQty: null, qtyLabel: 'Nominal' };
+    return { openDenom: false, postpaid: false, minQty: null, maxQty: null, stepQty: null, qtyLabel: 'Nominal' };
   }
   return {
     openDenom: Boolean(meta.open_denom ?? meta.openDenom),
+    postpaid: Boolean(meta.postpaid),
     minQty: toNumberOrNull(meta.min_qty ?? meta.minQty),
     maxQty: toNumberOrNull(meta.max_qty ?? meta.maxQty),
     stepQty: toNumberOrNull(meta.step_qty ?? meta.stepQty),
@@ -405,6 +408,13 @@ function normalizeValidation(validation) {
     fields: normalizeFields(validation.fields),
     endpoint: validation.endpoint || null
   };
+}
+
+/** `vip` (top up game) diproses seperti h2h. Item SMM dikenali juga dari SKU-nya, karena tipenya bisa tertulis h2h. */
+function processOf(raw, product) {
+  const process = String(raw.order_process || raw.orderProcess || product?.order_process || 'auto').toLowerCase();
+  if (raw.is_smm === true || /^SMM-/i.test(raw.sku || '')) return 'smm';
+  return process === 'vip' ? 'h2h' : process;
 }
 
 function normalizeVariant(raw, context = {}) {
@@ -447,7 +457,7 @@ function normalizeVariant(raw, context = {}) {
     sku: raw.sku || null,
     price: toNumberOrNull(raw.price ?? raw.selling_price ?? raw.price_amount) ?? 0,
     stock: toNumberOrNull(raw.stock ?? raw.stock_count),
-    orderProcess: String(raw.order_process || raw.orderProcess || context.product?.order_process || 'auto').toLowerCase(),
+    orderProcess: processOf(raw, context.product),
     h2hProvider: raw.h2h_provider ?? raw.h2hProvider ?? null,
     providerMeta: normalizeProviderMeta(raw.provider_meta ?? raw.providerMeta),
     requiredFields: normalizeFields(raw.required_fields ?? raw.requiredFields),

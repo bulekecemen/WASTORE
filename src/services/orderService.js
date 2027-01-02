@@ -37,7 +37,8 @@ export async function ensureLock(api, order) {
     order.lockExpiresAt = lock.expires_at || null;
     return order.lockToken;
   } catch (error) {
-    if (error.code === 'LOCK_NOT_REQUIRED') return null;
+    // H2H, SMM, dan manual tidak butuh kunci stok, jadi kegagalan mengunci tidak boleh menggagalkan pesanannya.
+    if (error.code === 'LOCK_NOT_REQUIRED' || ['h2h', 'smm', 'manual'].includes(String(order.row.orderProcess || '').toLowerCase())) return null;
     throw error;
   }
 }

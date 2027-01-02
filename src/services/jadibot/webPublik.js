@@ -699,6 +699,10 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       }
       if (req.method === 'GET' && account) {
         if (route === '/api/daftar-bot') return send(200, directory());
+        if (route === '/api/admin/topup') {
+          if (accounts.roleOf(account) !== 'owner') throw new WebError('Halaman ini khusus owner.', 403);
+          return send(200, await topup.problems());
+        }
         if (route === '/api/admin') return send(200, admin.overview(account));
         if (route === '/api/admin/bukti') {
           const { image, type } = admin.proof(account, query.id || '');
@@ -796,6 +800,11 @@ export function createWebHandler({ manager, getSock = () => null, logger = null,
       if (name === 'hubungkan-nomor') {
         if (number) throw new WebError('Akun ini sudah punya nomor WhatsApp.');
         return signIn(accounts.attachNumber(account, verifyOtp(body, clientIp(req))));
+      }
+      if (name === 'admin/topup-ulang') {
+        if (accounts.roleOf(account) !== 'owner') throw new WebError('Aksi ini khusus owner.', 403);
+        await topup.retryAsOwner(body);
+        return send(200, await topup.problems());
       }
       if (name.startsWith('admin/')) return send(200, await admin.run(account, name.slice('admin/'.length), body));
       if (!number) throw new WebError('Hubungkan nomor WhatsApp dulu.', 403);

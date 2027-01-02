@@ -112,6 +112,7 @@ async function create(ref, amount) {
 
 // ---------- Cadangan: QRIS penyedia dipakai saat Casaku bermasalah ----------
 const REST_MS = MINUTE;
+const LINK_WAIT_MS = 700;
 const CHECK_MS = 30_000;
 let restUntil = 0;
 let lastCheck = { at: 0, ok: true };
@@ -155,15 +156,30 @@ export async function casakuUsable() {
  * QR Casaku yang gagal dibuat tidak pernah dilihat pembeli, jadi tidak ada yang bisa membayar dua kali.
  */
 export async function createBill(api, { refId, code, amount, fallback = config.payment.auto.customerTopup.defaultChannel }) {
-  if (code !== CASAKU_CHANNEL) return api.topupBalance({ refId, code, amount });
+  if (code !== CASAKU_CHANNEL) return providerBill(api, { refId, code, amount });
   try {
     return await createCasaku(refId, amount);
   } catch (error) {
     restUntil = Date.now() + REST_MS;
     noteSwitch(error.message);
     if (!config.sekalipay.apiKey) throw error;
-    return api.topupBalance({ refId, code: fallback, amount });
+    return providerBill(api, { refId, code: fallback, amount });
   }
+}
+
+const hasLink = (response) => {
+  const data = response?.data && typeof response.data === 'object' ? response.data : response || {};
+  return Boolean(data.qr_link || data.payment_link || data.payment_url);
+};
+/** Tagihan penyedia bisa sudah jadi sebelum QR-nya siap. Tunggu sebentar dengan ref yang sama, jangan buat tagihan baru. */
+async function providerBill(api, request) {
+  let response = await api.topupBalance(request);
+  for (let left = 3; left && !hasLink(response) && typeof api.transaction === 'function'; left -= 1) {
+    await new Promise((resolve) => setTimeout(resolve, LINK_WAIT_MS));
+    const next = await api.transaction(request.refId).catch(() => null);
+    if (hasLink(next)) response = next;
+  }
+  return response;
 }
 
 /** Ref yang sama tidak membuat tagihan kedua. */

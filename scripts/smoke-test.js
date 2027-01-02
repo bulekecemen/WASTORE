@@ -1163,17 +1163,17 @@ await test('timeout without record keeps ref and succeeds on retry with the same
   sent.length = 0;
   await press(tUser, 'buy:1001');
   await payAutoWithQris(tUser);
-  assert.match(lastBody(), /belum pasti/i);
-  assert.equal(getSession(`order:${tUser.jid}`).refId != null, true);
+  assert.match(allTextSince(0), /tidak perlu membayar lagi/);
 
-  await press(tUser, 'payment:resume');
+  // Dilanjutkan sendiri, tanpa pembeli menekan apa pun.
+  await (await import('../src/services/paymentService.js')).pollPendingPayments({ force: true });
   const creates = mock.requests.slice(start).filter((request) => request.method === 'POST' && request.path === '/v1/trx');
   assert.equal(creates.length, 2);
   assert.equal(creates[0].body.ref_id, creates[1].body.ref_id);
   assert.equal(db.listUserOrders(tUser.jid).length, 1);
 });
 
-await test('cancel after uncertain order releases stock lock', async () => {
+await test('uncertain order releases stock lock and continues by itself', async () => {
   const cUser = makeCtx('7777777@s.whatsapp.net');
   // siapkan validated cache + masuk ke step provider_qty
   await press(cUser, 'validate:3342');
@@ -1186,16 +1186,11 @@ await test('cancel after uncertain order releases stock lock', async () => {
   mock.failNextOrderNoRecord = true;
   await payAutoWithQris(cUser);
 
-  const order = getSession(`order:${cUser.jid}`);
-  assert.ok(order.lockToken, 'lock tersimpan di state');
-  const lockToken = order.lockToken;
-  assert.equal(mock.locks.get(lockToken).released, false);
-
-  sent.length = 0;
-  await press(cUser, 'store:cancel');
-  assert.equal(mock.locks.get(lockToken).released, true);
+  // Pembeli sudah lunas: kunci stok dilepas, sesi chat bebas, dan pesanannya dilanjutkan sendiri.
+  assert.ok(mock.locks.size > 0 && [...mock.locks.values()].at(-1).released);
   assert.equal(getSession(`order:${cUser.jid}`), null);
-  assert.match(lastBody(), /dibatalkan/i);
+  await (await import('../src/services/paymentService.js')).pollPendingPayments({ force: true });
+  assert.equal(db.listUserOrders(cUser.jid).length, 1);
 });
 
 await test('manual order is pending and notifier sends update with license', async () => {
@@ -10741,6 +10736,121 @@ await test('panel web 24: pesanan lunas yang gagal di penyedia punya alasan dan 
     config.sekalipay.apiKey = savedKey;
     config.notifications.enabled = savedNotify;
     db.setSetting('jadibot.webUrl', savedUrl);
+    for (const record of db.listPendingPurchases()) if (record.web) db.deletePendingPurchase(record.topupRefId);
+    await web.close();
+    setJadibotRuntime(savedRuntime);
+  }
+});
+
+await test('panel web 25: temuan dokumentasi penyedia: tipe produk, kode galat, QR terlambat, bayar di detik terakhir, dan pesanan ditolak', async () => {
+  const pay = await import('../src/services/paymentService.js');
+  const { SekaliPayClient, normalizeCatalog } = await import('../src/sekalipay.js');
+  const { getFormRequirements, buildCart } = await import('../src/services/catalogForm.js');
+  const { ensureLock } = await import('../src/services/orderService.js');
+  const { createBill } = await import('../src/services/casaku.js');
+  const { getJadibotRuntime, setJadibotRuntime } = await import('../src/services/jadibot/runtime.js');
+  const http = await import('node:http');
+  const rows = normalizeCatalog({ data: [{ id: 1, name: 'Campur', products: [{ id: 1, name: 'Produk', variants: [
+    { id: 1, name: 'Diamond', price: 20000, order_process: 'vip' },
+    { id: 2, name: 'Followers', sku: 'SMM-2', price: 20, order_process: 'h2h' },
+    { id: 3, name: 'PLN', price: 2500, order_process: 'h2h', provider_meta: { postpaid: true } },
+    { id: 4, name: 'Pulsa', price: 11000, stock: 5, order_process: 'h2h', required_fields: [{ key: 'note', label: 'Nomor tujuan' }] }] }] }] });
+  assert.deepEqual(getFormRequirements(rows[0]).steps.map((item) => item.key), ['target'], 'tipe vip meminta User ID');
+  assert.deepEqual(JSON.parse(buildCart(rows[1], { fields: { target: 'https://x.test/a' } }, { quantity: 100 }).note), { target: 'https://x.test/a', opt_smm: [], comment_smm: '' });
+  assert.equal(getFormRequirements(rows[2]).isPostpaid, true);
+  assert.equal(await ensureLock({ lockStock: async () => { throw Object.assign(new Error('x'), { code: 'ITEM_NOT_FOUND' }); } }, { row: rows[3], quantity: 1 }), null, 'kunci stok yang gagal tidak menggagalkan H2H');
+
+  const replies = [[400, { message: 'ITEM_ID_NOT_VALID=123' }], [422, { message: 'Data tidak valid.', errors: { 'carts.0.note': ['Note maksimal 50 karakter.'] } }], [422, { message: 'REQUIRED_FIELD_MISSING', error: 'User ID wajib diisi.', field: 'carts.0.note' }]];
+  const server = http.createServer((req, res) => { const [status, body] = replies.shift(); res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = networkFetch;
+  const real = new SekaliPayClient({ baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k' });
+  const problem = () => real.createOrder({ itemId: 1, note: 'x' }).then(() => null, (error) => `${error.code}|${error.message}`);
+  const seen = [await problem(), await problem(), await problem()];
+  globalThis.fetch = savedFetch;
+  server.close();
+  assert.deepEqual(seen, ['ITEM_ID_NOT_VALID|ITEM_ID_NOT_VALID=123', 'HTTP_422|carts.0.note: Note maksimal 50 karakter.', 'REQUIRED_FIELD_MISSING|User ID wajib diisi.']);
+
+  let asked = 0;
+  const slow = await createBill({ topupBalance: async () => ({ data: { ref_id: 'R', status: 'pending', qr_link: null, payment_link: null } }), transaction: async () => ({ data: { ref_id: 'R', status: 'pending', qr_link: (asked += 1) > 1 ? 'https://x.test/q.png' : null } }) }, { refId: 'R', code: 'QRIS_CUSTOM', amount: 1000 });
+  assert.deepEqual([slow.data.qr_link, asked], ['https://x.test/q.png', 2], 'ditunggu dengan ref yang sama');
+
+  const savedRuntime = getJadibotRuntime();
+  const savedKey = config.sekalipay.apiKey;
+  const bills = new Map();
+  const orders = [];
+  let refuse = true;
+  let brokenOnce = false;
+  const api = {
+    items: async () => rows,
+    itemDetail: async () => ({ data: { price: 11000 } }),
+    channels: async () => ({ data: [{ service: 'QRIS_CUSTOM', status: 'on', minimum: 1 }] }),
+    topupBalance: async ({ refId, amount }) => { bills.set(refId, { ref_id: refId, amount, price: amount, status: 'pending', qr_link: 'https://x.test/q.png' }); return { data: bills.get(refId) }; },
+    transaction: async (ref) => {
+      if (ref.startsWith('LAMA')) return { data: { ref_id: ref, status: 'refunded' }, h2h_results: [{ sn: 'failed: Nomor tujuan salah', dispatch_status: 'failed' }] };
+      if (!bills.has(ref)) throw Object.assign(new Error('x'), { code: 'TRX_NOT_FOUND', status: 404 });
+      if (brokenOnce) { brokenOnce = false; throw Object.assign(new Error('x'), { code: 'HTTP_5XX', status: 502 }); }
+      return { data: bills.get(ref) };
+    },
+    lockStock: async () => { throw Object.assign(new Error('x'), { code: 'LOCK_NOT_REQUIRED' }); },
+    createOrder: async (order) => {
+      if (refuse) throw Object.assign(new Error('Note maksimal 50 karakter.'), { code: 'HTTP_422', status: 422 });
+      orders.push(order);
+      return { data: { ref_id: order.refId, status: 'paid' } };
+    }
+  };
+  const sent = [];
+  const sock = { user: { id: '6281100000098@s.whatsapp.net' }, sendMessage: async (jid, content) => { sent.push({ jid, text: JSON.stringify(content) }); return { key: { id: 'x' } }; }, relayMessage: async (jid, content) => { sent.push({ jid, text: JSON.stringify(content) }); return 'x'; } };
+  const web = await openJbWeb();
+  const poll = () => pay.pollPendingPayments({ force: true, api, sock, logger: null });
+  try {
+    config.sekalipay.apiKey = 'uji';
+    pay.configurePayment({ api, getSock: () => sock });
+    setJadibotRuntime({ ...savedRuntime, manager: web.manager, api });
+    const user = web.client('10.0.1.251');
+    await user.login('6287700002251');
+    const owner = web.client('10.0.1.252');
+    await owner.login(config.owner.numbers[0]);
+    const buy = async () => {
+      const isi = { id: '4', isian: { target: '081233334444' } };
+      const res = await user('/api/topup/bayar', { ...isi, total: (await user('/api/topup/cek', isi)).json.total });
+      assert.equal(res.status, 200, res.raw.toString());
+      return res.json.baru;
+    };
+    // Dibayar di detik terakhir, lalu penyedia sempat gangguan saat dicek.
+    const ref = await buy();
+    db.updatePendingPurchase(ref, { expiresAt: Date.now() - 5000 });
+    bills.get(ref).status = 'paid';
+    brokenOnce = true;
+    await poll();
+    assert.ok(db.getPendingPurchase(ref), 'gangguan bukan bukti belum dibayar');
+    await poll();
+    // Penyedia menolak pesanannya: tercatat lunas, alasannya jelas, dan bisa diproses ulang.
+    assert.match(sent.filter((item) => item.jid.startsWith(config.owner.numbers[0])).map((item) => item.text).join(), /Jawaban penyedia: HTTP_422: Note maksimal 50 karakter/);
+    const mine = (await user('/api/topup/pesanan')).json;
+    assert.deepEqual([mine.tagihan.length, mine.riwayat[0].status, Boolean(mine.riwayat[0].ulang)], [0, 'Gagal', true]);
+    db.addOrder({ refId: 'LAMA1', jid: '6287700002253@s.whatsapp.net', itemId: 4, itemName: 'Pulsa', price: 11000, quantity: 1, status: 'refunded', lastStatus: 'refunded', terminal: true });
+    assert.equal((await user('/api/admin/topup')).status, 403);
+    assert.equal((await user('/api/admin/topup-ulang', { id: 'LAMA1', isian: {} })).status, 403);
+    const list = (await owner('/api/admin/topup')).json;
+    const old = list.find((item) => item.id === 'LAMA1');
+    assert.deepEqual([old.alasan, old.ulang.isian.length], ['Nomor tujuan salah', 1], 'alasan pesanan lama diambil dari penyedia');
+    assert.match(list.find((item) => item.id === mine.riwayat[0].id).alasan, /HTTP_422: Note maksimal/);
+    refuse = false;
+    assert.equal((await user('/api/topup/ulang', { id: mine.riwayat[0].id, isian: { target: '081233334444' } })).status, 200);
+    assert.equal(db.getPendingPurchase(ref), null);
+    assert.equal((await owner('/api/admin/topup-ulang', { id: 'LAMA1', isian: { target: '6281255556666' } })).status, 200);
+    assert.deepEqual([orders.length, orders[1].note], [2, '081255556666']);
+    assert.ok(!(await owner('/api/admin/topup')).json.some((item) => item.id === 'LAMA1'));
+    // Tidak dibayar sampai lewat batas: selesai seperti biasa.
+    const unpaid = await buy();
+    db.updatePendingPurchase(unpaid, { expiresAt: Date.now() - 5000 });
+    await poll();
+    assert.equal(db.getPendingPurchase(unpaid), null);
+  } finally {
+    pay.stopPoller();
+    config.sekalipay.apiKey = savedKey;
     for (const record of db.listPendingPurchases()) if (record.web) db.deletePendingPurchase(record.topupRefId);
     await web.close();
     setJadibotRuntime(savedRuntime);

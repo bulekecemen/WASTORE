@@ -38,7 +38,8 @@ export function isPostpaidProduct(row = {}) {
   const raw = row.raw || {};
   const type = lower(raw.type || raw.product_type || raw.order_type);
   return Boolean(
-    POSTPAID_PROCESS.has(process) ||
+    row.providerMeta?.postpaid === true ||
+      POSTPAID_PROCESS.has(process) ||
       raw.is_postpaid === true ||
       raw.postpaid === true ||
       raw.inquiry === true ||
@@ -376,7 +377,8 @@ export function parseFieldInput(row, step, rawValue) {
   // target dan field teks lain.
   if (!value) return { ok: false, message: `${step.label} tidak boleh kosong.` };
   if (/\s/.test(value)) return { ok: false, message: `${step.label} tidak boleh mengandung spasi.` };
-  const maxLength = req.isSmm || req.openDenom ? 200 : 64;
+  // Catatan H2H biasa paling panjang 50 karakter di penyedia.
+  const maxLength = req.isSmm || req.openDenom ? 200 : 50;
   if (value.length > maxLength) {
     return { ok: false, message: `${step.label} terlalu panjang (maksimal ${maxLength} karakter).` };
   }

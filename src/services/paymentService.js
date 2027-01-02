@@ -22,6 +22,7 @@ import { renderQrPng } from './qrImage.js';
 import { orderFromSnapshot, orderSnapshot, releaseLock, submitOrder } from './orderService.js';
 import { getPaymentGateway } from './paymentGateway.js';
 import { WAIT_CODES, WAIT_MAX_MS } from './pesananGagal.js';
+import { webUrl } from './jadibot/alamatWeb.js';
 import { getSession, updateSession, clearSession } from '../state.js';
 
 /**
@@ -701,12 +702,9 @@ async function processPendingRecord(record, { api, sock, logger }) {
     return;
   }
 
-  // Pembayaran di detik terakhir baru terbaca sesudahnya, jadi tagihan Casaku ditunggu sebentar lagi.
-  if (record.expiresAt && now > Number(record.expiresAt) + (record.channel === CASAKU_CHANNEL ? 2 * 60_000 : 0) && !(record.lateUntil > now)) {
-    if (record.channel === CASAKU_CHANNEL && !record.lateUntil) return keepForLate(record, { userCtx });
-    await expirePendingRecord(record, { api, sock, logger, userCtx });
-    return;
-  }
+  // Tagihan yang lewat batas tetap dicek sekali lagi: pembeli bisa membayar di detik terakhir.
+  const overdue = Boolean(record.expiresAt) && now > Number(record.expiresAt) && !(record.lateUntil > now);
+  const giveUp = () => (record.channel === CASAKU_CHANNEL && !record.lateUntil ? keepForLate(record, { userCtx }) : expirePendingRecord(record, { api, sock, logger, userCtx }));
 
   let response;
   let data;
@@ -715,6 +713,8 @@ async function processPendingRecord(record, { api, sock, logger }) {
     response = invoice.raw;
     data = unwrapData(response);
   } catch (error) {
+    // Gangguan saat cek terakhir bukan bukti belum dibayar, jadi diberi waktu 30 menit.
+    if (overdue && (isNotFoundError(error) || now > Number(record.expiresAt) + 30 * 60_000)) return giveUp();
     if (isNotFoundError(error)) {
       db.updatePendingPurchase(record.topupRefId, { nextPollAt: now + 10_000 });
       return;
@@ -730,6 +730,8 @@ async function processPendingRecord(record, { api, sock, logger }) {
     await handlePaid(record, data, { api, sock, logger });
     return;
   }
+
+  if (overdue) return giveUp();
 
   if (status === 'expired' && record.channel === CASAKU_CHANNEL) {
     if (!record.lateUntil) return keepForLate(record, { userCtx });
@@ -1025,20 +1027,21 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
   } catch (error) {
     const code = String(error?.code || '');
     const startedWaiting = Number(record.waitingSince) || Date.now();
-    if (WAIT_CODES.has(code) && mode === 'customer_topup' && Date.now() - startedWaiting < WAIT_MAX_MS) {
-      // Pembeli sudah lunas dan saldo belum dipotong. Jangan ditagih lagi; dicoba sendiri sampai berhasil.
+    const mayWait = mode === 'customer_topup' && Date.now() - startedWaiting < WAIT_MAX_MS;
+    /** Pembeli sudah lunas. Jangan ditagih lagi; pesanannya dicoba sendiri sampai berhasil. */
+    const waitLater = async (delay, ownerText, patch = {}) => {
       const first = !record.waitingSince;
-      const noBalance = code === 'BALANCE_IS_INSUFFICIENT';
       await releaseLock(api, order);
-      db.updatePendingPurchase(record.topupRefId, { status: 'paid', waitingSince: startedWaiting, waitingBalance: noBalance, orderRefId: order.refId, nextPollAt: Date.now() + (noBalance ? 60_000 : 120_000) });
-      if (first) {
-        clearSession(key);
-        await notifyUser(userCtx, { title: '✅ Pembayaran Diterima', body: `Pembayaran *${record.topupRefId}* sudah masuk. Pesananmu masuk antrean dan hasilnya dikirim ke chat ini. Kamu tidak perlu membayar lagi.` });
-        notifyOwners(api, sock, logger, noBalance
-          ? `⚠️ *Saldo penyedia kurang*\n\nPembayaran ${record.topupRefId} (${formatRupiah(orderPrice)}) dari ${record.jid.split('@')[0]} sudah lunas, tetapi saldonya tidak cukup untuk memproses pesanan. Isi saldo penyedia; pesanannya diproses otomatis.`
-          : `⏳ Pembayaran ${record.topupRefId} (${formatRupiah(orderPrice)}) sudah lunas, tetapi *${snapshot.row?.displayName || 'produknya'}* sedang gangguan di penyedia. Dicoba lagi tiap 2 menit, paling lama 6 jam.`);
-      }
-      return;
+      db.updatePendingPurchase(record.topupRefId, { status: 'paid', waitingSince: startedWaiting, waitingBalance: false, orderRefId: order.refId, nextPollAt: Date.now() + delay, ...patch });
+      if (!first) return;
+      clearSession(key);
+      await notifyUser(userCtx, { title: '✅ Pembayaran Diterima', body: `Pembayaran *${record.topupRefId}* sudah masuk. Pesananmu masuk antrean dan hasilnya dikirim ke chat ini. Kamu tidak perlu membayar lagi.` });
+      notifyOwners(api, sock, logger, ownerText);
+    };
+    const paidText = `Pembayaran ${record.topupRefId} (${formatRupiah(orderPrice)}) dari ${record.jid.split('@')[0]} sudah lunas`;
+    if (WAIT_CODES.has(code) && mayWait) {
+      if (code === 'BALANCE_IS_INSUFFICIENT') return waitLater(60_000, `⚠️ *Saldo penyedia kurang*\n\n${paidText}, tetapi saldonya tidak cukup untuk memproses pesanan. Isi saldo penyedia; pesanannya diproses otomatis.`, { waitingBalance: true });
+      return waitLater(120_000, `⏳ ${paidText}, tetapi *${snapshot.row?.displayName || 'produknya'}* sedang gangguan di penyedia. Dicoba lagi tiap 2 menit, paling lama 6 jam.`);
     }
     if (code === 'BALANCE_IS_INSUFFICIENT') {
       db.updatePendingPurchase(record.topupRefId, { status: 'paid_but_insufficient' });
@@ -1067,7 +1070,7 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
       return;
     }
 
-    if (['TIMEOUT', 'NETWORK_ERROR', 'HTTP_5XX', 'INTERNAL_SERVER_ERROR'].includes(code)) {
+    if (['TIMEOUT', 'NETWORK_ERROR', 'HTTP_5XX', 'INTERNAL_SERVER_ERROR', 'REF_ID_ALREADY_EXIST'].includes(code)) {
       const existing = await tryFetchTransaction(api, order.refId);
       if (existing) {
         db.updatePendingPurchase(record.topupRefId, { status: 'completed', orderRefId: order.refId });
@@ -1089,6 +1092,8 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
         clearSession(key);
         return;
       }
+      // Ref yang sama aman diulang: penyedia hanya memproses satu. Jadi dicek dan dicoba lagi sendiri.
+      if (mayWait) return waitLater(60_000, `⏳ ${paidText}, tetapi koneksi ke penyedia terputus saat pesanannya dikirim. Dicek lagi tiap menit dengan ref yang sama, jadi tidak akan dobel.`);
       db.updatePendingPurchase(record.topupRefId, { status: 'order_uncertain', orderRefId: order.refId });
       updateSession(
         key,
@@ -1124,17 +1129,16 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
       failedAt: Date.now(),
       creditExpiresAt: Date.now() + CREDIT_TTL_MS
     });
+    // Dicatat sebagai pesanan gagal yang sudah lunas, supaya bisa diproses ulang tanpa membayar lagi.
+    const refused = `${code}${error?.message && error.message !== code ? `: ${error.message}` : ''}`.slice(0, 300);
+    if (snapshot.row && order.refId) db.addOrder({ refId: order.refId, jid: record.jid, itemId: order.row.id, itemName: order.row.displayName, price: order.price, ...orderMoney(order), quantity: order.quantity, status: 'failed', lastStatus: 'failed', terminal: true, lunas: true, ditolak: true, alasan: toUserMessage(error), galat: refused, topupRefId: record.topupRefId, snapshot: orderSnapshot(order) });
+    const url = webUrl();
     await notifyUser(userCtx, {
       title: 'Order Gagal',
-      body: `Pembayaran diterima, tetapi order gagal dibuat: ${toUserMessage(error)}. Admin sudah diberi tahu.`,
+      body: `Pembayaran diterima, tetapi order gagal dibuat: ${toUserMessage(error)} Uangmu tidak hangus.${url ? ` Buka ${url}/app#/topup, lalu tekan *Proses ulang* untuk memperbaiki datanya tanpa membayar lagi.` : ' Admin sudah diberi tahu.'}`,
       buttons: [{ id: 'menu:help', text: '🆘 Hubungi Admin' }]
     });
-    notifyOwners(
-      api,
-      sock,
-      logger,
-      `⚠️ Pembayaran ${record.topupRefId} diterima tetapi order gagal untuk ${record.jid}: ${code}`
-    );
+    notifyOwners(api, sock, logger, `⚠️ *Pesanan ditolak penyedia*\n\n${paidText}, tetapi pesanannya gagal dibuat.\nProduk: ${snapshot.row?.displayName || '-'}\nJawaban penyedia: ${refused}`);
   }
 }
 
