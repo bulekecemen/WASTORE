@@ -22,7 +22,6 @@ import { renderQrPng } from './qrImage.js';
 import { orderFromSnapshot, orderSnapshot, releaseLock, submitOrder } from './orderService.js';
 import { getPaymentGateway } from './paymentGateway.js';
 import { WAIT_CODES, WAIT_MAX_MS } from './pesananGagal.js';
-import { webUrl } from './jadibot/alamatWeb.js';
 import { getSession, updateSession, clearSession } from '../state.js';
 
 /**
@@ -1132,10 +1131,9 @@ async function resumeOrderAfterPaid(record, topupData, { api, sock, logger }) {
     // Dicatat sebagai pesanan gagal yang sudah lunas, supaya bisa diproses ulang tanpa membayar lagi.
     const refused = `${code}${error?.message && error.message !== code ? `: ${error.message}` : ''}`.slice(0, 300);
     if (snapshot.row && order.refId) db.addOrder({ refId: order.refId, jid: record.jid, itemId: order.row.id, itemName: order.row.displayName, price: order.price, ...orderMoney(order), quantity: order.quantity, status: 'failed', lastStatus: 'failed', terminal: true, lunas: true, ditolak: true, alasan: toUserMessage(error), galat: refused, topupRefId: record.topupRefId, snapshot: orderSnapshot(order) });
-    const url = webUrl();
     await notifyUser(userCtx, {
       title: 'Order Gagal',
-      body: `Pembayaran diterima, tetapi order gagal dibuat: ${toUserMessage(error)} Uangmu tidak hangus.${url ? ` Buka ${url}/app#/topup, lalu tekan *Proses ulang* untuk memperbaiki datanya tanpa membayar lagi.` : ' Admin sudah diberi tahu.'}`,
+      body: `Pembayaran diterima, tetapi order gagal dibuat: ${toUserMessage(error)} Uangmu tidak hangus. Admin sudah diberi tahu.`,
       buttons: [{ id: 'menu:help', text: '🆘 Hubungi Admin' }]
     });
     notifyOwners(api, sock, logger, `⚠️ *Pesanan ditolak penyedia*\n\n${paidText}, tetapi pesanannya gagal dibuat.\nProduk: ${snapshot.row?.displayName || '-'}\nJawaban penyedia: ${refused}`);

@@ -1,0 +1,57 @@
+/* Maskot pemanjat dan cahaya senternya. Dipakai panel dan halaman depan. */
+.pemanjat{position:fixed;z-index:6;top:0;right:0;width:66px;pointer-events:none;will-change:transform}
+.pemanjat::before{content:"";position:absolute;right:7px;top:-100vh;height:200vh;width:3px;background:repeating-linear-gradient(160deg,#a396f5 0 5px,#6a5bd0 5px 10px);opacity:.55}
+.pemanjat>svg{position:relative;display:block;width:100%;overflow:visible;transition:transform .35s ease-in}
+.pemanjat svg *{transform-box:view-box}
+.pemanjat.kiri{right:auto;left:0}
+.pemanjat.kiri>svg{scale:-1 1}
+.pemanjat.kiri::before{right:auto;left:7px}
+.pemanjat.pergi>svg,.pemanjat.sembunyi>svg{transform:translateX(130%)}
+.pemanjat.sembunyi .pm-ucapan{visibility:hidden}
+.dipinjam .pemanjat{opacity:0}
+.pm-putih{fill:#fff;stroke:#241a52;stroke-width:2.5}.pm-layar{fill:#1a1236}.pm-mata{fill:#6fe3ea;transform-origin:61px 47px}
+.pm-pusing{fill:none;stroke:#ff7ab8;stroke-width:3.5;stroke-linecap:round;visibility:hidden}
+.pm-jaket{fill:#3f33a0}.pm-resleting{stroke:#6fe3ea;stroke-width:3}.pm-sarung{fill:#ff7ab8}.pm-garis{stroke:#a82468;stroke-width:2.4}
+.pm-lengan,.pm-celana{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:13}.pm-lengan{stroke:#3f33a0}.pm-celana{stroke:#7467d8}
+.pm-sepatu,.pm-peci,.pm-gagang{fill:#241a52;stroke:#a396f5;stroke-width:2}
+.pm-senter{visibility:hidden}.pm-sinar{fill:#ffe9a6;opacity:.28}
+:root:not([data-tema=terang]):not([data-tema=siang]) .pm-senter{visibility:visible}
+.pemanjat.jatuh .pm-sinar,.pemanjat.mendarat .pm-sinar{visibility:hidden}
+.pemanjat.jatuh .pm-mata,.pemanjat.mendarat .pm-mata{visibility:hidden}
+.pemanjat.jatuh .pm-pusing,.pemanjat.mendarat .pm-pusing{visibility:visible}
+.pm-ucapan{position:absolute;right:calc(100% + 4px);top:-4px;width:max-content;max-width:min(230px,58vw);padding:9px 15px;border-radius:16px 16px 3px 16px;background:#fff;color:#1c1440;font-size:15px;font-weight:700;line-height:1.35;box-shadow:0 0 0 2px #241a52;visibility:hidden}
+.pemanjat.kiri .pm-ucapan{right:auto;left:calc(100% + 4px);border-radius:16px 16px 16px 3px}
+.pemanjat.bicara .pm-ucapan{visibility:visible}
+.sorotan,.sorotan>*{position:fixed;inset:0;pointer-events:none}
+.sorotan{z-index:24;opacity:0}
+.sorotan>.remang{background:radial-gradient(circle at var(--sx) var(--sy),transparent var(--sr),#06031cb8 calc(var(--sr)*1.7))}
+.sorotan>svg{mix-blend-mode:screen}
+body:has(.sorotan) .pemanjat{z-index:25}
+@media(min-width:901px){.pemanjat{width:88px}.pm-ucapan{font-size:16px}}
+@media print{.pemanjat,.sorotan{display:none}}
+
+/* Maskot tetap bergerak walaupun perangkat meminta sedikit gerak; hanya pilihan "Matikan animasi" yang menghentikannya. */
+:root:not([data-efek=mati]){
+  .pemanjat.memanjat .pm-tangan{animation:pm-raih .56s ease-in-out infinite alternate}
+  .pemanjat.memanjat .pm-kaki{animation:pm-injak .56s ease-in-out infinite alternate}
+  .pemanjat.memanjat .pm-b{animation-direction:alternate-reverse}
+  .pemanjat.memanjat .pm-badan{animation:pm-goyang .56s ease-in-out infinite alternate;transform-origin:54px 110px}
+  .pm-mata{animation:pm-kedip 3.4s infinite}
+  .pemanjat.kaget>svg{animation:pm-gemetar .12s linear 8}
+  .pemanjat.jatuh .pm-tangan{animation:pm-kepak .16s linear infinite alternate;transform-origin:62px 96px}
+  .pemanjat.jatuh .pm-kaki{animation:pm-kepak .2s linear infinite alternate-reverse;transform-origin:54px 126px}
+  .pemanjat.jatuh .pm-badan{animation:pm-oleng .3s linear infinite alternate;transform-origin:54px 90px}
+  .pemanjat.mendarat>svg{animation:pm-gepeng .45s ease-out;transform-origin:50% 100%}
+  .pemanjat.bicara .pm-ucapan{animation:pm-ucap .24s cubic-bezier(.2,1.5,.5,1)}
+  .sorotan{animation:pm-sorot 1.2s ease-out}
+}
+@keyframes pm-raih{from{transform:translateY(7px)}to{transform:translateY(-12px)}}
+@keyframes pm-injak{from{transform:translateY(6px)}to{transform:translateY(-9px)}}
+@keyframes pm-goyang{from{transform:rotate(-3deg)}to{transform:rotate(3deg)}}
+@keyframes pm-kedip{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.08)}}
+@keyframes pm-gemetar{50%{translate:-4px 0}}
+@keyframes pm-kepak{from{transform:rotate(-60deg)}to{transform:rotate(-15deg)}}
+@keyframes pm-oleng{from{transform:rotate(-16deg)}to{transform:rotate(14deg)}}
+@keyframes pm-gepeng{0%{transform:scale(1.25,.62)}45%{transform:scale(.92,1.1)}100%{transform:none}}
+@keyframes pm-ucap{from{transform:scale(.6);opacity:0}}
+@keyframes pm-sorot{0%{opacity:0}12%{opacity:1}22%{opacity:.55}32%,70%{opacity:1}100%{opacity:0}}

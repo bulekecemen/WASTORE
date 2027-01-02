@@ -10707,7 +10707,7 @@ await test('panel web 24: pesanan lunas yang gagal di penyedia punya alasan dan 
     sent.length = 0;
     await notifier.check(first);
     const toBuyer = sent.find((item) => item.jid === mine).text;
-    assert.match(toBuyer, /gagal diproses[\s\S]*Nomor tidak valid[\s\S]*tidak hangus[\s\S]*Proses ulang/);
+    assert.match(toBuyer, /gagal diproses[\s\S]*Nomor tidak valid[\s\S]*tidak hangus[\s\S]*Hubungi admin/);
     assert.doesNotMatch(toBuyer, /saldo dikembalikan/);
     const toOwner = sent.find((item) => item.jid.startsWith(config.owner.numbers[0])).text;
     assert.match(toOwner, /Nomor tidak valid[\s\S]*bukan\* ke pembeli/);

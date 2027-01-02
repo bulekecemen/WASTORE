@@ -12,18 +12,6 @@ details[open]::details-content{height:auto}
 
 #menu a:not([aria-current]){z-index:1}
 
-/* maskot naik dari bawah layar; di HP muncul dari balik menu bawah */
-.maskot{position:fixed;z-index:5;right:max(10px,3vw);bottom:0;width:118px;pointer-events:none}
-.maskot svg{display:block;width:100%;overflow:visible}
-.maskot svg *{transform-box:view-box}
-.maskot .ucapan{position:absolute;right:74px;bottom:calc(100% - 14px);width:max-content;max-width:min(230px,58vw);padding:9px 16px;border-radius:18px 18px 3px 18px;background:#fff;color:#1c1440;font-weight:700;line-height:1.35;box-shadow:0 0 0 2px #241a52}
-.mk-putih{fill:#fff;stroke:#241a52;stroke-width:2.5}.mk-layar{fill:#1a1236}.mk-mata{fill:#6fe3ea;transform-origin:84px 46px}
-.mk-jaket{fill:#3f33a0}.mk-tebal{fill:none;stroke:#3f33a0;stroke-width:14;stroke-linecap:round}.mk-resleting{stroke:#6fe3ea;stroke-width:3}
-.mk-sarung{fill:#ff7ab8}.mk-garis{stroke:#a82468;stroke-width:2.6}.mk-peci{fill:#241a52;stroke:#a396f5;stroke-width:2}
-.mk-lambai{transform-origin:98px 96px}
-body:has(#pesan:not([hidden])) .maskot{bottom:70px}
-@media(max-width:900px){body.dalam .maskot{bottom:calc(70px + env(safe-area-inset-bottom))}body.dalam:has(#pesan:not([hidden])) .maskot{bottom:calc(146px + env(safe-area-inset-bottom))}}
-
 :root[data-efek=hidup]{
   .karcis.besar{transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .18s ease-out}
   .karcis.besar::after{transition:opacity .3s}
@@ -58,16 +46,6 @@ body:has(#pesan:not([hidden])) .maskot{bottom:70px}
   .rangka{animation:tunggu 1s ease-in-out infinite alternate}
   .cap b{animation:tekan 1.8s forwards}
 }
-/* Maskot tetap bergerak singkat walaupun perangkat meminta sedikit gerak; hanya pilihan "Matikan animasi" yang menghentikannya. */
-:root:not([data-efek=mati]){
-  .maskot{animation:maskot-naik .5s cubic-bezier(.2,1.35,.4,1);transition:bottom .2s}
-  .maskot.lompat{animation:maskot-lompat .38s ease-out}
-  .maskot.turun{animation:maskot-turun .34s ease-in forwards}
-  .maskot .ucapan{animation:ucapan .28s .34s cubic-bezier(.2,1.5,.5,1) backwards;transform-origin:right bottom}
-  .maskot.lompat .ucapan{animation-delay:.05s}
-  .mk-lambai{animation:lambai .42s ease-in-out 7 alternate}
-  .mk-mata{animation:kedip-maskot 2.4s infinite}
-}
 @keyframes cetak{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 @keyframes cetak-turun{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0)}}
 @keyframes kilau{0%{opacity:0;background-position:100% 0}25%,75%{opacity:.6}100%{opacity:0;background-position:0% 0}}
@@ -81,9 +59,3 @@ body:has(#pesan:not([hidden])) .maskot{bottom:70px}
 @keyframes tekan-kode{from{transform:scale(1.18);opacity:0}}
 @keyframes tekan{0%{transform:rotate(-7deg) scale(2.4);opacity:0}14%,82%{transform:rotate(-7deg);opacity:1}100%{transform:rotate(-7deg);opacity:0}}
 @keyframes bunyi{0%,70%,100%{transform:rotate(0)}76%{transform:rotate(16deg)}82%{transform:rotate(-14deg)}88%{transform:rotate(9deg)}94%{transform:rotate(-5deg)}}
-@keyframes maskot-naik{from{transform:translateY(160%)}}
-@keyframes maskot-lompat{40%{transform:translateY(-22px)}}
-@keyframes maskot-turun{to{transform:translateY(170%)}}
-@keyframes ucapan{from{transform:scale(.4);opacity:0}}
-@keyframes lambai{from{transform:rotate(-14deg)}to{transform:rotate(20deg)}}
-@keyframes kedip-maskot{0%,92%,100%{transform:none}96%{transform:scaleY(.1)}}

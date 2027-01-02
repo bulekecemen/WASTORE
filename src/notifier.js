@@ -5,13 +5,11 @@ import { formatTransaction, formatTopup, isOrderTerminal, isTopupTerminal } from
 import { unwrapData } from './sekalipay.js';
 import { sendReceipt } from './services/receipt.js';
 import { formatRupiah } from './helpers.js';
-import { webUrl } from './services/jadibot/alamatWeb.js';
 import { notifyOwners } from './services/paymentService.js';
 import { failReason, isFailedStatus } from './services/pesananGagal.js';
 
 function failedText(record, reason) {
-  const url = webUrl();
-  return `❌ *Pesanan gagal diproses*\n\n${record.itemName}\nRef: *${record.refId}*${reason ? `\nAlasan: ${reason}` : ''}\n\nUangmu tidak hangus. ${url ? `Buka ${url}/app#/topup, lihat *Riwayat pesanan*, lalu tekan *Proses ulang*. Kamu bisa memperbaiki tujuannya tanpa membayar lagi.` : 'Hubungi admin untuk memproses ulang atau mengembalikan uangmu.'}`;
+  return `❌ *Pesanan gagal diproses*\n\n${record.itemName}\nRef: *${record.refId}*${reason ? `\nAlasan: ${reason}` : ''}\n\nUangmu tidak hangus. Hubungi admin dan sebutkan Ref di atas untuk diproses ulang atau dikembalikan uangnya.`;
 }
 
 /**
@@ -74,7 +72,7 @@ export function createNotifier({ api, logger, getSock }) {
       const failed = isFailedStatus(status) && record.lunas;
       const reason = failed ? failReason(response) : '';
       await sendToUser(sock, record.jid, failed ? failedText(record, reason) : formatTransaction(response, { title: '🔔 *Update Pesanan*' }));
-      if (failed) notifyOwners(api, sock, logger, `❌ *Pesanan gagal di penyedia*\n\n${record.itemName} untuk ${record.jid.split('@')[0]}\nRef: ${record.refId}\nAlasan: ${reason || 'tidak diberikan penyedia'}\n\nHarga modalnya kembali ke saldo penyediamu, *bukan* ke pembeli. Pembeli bisa menekan *Proses ulang* di web. Kalau mereka meminta uang kembali, transfer ${formatRupiah(record.total || record.price)} sendiri.`);
+      if (failed) notifyOwners(api, sock, logger, `❌ *Pesanan gagal di penyedia*\n\n${record.itemName} untuk ${record.jid.split('@')[0]}\nRef: ${record.refId}\nAlasan: ${reason || 'tidak diberikan penyedia'}\n\nHarga modalnya kembali ke saldo penyediamu, *bukan* ke pembeli. Proses ulang dari web: Admin, Pembayaran, Pesanan topup bermasalah. Kalau mereka meminta uang kembali, transfer ${formatRupiah(record.total || record.price)} sendiri.`);
       db.updateOrder(record.refId, {
         ...(failed ? { alasan: reason } : {}),
         status,

@@ -1,5 +1,7 @@
 /* global document, window, location, matchMedia, innerWidth, innerHeight, getComputedStyle, requestAnimationFrame, cancelAnimationFrame, addEventListener */
 /** Halaman depan: pita yang menari, maskot yang ronda, dan lompatannya ke tombol yang ditekan. */
+import { pasangPemanjat, ucap } from './pemanjat.js';
+
 const akar = document.documentElement;
 const maskot = document.getElementById('maskot');
 const kanvas = document.getElementById('pita');
@@ -121,7 +123,7 @@ tombolTema.addEventListener('click', () => {
 // Setiap kali lewat, maskot mengucapkan hal lain.
 let putaran = 0;
 maskot.addEventListener('animationiteration', (event) => {
-  if (event.target === maskot) maskot.querySelector('.ucapan').textContent = UCAPAN[++putaran % UCAPAN.length];
+  if (event.target === maskot) ucap(UCAPAN[++putaran % UCAPAN.length]);
 });
 
 // ---------- Maskot melompat ke tombol yang ditekan ----------
@@ -133,7 +135,7 @@ let giliran = 0;
 async function naik(tombol, kalimat) {
   const ini = ++giliran;
   document.getElementById('pelompat')?.remove();
-  const asal = maskot.getBoundingClientRect();
+  const asal = (document.querySelector('.pemanjat') || maskot).getBoundingClientRect();
   const tujuan = tombol.getBoundingClientRect();
   const aktor = maskot.cloneNode(true);
   aktor.id = 'pelompat';
@@ -158,7 +160,7 @@ async function naik(tombol, kalimat) {
   aktor.classList.toggle('kiri', kiri);
   const ingin = diBawah ? (kiri ? x - balon.offsetWidth - 2 : x + lebar * 0.9) : kiri ? x + lebar * 0.42 - balon.offsetWidth : x + lebar * 0.6;
   balon.style.left = `${jepit(ingin, innerWidth - balon.offsetWidth - 8) - x}px`;
-  maskot.style.opacity = '0';
+  document.body.classList.add('dipinjam');
   const di = (kiri, atas, putar = 0) => ({ transform: `translate(${kiri}px,${atas}px) rotate(${putar}deg)` });
   const mulaiX = jepit(asal.left, innerWidth - lebar - 6);
   const lama = detikDari('--maskot-lompat', 700);
@@ -175,7 +177,7 @@ async function naik(tombol, kalimat) {
     await aktor.animate([di(x, y), { ...di(mulaiX, innerHeight + 20), opacity: 1 }], { duration: diam() ? 1 : 420, easing: 'ease-in', fill: 'forwards' }).finished.catch(() => {});
     if (ini !== giliran) return;
     aktor.remove();
-    maskot.style.opacity = '';
+    document.body.classList.remove('dipinjam');
   })();
 }
 
@@ -198,10 +200,12 @@ document.addEventListener('click', async (event) => {
 addEventListener('pageshow', () => {
   giliran += 1;
   document.getElementById('pelompat')?.remove();
-  maskot.style.opacity = '';
+  document.body.classList.remove('dipinjam');
   for (const tombol of document.querySelectorAll('[data-menuju]')) delete tombol.dataset.menuju;
 });
 
 if (simpanan('tema') === 'terang') pakaiTema(true);
 ukur();
 perbarui();
+// Di sini tombolnya sudah didatangi maskot yang membawa senter sendiri.
+pasangPemanjat({ senter: false });
