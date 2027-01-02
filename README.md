@@ -163,6 +163,8 @@ Jalankan `npm start` sekali dulu sampai pairing selesai sebelum memakai pm2. Jan
 
 Kunci Turnstile diisi di Panel Admin, Keamanan, dan baru dipakai setelah lolos uji di halaman itu. Kuncinya disimpan di `data/turnstile.key`. Bila terkunci, hapus berkas itu; tidak perlu menyalakan ulang bot. Logo untuk tab browser, layar utama HP, dan pratinjau link diganti di Panel Admin, Tampilan.
 
+Untuk halaman login **panel Pterodactyl** (bukan web bot), jalankan `pterodactyl/pasang-turnstile.sh` di VPS panel sebagai root. Skrip ini mendukung panel 1.x dan 2.x dengan Nginx dan PHP-FPM, tidak mengubah kode panel, dan bisa dihapus dengan argumen `hapus`.
+
 ### QR dan PDF
 
 `!bacaqr` membaca QR dan menampilkan penerima QRIS, `!bacapdf` mengambil teks PDF, `!topdf` mengubah foto yang baru dikirim menjadi PDF, dan `!gabungpdf` menyatukan beberapa PDF. Semuanya diproses di bot sendiri dengan paket `qr`, `unpdf`, dan `@cantoo/pdf-lib`.
