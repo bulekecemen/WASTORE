@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
 
 process.env.PAYMENT_API_KEY = 'test_key_smoke';
@@ -4039,7 +4040,11 @@ await test('owner tools: carifitur, autobio, autoread, autotyping, anticall, bac
   try {
     fs.rmSync(backupDir, { recursive: true, force: true });
     const res = await run(ownerCtx, '!backup');
-    assert.match(res.body, /Backup berhasil/);
+    assert.match(res.body, /dikirim ke chat pribadi owner/);
+    assert.match((await run(ownerCtx, '!backup otomatis')).body, /MATI/);
+    assert.match((await run(ownerCtx, '!backup otomatis on')).body, /AKTIF/);
+    assert.match((await run(ownerCtx, '!backup otomatis off')).body, /MATI/);
+    assert.match((await run(ownerCtx, '!backup lain')).body, /Cara pakai/);
     const files = backupLib.listBackups();
     assert.equal(files.length, 1);
     assert.ok(fs.existsSync(files[0].name ? `${backupDir}/${files[0].name}` : ''));
@@ -9499,6 +9504,43 @@ await test('panel web 11: daftar pembeli menjumlahkan paket dan toko', async () 
   } finally {
     await web.close();
   }
+});
+
+await test('cadangan data: arsip bisa dibuka, tanpa rahasia, dan terkirim harian ke owner saja', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { autoBackup, buildDataArchive, runAutoBackup, sendBackup, setAutoBackup } = await import('../src/services/cadanganWa.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadangan-'));
+  const source = path.join(dir, 'data');
+  const long = `${'n'.repeat(95)}.json`;
+  fs.mkdirSync(path.join(source, 'jadibot-media/628'), { recursive: true });
+  for (const [name, text] of [['migrasi-store-main.json', '{"exp":5}'], ['jadibot-media/628/menu.jpg', 'x'.repeat(1500)], [`jadibot-media/628/${long}`, 'panjang'], ['jadibot.key', 'KUNCI'], ['bot.lock', '1'], ['db.json.tmp', 'x'], ['db.json.corrupt-123', 'x'], ['db.json', 'database lain']]) fs.writeFileSync(path.join(source, name), text);
+  db.touchUser('628555000111@s.whatsapp.net');
+  const { buffer, files } = buildDataArchive({ dir: source });
+  fs.writeFileSync(path.join(dir, 'a.tar.gz'), buffer);
+  fs.mkdirSync(path.join(dir, 'hasil'));
+  execFileSync('tar', ['-xzf', path.join(dir, 'a.tar.gz'), '-C', path.join(dir, 'hasil')]);
+  const names = fs.readdirSync(path.join(dir, 'hasil'), { recursive: true }).filter((name) => /\.\w+$/.test(name)).sort();
+  assert.deepEqual(names, ['data/db.json', `data/jadibot-media/628/${long}`, 'data/jadibot-media/628/menu.jpg', 'data/migrasi-store-main.json'].sort());
+  assert.equal(files, 4);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'hasil/data/db.json'), 'utf8')).users['628555000111@s.whatsapp.net'], 'database yang sedang dipakai yang ikut');
+  assert.equal(fs.readFileSync(path.join(dir, 'hasil/data/jadibot-media/628/menu.jpg'), 'utf8').length, 1500);
+
+  const sent = [];
+  const sock = { sendMessage: async (jid, content) => { sent.push({ jid, content }); } };
+  const archive = () => ({ buffer, files });
+  const at = Date.now() + 1e9;
+  const send = (target, options) => sendBackup(target, { ...options, archive });
+  setAutoBackup(false);
+  assert.equal(await runAutoBackup(sock, { now: at, send }), false, 'mati sampai owner menyalakan');
+  setAutoBackup(true);
+  await assert.rejects(runAutoBackup({ sendMessage: async () => { throw new Error('putus'); } }, { now: at, send }));
+  assert.equal(await runAutoBackup(sock, { now: at + 60_000, send }), false, 'gagal: dicoba lagi sejam kemudian');
+  assert.equal(await runAutoBackup(sock, { now: at + 3_700_000, send }), true);
+  assert.equal(await runAutoBackup(sock, { now: at + 9_000_000, send }), false, 'sehari sekali');
+  assert.deepEqual(sent.map((item) => item.jid), [`${config.owner.numbers[0]}@s.whatsapp.net`]);
+  assert.match(sent[0].content.fileName, /^cadangan-akszyn-.*\.tar\.gz$/);
+  assert.equal(autoBackup().terakhir, at + 3_700_000);
+  setAutoBackup(false);
 });
 
 await test('web jadibot 4: nama bot, perintah !setnamajadibot, dan port panel', async () => {

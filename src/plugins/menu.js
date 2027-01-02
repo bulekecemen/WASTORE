@@ -525,7 +525,7 @@ export const FEATURE_GROUPS = [
       { cmd: 'autoread', desc: 'Auto baca pesan: !autoread on|off' },
       { cmd: 'autotyping', desc: 'Auto mengetik: !autotyping on|off' },
       { cmd: 'anticall', desc: 'Tolak panggilan: !anticall on|off' },
-      { cmd: 'backup', desc: 'Backup database: !backup' },
+      { cmd: 'backup', desc: 'Cadangan data ke WA owner: !backup [otomatis on|off]' },
       { cmd: 'rekonsiliasi', desc: 'Rekonsiliasi dana: !rekonsiliasi' },
       { cmd: 'kredit', desc: 'Catat kredit manual: !kredit <jid> <jumlah>' },
       { cmd: 'refund', desc: 'Refund manual: !refund <ref> <nominal>' },

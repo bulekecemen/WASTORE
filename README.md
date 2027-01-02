@@ -92,9 +92,11 @@ Semua fitur penjaga dan welcome/goodbye nonaktif sampai admin grup mengaktifkann
 
 ## Backup & Restore
 
+**Cadangan ke WhatsApp owner.** `!backup` mengirim isi `data/` (user, pembeli, pesanan, pengaturan) sebagai `.tar.gz` ke chat pribadi owner pertama. `!backup otomatis on` mengirimnya setiap hari, jadi datanya tetap ada walaupun VPS hilang. Untuk memulihkan: matikan server bot, unggah berkasnya di Files panel, **Unarchive**, lalu Start. `.env`, sesi WhatsApp, dan `jadibot.key` tidak ikut; isi ulang `.env` dan tautkan ulang bot, atau pakai arsip lengkap dari bagian Pindah VPS.
+
 Folder `data/` tidak masuk Git. Salin berkas ini ke luar folder proyek secara berkala:
 
-- `data/db.json` — data pelanggan, riwayat order, saldo pending, dan instance jadibot. Bisa juga lewat perintah owner `!backup` (menyimpan ke `backups/`).
+- `data/db.json` — data pelanggan, riwayat order, saldo pending, dan instance jadibot. Salinannya juga ada di `backups/` (10 terakhir).
 - `data/jadibot.key` — kunci AES-256-GCM untuk membuka arsip sesi jadibot. Simpan terpisah dari database dan jangan dibagikan. Tanpa kunci ini arsip sesi tidak bisa didekripsi.
 - `sessions/` dan `auth_info_baileys/` — sesi bot dan instance jadibot.
 

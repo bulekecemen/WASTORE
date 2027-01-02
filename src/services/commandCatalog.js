@@ -70,7 +70,7 @@ export const COMMAND_CATALOG = [
   { cmd: 'autoread', desc: 'Atur baca pesan otomatis (owner)' },
   { cmd: 'autotyping', desc: 'Atur indikator mengetik otomatis (owner)' },
   { cmd: 'anticall', desc: 'Tolak panggilan masuk otomatis (owner)' },
-  { cmd: 'backup', desc: 'Backup database bot (owner)' },
+  { cmd: 'backup', desc: 'Kirim cadangan data ke WhatsApp owner, bisa harian (owner)' },
   { cmd: 'donatur', desc: 'Info dan daftar donatur bot' },
   { cmd: 'listdonatur', desc: 'Lihat daftar donatur' },
   { cmd: 'sewabot', desc: 'Info sewa bot' },

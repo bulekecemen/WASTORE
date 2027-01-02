@@ -74,7 +74,8 @@ import { recordCommand } from './services/commandStats.js';
 import { logError } from './services/errorLog.js';
 import { createAntibanQueue } from './services/antiban.js';
 import { isRentalActive, isSewaModeEnabled } from './services/rental.js';
-import { createBackup } from './services/backup.js';
+import { createBackup, listBackups } from './services/backup.js';
+import { runAutoBackup } from './services/cadanganWa.js';
 import { getJadibotRuntime } from './services/jadibot/runtime.js';
 import { sharesWebhookPort } from './services/jadibot/webPublik.js';
 
@@ -925,13 +926,15 @@ setInterval(() => {
 }, 10 * 60_000).unref?.();
 
 // Backup database otomatis sekali sehari (rotasi 10 berkas di backups/).
-setInterval(() => {
+// Dihitung dari berkas terakhir supaya bot yang sering restart tetap punya backup.
+setInterval(async () => {
   try {
-    createBackup();
+    if (Date.now() - (listBackups()[0]?.at || 0) >= 24 * 60 * 60_000) createBackup();
+    if (connected && sock) await runAutoBackup(sock);
   } catch (error) {
     logger.warn({ error: error.message }, 'Backup otomatis gagal');
   }
-}, 24 * 60 * 60_000).unref?.();
+}, 10 * 60_000).unref?.();
 
 setInterval(() => {
   cleanupSessions();

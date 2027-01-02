@@ -15,6 +15,7 @@ import {
 } from '../services/botSettings.js';
 import { searchCommands } from '../services/commandCatalog.js';
 import { createBackup } from '../services/backup.js';
+import { autoBackup, sendBackup, setAutoBackup } from '../services/cadanganWa.js';
 import { groupCommandPrefixes, parseGroupCommand } from '../services/groupStore.js';
 import { getTopCommands } from '../services/commandStats.js';
 import { clearErrors, listErrors } from '../services/errorLog.js';
@@ -233,11 +234,22 @@ export default {
     }
 
     if (cmd === 'backup') {
+      const option = /^(?:otomatis|auto)(?:\s+(on|off))?$/i.exec(body);
+      if (body && !option) {
+        await ctx.sendText(`Cara pakai:\n• *${prefix}backup* — kirim cadangan sekarang\n• *${prefix}backup otomatis on* — kirim setiap hari\n• *${prefix}backup otomatis off* — berhenti`);
+        return true;
+      }
+      if (option) {
+        if (option[1]) setAutoBackup(option[1].toLowerCase() === 'on');
+        const { aktif, terakhir } = autoBackup();
+        const last = terakhir ? new Date(terakhir).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) : 'belum pernah';
+        await ctx.sendText(`💾 Cadangan harian ke WhatsApp owner: *${aktif ? 'AKTIF' : 'MATI'}*\nTerakhir dikirim: ${last}${aktif ? '' : `\n\nNyalakan: *${prefix}backup otomatis on*`}`);
+        return true;
+      }
       try {
-        const result = createBackup();
-        await ctx.sendText(
-          `💾 *Backup berhasil*\n\nFile: ${result.name}\nUkuran: ${(result.size / 1024).toFixed(1)} KB\nJumlah backup tersimpan: ${result.count}`
-        );
+        createBackup();
+        const { size, files } = await sendBackup(ctx.sock);
+        await ctx.sendText(`✅ Cadangan dikirim ke chat pribadi owner (${files} berkas, ${(size / 1024).toFixed(1)} KB).`);
       } catch (error) {
         await ctx.sendText(`❌ Backup gagal: ${truncate(error.message, 160)}`);
       }
